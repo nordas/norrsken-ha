@@ -410,6 +410,15 @@ function logFormat(s) {
   });
 }
 
+/** Bytes of the pieces fetched back for a player (they leave again by themselves): not what the recording is behind with. */
+function fetchedBytes(s) {
+  const m = s.mirror;
+  if (!m || !m.fetchedAt.size) return 0;
+  let b = 0;
+  for (const n of m.fetchedAt.keys()) { try { b += fs.statSync(path.join(s.dir, n)).size; } catch (_) { /* gone */ } }
+  return b;
+}
+
 /** Copy finished pieces to the Time Capsule at once; a piece that is there leaves the buffer (the newest few stay). */
 async function mirrorTick(s) {
   const m = s.mirror;
@@ -450,7 +459,7 @@ async function mirrorTick(s) {
     if (!s.done && Date.now() - m.errSince > TC_GRACE_MS) halt(s, 'Time Capsule svarar inte (' + e.message + ')', false);
   } finally {
     m.busy = false;
-    if (!s.done && !s.dead && dirBytes(s.dir) > STAGE_MAX()) halt(s, 'Time Capsule hinner inte med (bufferten i minnet är full)', false);
+    if (!s.done && !s.dead && dirBytes(s.dir) - fetchedBytes(s) > STAGE_MAX()) halt(s, 'Time Capsule hinner inte med (bufferten i minnet är full)', false);
   }
 }
 
@@ -473,47 +482,86 @@ function evict(s) {
   for (const n of segs.slice(0, Math.max(0, segs.length - keep))) {
     const f = path.join(s.dir, n);
     const back = m.fetchedAt.get(n);
-    if (!m.up.has(n) || m.fetching.has(n) || (back && now - back < LOCAL_FOR_MS)) continue;
+    const k = +n.slice(1, 6);
+    // the player is past it (hls.js keeps what it played itself): it goes; one it has not reached yet stays a moment
+    // at least (the request for it may be on its way)
+    const passed = back && m.at && k < m.at - 1;
+    const ahead = back && k >= (m.at || 0) && now - back < Math.max(LOCAL_FOR_MS, 5e3);
+    if (!m.up.has(n) || m.fetching.has(n) || ahead || (back && now - back < LOCAL_FOR_MS && !passed)) continue;
     m.fetchedAt.delete(n);
     try { fs.rmSync(f, { force: true }); } catch (_) { /* gone */ }
   }
 }
 
-/** A piece to play: in the buffer, or fetched back from the Time Capsule (with the next 7, half a minute, in the same go). */
+/*
+ * Playing a recording from its start: every piece comes back from the Time Capsule. One login per piece (the Time
+ * Capsule takes a second or more for each) was barely as fast as the picture, so it stopped every so often. Now the
+ * piece asked for comes alone (a TV gives up after ~10 s), and the ones after it come in batches, several per login,
+ * always this far ahead of the player – as much as the memory buffer can take without crowding a running recording.
+ */
+const AHEAD = () => Math.max(3, Math.min(12, Math.floor(ofShm(0.35, 60e6) / 5e6)));
+const BATCH = 6;
+function fetchBatch(s, names, first) {
+  const m = s.mirror;
+  const p = (async () => {
+    let r = await smb.getMany(s.dir, m.dir, names, first);
+    if (!r.ok) {
+      const miss = names.filter(n => !fs.existsSync(path.join(s.dir, n)));
+      if (miss.length) r = await smb.getMany(s.dir, m.dir, miss, first); // once more
+    }
+    // fetched back: it stays until the player is past it (or LOCAL_FOR_MS), then leaves the buffer again (evict)
+    const now = Date.now();
+    for (const n of names) m.fetchedAt.set(n, now);
+    return r;
+  })().finally(() => { for (const n of names) if (m.fetching.get(n) === p) m.fetching.delete(n); });
+  for (const n of names) m.fetching.set(n, p);
+  p.catch(() => {});
+  return p;
+}
+const pieceName = (k) => 'p' + String(k).padStart(5, '0') + '.m4s';
+function readAhead(s, k) {
+  const m = s.mirror;
+  if (!m || m.ra || s.dead) return;
+  evict(s); // what the player is past goes first: room for what comes next
+  const want = [];
+  for (let j = k + 1; j <= k + AHEAD() && want.length < BATCH; j++) {
+    const n = pieceName(j);
+    if (!m.up.has(n)) { if (fs.existsSync(path.join(s.dir, n))) continue; break; } // the end of what there is
+    if (!fs.existsSync(path.join(s.dir, n)) && !m.fetching.has(n)) want.push(n);
+  }
+  if (!want.length) return;
+  // never fill the memory the running recording writes into: fewer pieces when it is getting full
+  const room = freeBytes(path.dirname(s.dir)) - stageMin() * 0.6;
+  const fit = Math.floor(room / 6e6);
+  if (fit < 1) return;
+  const gen = m.gen;
+  m.ra = fetchBatch(s, want.slice(0, fit), false).finally(() => {
+    m.ra = null;
+    evict(s);
+    if (m.gen === gen && m.at) readAhead(s, m.at); // the player has moved on meanwhile: keep ahead of it
+  });
+}
+
+/** A piece to play: in the buffer, or fetched back from the Time Capsule (the ones after it follow in batches). */
 async function fileReady(id, name) {
   const f = file(id, name);
   if (!f) return null;
-  if (fs.existsSync(f)) return f;
   const s = get(id);
   const m = s && s.mirror;
-  if (!m || !m.up.has(name)) return null;
   const num = /^p(\d{5})\.m4s$/.exec(name);
-  const want = [name];
-  if (num) for (let k = 1; k <= 7; k++) { const nx = 'p' + String(+num[1] + k).padStart(5, '0') + '.m4s'; if (m.up.has(nx) && !fs.existsSync(path.join(s.dir, nx)) && !m.fetching.has(nx)) want.push(nx); }
-  let p = m.fetching.get(name);
-  if (!p) {
-    // the piece asked for comes first, alone (a TV gives up after ~10 s: it must not wait for the next seven too);
-    // the next ones are read one after another behind it, each waiting only for itself when it is asked for
-    // a newer request (a seek) goes first in the queue and makes the older read-ahead stand down
-    const gen = m.gen = (m.gen || 0) + 1;
-    const one = (n, first) => (async () => {
-      let r = await smb.getMany(s.dir, m.dir, [n], first);
-      if (!r.ok && !fs.existsSync(path.join(s.dir, n))) r = await smb.getMany(s.dir, m.dir, [n], first); // once more
-      // fetched back: it stays LOCAL_FOR_MS for the player, then leaves the buffer again (evict)
-      m.fetchedAt.set(n, Date.now());
-      return r;
-    })().finally(() => { m.fetching.delete(n); });
-    p = one(name, true);
-    m.fetching.set(name, p);
-    let prev = p;
-    for (const n of want.slice(1)) {
-      const q = prev.catch(() => {}).then(() => (fs.existsSync(path.join(s.dir, n)) || m.gen !== gen ? null : one(n, false)));
-      m.fetching.set(n, q);
-      q.finally(() => { if (m.fetching.get(n) === q) m.fetching.delete(n); }).catch(() => {});
-      prev = q;
-    }
+  if (m && num) {
+    const k = +num[1];
+    if (m.at && Math.abs(k - m.at) > AHEAD() + 2) m.gen = (m.gen || 0) + 1; // a seek: the old read-ahead is not needed
+    m.at = k;
   }
-  await p;
+  if (fs.existsSync(f)) {
+    if (m && num) { if (m.fetchedAt.has(name)) m.fetchedAt.set(name, Date.now()); readAhead(s, +num[1]); }
+    return f;
+  }
+  if (!m || !m.up.has(name)) return null;
+  const p = m.fetching.get(name) || fetchBatch(s, [name], true);
+  if (num) p.finally(() => readAhead(s, +num[1])).catch(() => {});
+  await p.catch(() => {});
   return fs.existsSync(f) ? f : null;
 }
 

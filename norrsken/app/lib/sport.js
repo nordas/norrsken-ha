@@ -232,13 +232,15 @@ function regionOf(catName) {
   if (/^\s*(norway|norge|denmark|danmark|finland|suomi|united kingdom|uk|usa|us|germany|deutschland|new zealand|canada|france|spain|italy|ireland)\b/i.test(c)) return 'foreign';
   return '';
 }
+// an event channel of another country's service ("[VGTV] …", "[Viapaly NO] …"), whatever group the provider put it in
+const FOREIGN_EV = /^\s*\[\s*(via(?:play|paly)\s*(?:no|dk|fi)|vgtv|tv\s?2(?:\s*play)?|nrk|dr\s?tv|yle|ruutu|mtv\s?(?:3|katsomo)|hbo max uk|dazn uk|sky|tnt|discovery\+?\s*(?:no|dk|fi))\b/i;
 /** How good a channel is for the match: Swedish always first, then Full HD/4K before HD before SD, not "backup"/"alt". */
 function channelScore(name, region) {
   const n = String(name || '');
   let s = 0;
   if (region === 'se') s += 20;
   else if (region === 'foreign') s -= 20;
-  if (/^\[(viaplay no|vgtv|tv2|hbo max uk|dazn uk)\b/i.test(n)) s -= 20; // an event channel of another country's service
+  if (FOREIGN_EV.test(n)) s -= 40; // an event channel of another country's service: never before a Swedish one
   // Full HD first (what is recorded and shown), then HD
   if (/\b(4k|uhd|2160p?)\b/i.test(n)) s += 6;
   else if (/\b(fhd|1080[pi]?)\b/i.test(n)) s += 5;
@@ -450,7 +452,7 @@ function collect(follows, channels, epg, now, days = 1) {
   return [...hits.values()].sort((a, b) => (rank(a) - rank(b)) || a.s - b.s || b.chans.length - a.chans.length).map((best) => {
     let chans = best.chans.slice().sort((a, b) => channelScore(b.n, b.region) - channelScore(a.n, a.region));
     // Swedish channels only, when there is one; another country's broadcast only when nothing Swedish has it (yet)
-    const swe = chans.filter(c => c.region === 'se' || (c.region !== 'foreign' && channelScore(c.n, c.region) > -10));
+    const swe = chans.filter(c => !FOREIGN_EV.test(c.n || '') && (c.region === 'se' || (c.region !== 'foreign' && channelScore(c.n, c.region) > -10)));
     const foreign = !swe.length;
     if (swe.length) chans = swe;
     const f = best.f;

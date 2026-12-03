@@ -761,6 +761,19 @@ test('sport: a Swedish channel always before another country\'s; one match on se
   assert.deepEqual(['Sweden - Sport', 'Norway - VG+ Play', 'United Kingdom - Sport', 'Sport'].map(sport.regionOf), ['se', 'foreign', 'foreign', '']);
 });
 
+test('sport: another country\'s event channel (VGTV, Viapaly NO) is never a Swedish channel, whatever group it is in', () => {
+  const sport = require('../lib/sport');
+  const now = Date.UTC(2026, 11, 3, 6);
+  const mk = (n, region) => ({ id: n, n, region, epg: '' });
+  // the provider put the Norwegian event channels among the Swedish ones
+  const ch = [mk('[VGTV] (03/12) 19:00 Luleå Hockey - Frölunda HC', 'se'), mk('[Viapaly NO] (03/12) 19:00 Luleå - Frölunda', 'se'), mk('[TV4Play] (03/12) 18:50 Luleå HF - Frölunda HC', 'se')];
+  const up = sport.upcoming(['lulea'], ch, { map: new Map() }, { now });
+  assert.equal(up.length, 1);
+  assert.deepEqual(up[0].chans.map(c => c.id), ['[TV4Play] (03/12) 18:50 Luleå HF - Frölunda HC']);
+  assert.equal(up[0].chName, 'TV4 Play');
+  assert.deepEqual(up[0].alt.map(c => c.id).sort(), ['[VGTV] (03/12) 19:00 Luleå Hockey - Frölunda HC', '[Viapaly NO] (03/12) 19:00 Luleå - Frölunda'].sort());
+});
+
 test('sport: each coming match carries the guide text, whether it records by itself, and the teams\' ids (the match page)', async () => {
   await post('/api/state/p1/prefs', { teams: ['lulea'] });
   const r = (await get('/api/sport?profile=p1')).json;

@@ -1528,6 +1528,20 @@ function matchRecTick() {
     }
     if (now < matchStart(m) - MATCH_LEAD_MS || now > matchEnd(m) + MATCH_TAIL_MS) continue;
     if (matchStopped.has(key)) continue; // the viewer said stop
+    // only another country's broadcast is listed so far: TV4 usually puts its channel out shortly before the match –
+    // wait for it until the match starts, and record the foreign one only when there still is no Swedish channel then
+    if (!had && m.foreign && now < matchStart(m)) continue;
+    if (had) {
+      const hs0 = tsbuf.get(had.sessId);
+      // recording from a foreign channel (VGTV …) while a Swedish one has the match now: over to the Swedish one (TV4)
+      // (tried at most every 10 min; if it gives no picture the foreign one takes over again – see recChannel)
+      const sweNow = sweChans(m);
+      if (hs0 && !hs0.done && !hs0.full && sweNow.length && !sweNow.some(c => String(c.id) === String(had.chId)) && now - (had.sweTryAt || 0) > 10 * 60e3) {
+        had.sweTryAt = now; had.backTo = had.chId; had.chIdx = 0; had.restartAt = 0; had.foreignOn = false;
+        console.log('[match]', m.title, '– svensk kanal finns nu (' + sweNow[0].n + '), byter från', had.chName);
+        tsbuf.giveUp(hs0, 'byter till svensk kanal');
+      }
+    }
     if (had) {
       // still recording, or finished as planned: nothing to do; it stopped early (provider dropped it): go on
       const hs = tsbuf.get(had.sessId);
@@ -1568,10 +1582,36 @@ function matchRecTick() {
     }
     // the Swedish channel first; when it will not start (three tries in a row) the others take turns with it, another
     // country's broadcast last – a match recorded from Norway is better than no match
-    let ch = m.ch;
-    if (had && had.chIdx) { const cand = m.chans.concat(m.alt || []); ch = cand[had.chIdx % cand.length] || m.ch; had.dryAt = 0; console.log('[match]', m.title, '– byter till', ch.n); }
+    const ch = recChannel(m, had, now);
+    if (had && had.chIdx) { had.dryAt = 0; if (String(ch.id) !== String(had.chId)) console.log('[match]', m.title, '– byter till', ch.n); }
     try { startMatchRec(m, key, had, ch, now); } catch (e) { matchFailAt.set(key, now); console.error('[match]', e.message); }
   }
+}
+
+/** The Swedish channels with the match (TV4 first), none while only another country's broadcast is listed. */
+function sweChans(m) { return m.foreign ? [] : (m.chans || [m.ch]); }
+/**
+ * Which channel to record the match from. Always the Swedish ones (TV4) first and only them while the match has not
+ * started or they have had a few goes; another country's broadcast (VGTV, Viaplay NO …) only when nothing Swedish
+ * has given a picture for a good while – a match from Norway is better than no match, but never the first choice.
+ */
+function recChannel(m, had, now = Date.now()) {
+  const swe = sweChans(m);
+  const other = (m.foreign ? (m.chans || [m.ch]) : []).concat(m.alt || []);
+  const i = had ? had.chIdx || 0 : 0;
+  // a try to go from a foreign channel to the Swedish one that gave no picture: straight back to the foreign one
+  if (had && had.backTo && i > 0) {
+    const back = other.find(c => String(c.id) === String(had.backTo));
+    had.backTo = null;
+    if (back) { had.chIdx = 0; had.foreignOn = true; return back; }
+  }
+  if (!swe.length) return other[i % other.length] || m.ch;
+  if (!other.length) return swe[i % swe.length];
+  const patient = now < matchStart(m) + 10 * 60e3 || i < swe.length * 3;
+  if (patient && !(had && had.foreignOn)) return swe[i % swe.length];
+  // the Swedish ones never worked: the foreign broadcast, with the Swedish one tried again every 10 min (above)
+  if (had) { had.foreignOn = true; if (!had.sweTryAt) had.sweTryAt = now; }
+  return other[i % other.length];
 }
 
 /** Start (or restart) the recording of a match on channel `ch`. Throws when ffmpeg or the disk can't. */
@@ -1615,6 +1655,10 @@ function dueMatch(chId, now = Date.now(), aheadMs = 0) {
       if (now - (had.restartAt || 0) < matchBackoff(had.tries)) continue; // it just stopped: not again at once
     }
     if (now - (matchFailAt.get(key) || 0) < 60e3) continue; // it could not start a moment ago (disk, channel)
+    // watching the match on another country's channel (VGTV): the recording is made from TV4 all the same
+    const swe = sweChans(m);
+    if (swe.length && !swe.some(c => String(c.id) === String(ch.id))) return { m, key, had, ch: swe[0] };
+    if (!swe.length && now < matchStart(m)) continue; // only a foreign broadcast so far: wait for TV4 (matchRecTick)
     return { m, key, had, ch };
   }
   return null;
