@@ -229,7 +229,7 @@
       if (cats && cats.length) this.chips.appendChild(catBtn('chip'));
     } else if (id === 'live') {
       this.chips.appendChild(btn('chip', 'Tv-guide', function () { self.navTo('guide'); }));
-      this.chips.appendChild(btn('chip', 'Favoriter & senaste', function () { self.navTo('mylist'); }));
+      this.chips.appendChild(btn('chip', 'Favoriter', function () { self.navTo('mylist'); }));
     } else if (id === 'home') {
       [['series', 'Serier'], ['movie', 'Filmer'], ['guide', 'Tv-guide']].forEach(function (c) { self.chips.appendChild(btn('chip', c[1], function () { self.navTo(c[0]); })); });
       this.chips.appendChild(btn('chip', ['Kategorier', h('span', { class: 'chev', text: '▾' })], function () { self.pickHomeCats(); }));
