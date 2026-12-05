@@ -230,14 +230,32 @@ function regionOf(catName) {
   if (!c) return '';
   if (/^\s*(sweden|sverige|swe?)\b/i.test(c)) return 'se';
   if (/^\s*(norway|norge|denmark|danmark|finland|suomi|united kingdom|uk|usa|us|germany|deutschland|new zealand|canada|france|spain|italy|ireland)\b/i.test(c)) return 'foreign';
+  // the country later in the name ("VIP | Sweden FHD", "4K ▸ Sverige", "FHD | NO")
+  if (/\b(sweden|sverige|swedish|svenska)\b|[|:▸»\-]\s*(se|swe)\s*($|[|:▸»\-])/i.test(c)) return 'se';
+  if (/\b(norway|norge|norwegian|denmark|danmark|danish|finland|suomi|united kingdom|germany|deutschland)\b|[|:▸»\-]\s*(no|dk|fi|uk|us|de)\s*($|[|:▸»\-])/i.test(c)) return 'foreign';
   return '';
 }
+/* A channel's country by its own name, for one whose category says nothing: "SE: TV4 Hockey", "TV4 Sport", "SVT1" … */
+const SE_NAME = /^\s*(se|swe)\s*[:|▸»-]|^\s*\[?\s*(tv4|svt\s?[12b]?|svt24|c more|v sport|viaplay\s*(se|sport|fotboll|hockey|golf)|tv3\s*(se)?|tv6|tv8|tv10|tv12|kanal\s?[59]|sportkanalen|tv4\s?play)\b/i;
+const FOREIGN_NAME = /^\s*(no|dk|fi|uk|us|de|nl|pl)\s*[:|▸»-]|^\s*\[?\s*(nrk\s?\d?|tv\s?2\b|dr\s?[12]?\b|yle|mtv3|ruutu|vgtv|viaplay\s*(no|dk|fi)|eurosport\s*(no|dk|fi|uk|de)|sky\b|bt sport|tnt sports|bbc|itv)/i;
+function nameRegion(n) {
+  const x = String(n || '');
+  if (FOREIGN_NAME.test(x)) return 'foreign';
+  if (SE_NAME.test(x)) return 'se';
+  return '';
+}
+/** A channel's country: its category's, else its name's. */
+const chRegion = (c) => c.region || nameRegion(c.n);
+/* "SE: TV4 Hockey FHD" and "TV4 Hockey HD" are the same channel in two qualities: compared without the tags */
+const baseName = (n) => String(n || '').replace(/^\s*(se|swe)\s*[:|▸»-]\s*/i, '').replace(/\b(4k|uhd|2160p?|fhd|1080[pi]?|hd|sd|hevc|h\.?265|50fps|se|swe)\b/gi, '').replace(/[\s|:()\[\]ᴴᴰ+-]+/g, ' ').trim().toLowerCase();
+const quality = (n) => /\b(4k|uhd|2160p?)\b/i.test(n) ? 4 : /\b(fhd|1080[pi]?)\b/i.test(n) ? 3 : /\bhd\b|ᴴᴰ/i.test(n) ? 2 : /\bsd\b/i.test(n) ? 0 : 1;
 // an event channel of another country's service ("[VGTV] …", "[Viapaly NO] …"), whatever group the provider put it in
 const FOREIGN_EV = /^\s*\[\s*(via(?:play|paly)\s*(?:no|dk|fi)|vgtv|tv\s?2(?:\s*play)?|nrk|dr\s?tv|yle|ruutu|mtv\s?(?:3|katsomo)|hbo max uk|dazn uk|sky|tnt|discovery\+?\s*(?:no|dk|fi))\b/i;
 /** How good a channel is for the match: Swedish always first, then Full HD/4K before HD before SD, not "backup"/"alt". */
 function channelScore(name, region) {
   const n = String(name || '');
   let s = 0;
+  if (region === undefined || region === '') region = nameRegion(n);
   if (region === 'se') s += 20;
   else if (region === 'foreign') s -= 20;
   if (FOREIGN_EV.test(n)) s -= 40; // an event channel of another country's service: never before a Swedish one
@@ -423,14 +441,15 @@ function collect(follows, channels, epg, now, days = 1) {
       const mu = f.vs ? matchup(t, f.vs) : null;
       // the same match on several channels (TV4 Play 17:55, a Norwegian service 17:50) is one match
       // (names compared across languages; a match with its studio before it can start hours apart on two channels)
-      const who = f.id + '|' + (mu ? [sideKey(mu.home), sideKey(mu.away)].sort().join('|') : t.toLowerCase());
+      // (a ski race has no teams: the same race listed in Swedish, English and Norwegian is one race – by its time)
+      const who = f.id + '|' + (mu ? [sideKey(mu.home), sideKey(mu.away)].sort().join('|') : f.vs ? t.toLowerCase() : '');
       let h = null;
       // another country's channel showing it hours later (a rerun at 01:00) is the same match too, not a new one
-      const span = mu ? (ch.region === 'foreign' ? 12 * 3600e3 : 4 * 3600e3) : 45 * 60e3;
+      const span = mu ? (chRegion(ch) === 'foreign' ? 12 * 3600e3 : 4 * 3600e3) : 45 * 60e3;
       for (const x of hits.values()) if (x.who === who && Math.abs(x.s - s) <= span) { h = x; break; }
-      if (h && ch.region === 'foreign' && s > h.s + 4 * 3600e3) { if (!h.d && d) h.d = d; if (!h.dx) h.dx = d; return; } // its text (arena, competition) is welcome; its channel is not
+      if (h && chRegion(ch) === 'foreign' && s > h.s + 4 * 3600e3) { if (!h.d && d) h.d = d; if (!h.dx) h.dx = d; return; } // its text (arena, competition) is welcome; its channel is not
       if (!h) hits.set(who + '|' + s + '|' + hits.size, (h = { who, f, s, e, t, d, mu, chans: [], labels: new Map() }));
-      else if (ch.region === 'se' && !h.chans.some(c => c.region === 'se')) { h.s = s; h.e = e; h.t = t; h.d = d || h.d; if (mu) h.mu = mu; } // the Swedish listing's times and names
+      else if (chRegion(ch) === 'se' && !h.chans.some(c => chRegion(c) === 'se')) { h.s = s; h.e = e; h.t = t; h.d = d || h.d; if (mu) h.mu = mu; } // the Swedish listing's times and names
       if (!h.chans.includes(ch)) h.chans.push(ch);
       h.labels.set(ch.id, label || ch.n);
       return; // one thing per programme
@@ -449,10 +468,12 @@ function collect(follows, channels, epg, now, days = 1) {
     }
   }
   const rank = (h) => (h.s <= now && now < h.e) ? 0 : h.s > now ? 1 : 2;
-  return [...hits.values()].sort((a, b) => (rank(a) - rank(b)) || a.s - b.s || b.chans.length - a.chans.length).map((best) => {
-    let chans = best.chans.slice().sort((a, b) => channelScore(b.n, b.region) - channelScore(a.n, a.region));
+  const sweHas = (h) => h.chans.some(c => chRegion(c) !== 'foreign' && !FOREIGN_EV.test(c.n || '') && channelScore(c.n, chRegion(c)) > -10) ? 0 : 1;
+  return [...hits.values()].filter(h => h.f.vs || !sweHas(h)) // a ski race only on another country's channel: not ours
+    .sort((a, b) => (rank(a) - rank(b)) || (sweHas(a) - sweHas(b)) || a.s - b.s || b.chans.length - a.chans.length).map((best) => {
+    let chans = upgrade(best.chans, channels).sort((a, b) => channelScore(b.n, chRegion(b)) - channelScore(a.n, chRegion(a)));
     // Swedish channels only, when there is one; another country's broadcast only when nothing Swedish has it (yet)
-    const swe = chans.filter(c => !FOREIGN_EV.test(c.n || '') && (c.region === 'se' || (c.region !== 'foreign' && channelScore(c.n, c.region) > -10)));
+    const swe = chans.filter(c => !FOREIGN_EV.test(c.n || '') && (chRegion(c) === 'se' || (chRegion(c) !== 'foreign' && channelScore(c.n, chRegion(c)) > -10)));
     const foreign = !swe.length;
     if (swe.length) chans = swe;
     const f = best.f;
@@ -471,7 +492,7 @@ function collect(follows, channels, epg, now, days = 1) {
       ch: chans[0],
       chName: best.labels.get(chans[0].id) || chans[0].n, // "TV4 Play" instead of the event channel's long name
       chans,
-      alt: best.chans.filter(c => !chans.includes(c)).sort((a, b) => channelScore(b.n, b.region) - channelScore(a.n, a.region)), // other countries' broadcasts: only for a recording whose Swedish channel will not start
+      alt: best.chans.filter(c => !chans.includes(c)).sort((a, b) => channelScore(b.n, chRegion(b)) - channelScore(a.n, chRegion(a))), // other countries' broadcasts: only for a recording whose Swedish channel will not start
       arena: arenaOf(best, f),
       foreign, // only a foreign broadcast is known so far (the Swedish one usually shows up hours before the match)
       _f: f, _mu: best.mu,
@@ -489,6 +510,25 @@ function collect(follows, channels, epg, now, days = 1) {
     return v !== 'other';
   });
 }
+/**
+ * The guide lists the match on "TV4 Hockey HD" (or TV4 Play's event channel); the same channel in Full HD or 4K is
+ * the one to show and record: each Swedish channel is joined by its better-quality twins from the whole list.
+ */
+function upgrade(chans, all) {
+  const out = chans.slice();
+  for (const c of chans) {
+    if (chRegion(c) === 'foreign' || /^\s*\[/.test(c.n || '')) continue; // an event channel has no twins
+    const b = baseName(c.n), q = quality(c.n || '');
+    if (!b) continue;
+    for (const x of all) {
+      if (out.includes(x) || chRegion(x) === 'foreign' || baseName(x.n) !== b || quality(x.n || '') <= q) continue;
+      if (/backup|alt\b|\braw\b/i.test(x.n || '')) continue;
+      out.push(x);
+    }
+  }
+  return out;
+}
+
 let veto = null; // (match, team's pattern, opponent's pattern) → 'shl' | 'other' | null – set by the server (swehockey)
 function setVeto(fn) { veto = fn; }
 

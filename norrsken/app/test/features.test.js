@@ -761,6 +761,31 @@ test('sport: a Swedish channel always before another country\'s; one match on se
   assert.deepEqual(['Sweden - Sport', 'Norway - VG+ Play', 'United Kingdom - Sport', 'Sport'].map(sport.regionOf), ['se', 'foreign', 'foreign', '']);
 });
 
+test('sport: the match links to the Full HD twin of the Swedish channel; Swedish channels known by their names; skiing only on Swedish channels', () => {
+  const sport = require('../lib/sport');
+  const now = Date.UTC(2026, 11, 5, 10);
+  const at = (h, m = 0) => Date.UTC(2026, 11, 5, h, m);
+  const mk = (n, region, epg) => ({ id: n, n, region, epg: epg || '' });
+  // the guide has the match on the HD channel only; the FHD one is in a group that names no country
+  const ch = [mk('TV4 Hockey HD', 'se', 'tv4h'), mk('TV4 Hockey FHD', ''), mk('TV4 Hockey SD', 'se'), mk('NRK1 HD', '', 'nrk'), mk('SVT1 HD', '', 'svt'), mk('Eurosport 1 UK', 'foreign', 'eu')];
+  const epg = { map: new Map([
+    ['tv4h', [[at(17), at(20, 30), 'Hockey: Luleå HF - IF Björklöven', 'SHL']]],
+    ['svt', [[at(9, 30), at(11), 'Längdskidor: Världscupen', '10 km fristil, damer, Ruka']]],
+    ['nrk', [[at(9, 30), at(11), 'Langrenn: Verdenscup', '']]],
+    ['eu', [[at(9, 30), at(11), 'Cross-Country Skiing: World Cup Ruka', 'Women\'s 10km'], [at(15), at(16), 'Cross-Country Skiing: World Cup', 'Women\'s 10km (replay)']]],
+  ]) };
+  const up = sport.upcoming(['lulea'], ch, epg, { now });
+  assert.equal(up[0].ch.n, 'TV4 Hockey FHD');
+  assert.ok(!up[0].chans.some(c => /SD/.test(c.n)));
+  assert.equal(sport.regionOf('VIP | Sweden FHD'), 'se');
+  assert.equal(sport.regionOf('FHD | NO'), 'foreign');
+  const ski = sport.todayAll(['lulea'], ch, epg, { now }).filter(m => m.team.id === 'langd');
+  // one race (Swedish and English listing together) on SVT; the English replay alone is not shown
+  assert.equal(ski.length, 1);
+  assert.equal(ski[0].ch.n, 'SVT1 HD');
+  assert.equal(ski[0].foreign, false);
+});
+
 test('sport: another country\'s event channel (VGTV, Viapaly NO) is never a Swedish channel, whatever group it is in', () => {
   const sport = require('../lib/sport');
   const now = Date.UTC(2026, 11, 3, 6);

@@ -1565,6 +1565,19 @@ function matchRecTick() {
       if (now - (had.restartAt || 0) < (dry && (had.chIdx || 0) < round * 2 ? 10e3 : matchBackoff(had.tries))) continue;
       if (had.tries && had.tries % 10 === 0 && had.loggedTries !== had.tries) { had.loggedTries = had.tries; console.log('[match] inspelningen av', m.title, 'har avbrutits', had.tries, 'gånger – fortsätter försöka'); }
     }
+    // the provider gives one connection: the recording that runs goes on – except that Luleå's match always comes
+    // first: a ski race (or another team's match) being recorded stops there (what it got is kept) and gives way
+    const running = tsbuf.matchSession();
+    if (running && m.team.id === MATCH_TEAM && !m.queued) {
+      const rr = [...matchRecs.values()].find(x => x.sessId === running.id);
+      if (rr && rr.key.split('|')[0] !== MATCH_TEAM) {
+        console.log('[match]', m.title, 'börjar –', rr.title, 'slutar spelas in här (Luleå går före)');
+        matchStopped.set(rr.key, now);
+        tsbuf.giveUp(running, 'Luleås match går före');
+        running.full = true; // what it got is a finished recording: its playlist ends
+        saveMatchRecs();
+      }
+    }
     if (tsbuf.matchSession()) break; // the provider gives one connection: the recording that runs goes on
     // Luleå's matches are always recorded from the start of the broadcast. Someone watching something else on a
     // one-connection account gives way (their player is told to switch to the match); with more connections both go.
