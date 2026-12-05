@@ -6,7 +6,7 @@ html.m .screen { position: fixed; }
 html.m .screen.m-screen { position: relative; inset: auto; min-height: 100vh; overflow: visible; }
 html.m .m-screen > .ambient { position: fixed; }
 html.m body { font-size: 15px; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
-html.m button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+html.m button:not(.ns2 *) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 html.m .browse::after, html.m .detail::after { display: none; }
 
 .m-screen { background: var(--bg); }
