@@ -25,11 +25,11 @@ Inställningar, listor och historik sparas i tilläggets data och följer med i 
 
 ## Lagring på nätverksdisk (t.ex. AirPort Extreme)
 
-Pausbufferten för live-tv, matchinspelningar och nedladdade filmer kan ligga på en nätverksdisk i stället för Home Assistants egen disk.
+Pausbufferten för live-tv, matchinspelningar och nedladdade filmer sparas på en nätverksdisk eller en Time Capsule (se nedan), aldrig på Home Assistants egen disk.
 
 1. Anslut disken i Home Assistant: **Inställningar → System → Lagring → Lägg till nätverkslagring**. Välj protokoll **SMB**, ange diskens adress (AirPort: routerns IP) och delningens namn, och välj användning **Media**. Ge den ett kort namn, t.ex. `airport`. Den dyker då upp som `/media/airport`.
 2. Skriv samma namn under tilläggets **Konfiguration → storage_dir** (`airport`, eller hela sökvägen `/media/airport`) och starta om tillägget.
-3. Under **Min sida → Nedladdningar** i Norrsken står det var filerna sparas och hur mycket som är ledigt. Går disken inte att skriva till (avstängd, inte monterad) sparar Norrsken i stället på tilläggets egen disk och säger det där.
+3. Under **Min sida → Nedladdningar** i Norrsken står det var filerna sparas och hur mycket som är ledigt. Går disken inte att skriva till (avstängd, inte monterad) används Time Capsule om den är inställd. Finns ingen av dem går det inte att ladda ner; inget sparas i Home Assistant i stället.
 
 Obs: en gammal AirPort Extreme pratar äldre SMB-versioner. Om Home Assistant inte kan montera disken beror det oftast på det, inte på Norrsken.
 
@@ -57,7 +57,7 @@ Lägg raden som visas under Leverantör på `/setup` (`norrsken_nyckel: …`) i 
 
 Visar en match eller ett program fel klockslag (t.ex. en timme sent) är det oftast leverantörens guide som anger tiden fel, inte Norrsken. Sätt tilläggets `epg_offset` i minuter: `-60` flyttar alla guidetider en timme tidigare, `60` en timme senare. Efter omstart skriver loggen en rad `[tvguide] exempel: starttid "…" blir hh:mm svensk tid` som visar vad guiden faktiskt skickar. Gäller både XMLTV-guide och leverantörens egen guide. Ändras tiden vid nästa sommar-/vintertid, justera värdet då.
 
-## Time Capsule / AirPort Extreme som lagring (pausbuffert och matchinspelningar)
+## Time Capsule / AirPort Extreme som lagring (paus, matchinspelningar och nedladdningar)
 
 En Time Capsule pratar bara det gamla SMB1-protokollet. Home Assistants "Lägg till nätverkslagring" kan inte montera den, så använd i stället tilläggets egen anslutning:
 
@@ -71,7 +71,15 @@ Så fungerar det: **ingenting av pausen eller matchinspelningen sparas någonsin
 - Live på iPhone (som går via samma inspelning) väntar aldrig på Time Capsule och startar nära live. Svarar den inte fungerar live ändå: bara de senaste delarna i minnet, ingen paus bakåt.
 - Är `storage_dir` (monterad disk) satt och fungerar, används den i stället.
 
-Nedladdningar ligger kvar på tilläggets egen disk (eller på `storage_dir`).
+Nedladdningar sparas också där, i mappen `Norrsken/downloads`: varje film i en egen mapp, i delar om 8 MB. Filmen passerar bara genom en liten buffert i minnet (runt 200 MB). Är Time Capsule långsammare än leverantören får leverantören vänta. Spelar eller sparar du en nedladdad film hämtas delarna tillbaka allt eftersom. Svarar Time Capsule inte spelas filmen från leverantören som vanligt.
+
+## Inget på Home Assistants disk
+
+Home Assistants disk är ofta en virtuell disk som växer när något skrivs men inte krymper när det tas bort. Därför går allt stort genom minnet:
+
+- **Film som servern anpassar:** några minuter framåt och lite bakåt (högst omkring 300 MB, mindre om datorn har lite minne). Hoppar du längre än så börjar servern om där, vilket tar någon sekund.
+- **Paus, matchinspelning och nedladdning:** genom minnet till Time Capsule eller nätverksdisken.
+- Det enda som sparas i Home Assistant är inställningar, listor, historik och små lagmärken.
 
 ## Luleås matcher spelas alltid in
 

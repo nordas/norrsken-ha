@@ -23,6 +23,7 @@ if (process.env.NSK_SWEHOCKEY !== '0') swehockey.start();
 const tsbuf = require('./lib/tsbuf');
 const storage = require('./lib/storage');
 const downloads = require('./lib/downloads');
+const tcfile = require('./lib/tcfile');
 const airtest = require('./lib/airtest');
 const airlog = require('./lib/airlog');
 const crests = require('./lib/crests');
@@ -1250,7 +1251,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
     // its sound tracks (read from the local file, fast): the player offers them although nothing is converted
     const it = downloads.get(dl.id);
     let timer = null;
-    const pr = it && ff.has() ? await Promise.race([ff.probe(downloads.fileOf(it)).catch(() => null), new Promise(r => { timer = setTimeout(() => r(null), 5000); })]).finally(() => clearTimeout(timer)) : null;
+    const pr = it && it.tc ? it.tc.probe : it && ff.has() ? await Promise.race([ff.probe(downloads.fileOf(it)).catch(() => null), new Promise(r => { timer = setTimeout(() => r(null), 5000); })]).finally(() => clearTimeout(timer)) : null;
     return ok(res, { live: false, sources: [{ kind: 'file', url: ingressBase(req) + '/dl/' + dl.file + '?ft=' + fileToken(dl.id) }], ext: 'mp4', t: '', downloaded: true,
       probe: pr ? { audio: pr.audio || [], subs: [], dur: pr.dur || 0 } : null });
   }
@@ -1854,6 +1855,7 @@ route('GET', '/api/downloads', (req, res, q) => {
 route('POST', '/api/downloads', async (req, res, q) => {
   if (!ff.has()) return bad(res, 'Nedladdning kräver ffmpeg', 503);
   if (!catalog.ready()) return bad(res, 'inte redo', 503);
+  if (storage.downloadTo() === 'none') return bad(res, storage.NOWHERE, 507);
   const prof = profileOf(q);
   if (!pinOk(q, prof)) return bad(res, 'Profilen är låst – välj den igen och ange PIN-koden', 401);
   const b = await readBody(req);
@@ -1902,8 +1904,9 @@ route('GET', '/dl/:id/:name', (req, res, q, p) => {
     const prof = profileOf(q);
     if (!pinOk(q, prof) || !dlVisible(prof)(it)) return bad(res, 'Filen finns inte', 404);
   }
-  const f = downloads.fileOf(it);
-  fs.stat(f, (err, st) => {
+  const f = it.tc ? '' : downloads.fileOf(it);
+  const stat = it.tc ? (cb) => cb(null, { size: it.tc.size, isFile: () => true }) : (cb) => fs.stat(f, cb);
+  stat(async (err, st) => {
     if (err || !st.isFile()) return bad(res, 'Filen saknas på lagringsdisken', 404);
     const h = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Content-Length, Content-Range' };
     if (q.get('dl')) h['Content-Disposition'] = "attachment; filename*=UTF-8''" + encodeURIComponent((it.title || 'film').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.mp4');
@@ -1913,10 +1916,19 @@ route('GET', '/dl/:id/:name', (req, res, q, p) => {
     if (m && (m[1] || m[2])) {
       if (m[1]) { a = +m[1]; if (m[2]) z = Math.min(+m[2], z); } else { a = Math.max(0, st.size - +m[2]); }
       if (a > z || a >= st.size) { res.writeHead(416, { ...h, 'Content-Range': 'bytes */' + st.size }); return res.end(); }
+    }
+    // from the Time Capsule: the first bytes before anything is promised to the player
+    let rs = null;
+    if (it.tc && req.method !== 'HEAD') {
+      try { rs = await tcfile.read(it.tc, a, z); } catch (e) { return bad(res, 'Time Capsule svarar inte – försök igen om en stund', 503); }
+      if (res.destroyed) return rs.destroy();
+    }
+    if (m && (m[1] || m[2])) {
       res.writeHead(206, { ...h, 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size, 'Content-Length': z - a + 1 });
     } else res.writeHead(200, { ...h, 'Content-Length': st.size });
     if (req.method === 'HEAD') return res.end();
-    const rs = fs.createReadStream(f, { start: a, end: z });
+    rs = rs || fs.createReadStream(f, { start: a, end: z });
+    rs.on('error', (e) => { console.error('[nedladdning] kunde inte läsa', it.title + ':', e.message); res.destroy(); }); // the player asks again from where it was
     res.on('close', () => rs.destroy());
     rs.pipe(res);
   });
@@ -2091,9 +2103,12 @@ route('GET', '/rx/:id/:name', (req, res, q, p) => {
   const f = ff.hlsFile(p.id, p.name);
   if (!f) return bad(res, 'slut', 404);
   fs.stat(f, (err, st) => {
-    if (err) return bad(res, 'saknas', 404);
+    // 410: it was there, the player starts the conversion again from where it wants to be
+    if (err) return ff.wasFreed(p.id, p.name) ? bad(res, 'borttagen', 410) : bad(res, 'saknas', 404);
     res.writeHead(200, { 'Content-Type': p.name.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment', 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-    fs.createReadStream(f).pipe(res);
+    const rs = fs.createReadStream(f);
+    rs.on('error', () => res.destroy()); // removed between the two
+    rs.pipe(res);
   });
 });
 
@@ -2112,7 +2127,7 @@ route('GET', '/subs', async (req, res, q) => {
   // the conversion may still be starting (the player asks for both at once)
   let ss = null;
   for (let k = 0; k < 60 && !closed; k++) {
-    ss = ff.subSession(t, i);
+    ss = ff.subSession(t, i, q.get('off') === null || k >= 40 ? undefined : Math.floor(+q.get('off') || 0));
     if (ss && (!ss.has || fs.existsSync(ss.file))) break;
     await new Promise(r => setTimeout(r, 250));
   }
@@ -2462,6 +2477,7 @@ process.on('unhandledRejection', logUncaught);
 
 function start() {
   ff.cleanStart();
+  tcfile.cleanStart();
   const keptRecs = tsbuf.cleanStart();
   tsbuf.restore(keptRecs);
   // after a restart the memory buffer is empty: the match recordings come back from the Time Capsule

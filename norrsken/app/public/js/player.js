@@ -193,6 +193,8 @@
     });
     try { if (v.audioTracks && v.audioTracks.addEventListener) v.audioTracks.addEventListener('addtrack', function () { if (self.nativeAudio()) { self.autoTracks(); if (!self.live) self.renderButtons(); self.paintTrackBtns(); } }); } catch (e) { /* ignore */ }
     on('ended', function () { self.onEnded(); });
+    // a jump made in Safari's own controls or with the TV's remote (AirPlay), past what the server still has
+    on('seeking', function () { if (self.kind === 'remux' && !self.live && self.rxGone(v.currentTime)) self.rxRestart(self.cur()); });
     on('error', function () {
       if (self.kind === 'hls' && self.hls) return; // hls.js reports its own errors
       var cs = self.sources && self.sources[self.si];
@@ -600,6 +602,7 @@
     var self = this, v = this.video;
     var src = this.sources[this.si];
     this.offset = at || 0;
+    this.rxFrom = 0; // the server keeps the film from here on (seconds after offset); what is older was removed
     var url = NS.remuxUrl(src.url, this.offset, this.audioIdx, this.safeMode);
     // during AirPlay Safari's own player keeps going (a new sound track or position too): hls.js would send only sound
     if (window.Hls && window.Hls.isSupported() && !this.airNative && !this.iosOwn()) {
@@ -608,7 +611,7 @@
       // (the TV has less memory: it keeps the default).
       var bigBuf = document.documentElement.classList.contains('m') || !/Titan|SmartTV|Web0S|webOS|Tizen|VIDAA|\bTV\b/i.test(navigator.userAgent);
       var hls = this.hls = new window.Hls({
-        enableWorker: true, startPosition: 0, maxBufferLength: bigBuf ? 120 : 60, maxMaxBufferLength: bigBuf ? 300 : 180, backBufferLength: 30,
+        enableWorker: true, startPosition: 0, maxBufferLength: bigBuf ? 120 : 60, maxMaxBufferLength: bigBuf ? 300 : 180, backBufferLength: bigBuf ? 90 : 30, // a short jump back never needs the server
         maxBufferSize: bigBuf ? (/iPhone|iPad/.test(navigator.userAgent) ? 200 : 400) * 1000 * 1000 : 60 * 1000 * 1000,
         manifestLoadingTimeOut: 60000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 30000, fragLoadingTimeOut: 60000,
         liveSyncDurationCount: 9999, liveDurationInfinity: false
@@ -902,6 +905,8 @@
 
   Player.prototype.onHlsError = function (d) {
     NS.diag('hls-fel ' + d.type + '/' + d.details + (d.fatal ? ' (avbröt)' : '') + (d.response && d.response.code ? ' http ' + d.response.code : ''));
+    // the server keeps only a few minutes of a converted film: a jump back past that starts the conversion there
+    if (d && this.kind === 'remux' && d.response && d.response.code === 410) { this.rxRestart(this.cur()); return; }
     if (!d || !d.fatal) return;
     var self = this;
     var H = window.Hls;
@@ -927,6 +932,26 @@
     this.next('Strömmen gick inte att spela (' + d.details + ')');
   };
 
+  /** The conversion again from `t` seconds into the film. */
+  Player.prototype.rxRestart = function (t) {
+    this.buffering(true);
+    this.teardown();
+    this.kind = 'remux';
+    this.lastMove = Date.now();
+    var air = '';
+    if (this.airNative && this.airBase && !this.live) { this.offset = t; this.rxFrom = 0; air = this.airSrc(); } // AirPlay plays its own address (the best version)
+    if (air) { this.video.src = air; this.playPromise(); } else this.startRemux(t);
+    if (this.sub && this.sub.kind === 'ff') this.rebaseSubs(t);
+  };
+  /** Safari's own player (AirPlay) does not say why a piece is missing: ask the server what it still has. */
+  Player.prototype.rxPoll = function () {
+    if (this.kind !== 'remux' || this.hls || Date.now() - (this._rxAt || 0) < 9000) return;
+    var self = this, url = this.video.currentSrc || this.video.src || '', m = /[?&]t=([^&]+)/.exec(url);
+    if (!m) return;
+    this._rxAt = Date.now();
+    NS.api.get('rx/stat?t=' + m[1]).then(function (st) { if (st && st.from > 0 && url === (self.video.currentSrc || self.video.src || '')) self.rxFrom = st.from; }).catch(function () {});
+  };
+
   /** Try the next source, or give up. */
   Player.prototype.next = function (why) {
     this.lastErr = why;
@@ -946,6 +971,7 @@
 
   Player.prototype.watchdog = function () {
     var v = this.video;
+    this.rxPoll();
     if (this.suspended || this.errShown || !this.sources || this.tapEl) return;
     // never got going on this source: try the next one instead of spinning forever
     if (!this.played && Date.now() - (this.srcStart || 0) > (this.kind === 'remux' ? 30000 : 15000)) {
@@ -995,19 +1021,21 @@
           if (lv && lv.details && rel < lv.details.totalduration - 2) inBuf = true;
         } catch (e) { /* ignore */ }
       }
-      if (inBuf && rel >= 0) { try { v.currentTime = rel; } catch (e) { /* ignore */ } }
-      else {
-        this.buffering(true);
-        this.teardown();
-        this.kind = 'remux';
-        this.startRemux(t);
-        if (this.sub && this.sub.kind === 'ff') this.rebaseSubs(t);
-      }
+      if (inBuf && rel >= 0 && !this.rxGone(rel)) { try { v.currentTime = rel; } catch (e) { /* ignore */ } }
+      else this.rxRestart(t);
     } else {
       try { this.video.currentTime = t; } catch (e) { /* ignore */ }
       if (this.sub && this.sub.kind === 'ff' && (t < this.subFrom - 1 || t > this.subLast + 90)) this.startSubs(this.sub.i, t);
     }
     this.tick();
+  };
+
+  /** Is this spot (seconds after offset) neither on the device nor on the server any more? (Safari's own player) */
+  Player.prototype.rxGone = function (rel) {
+    if (this.hls || !this.rxFrom || rel >= this.rxFrom) return false;
+    var b = this.video.buffered;
+    try { for (var i = 0; i < b.length; i++) if (rel >= b.start(i) && rel <= b.end(i) - 0.5) return false; } catch (e) { /* ignore */ }
+    return true;
   };
 
   Player.prototype.tick = function () {
@@ -1506,7 +1534,7 @@
     var self = this;
     this.newTrack();
     (this.cues || []).forEach(function (c) { self.addCue(c); });
-    if (t < this.subFrom - 1 || t > this.subLast + 90) this.startSubs(this.sub.i, t, true);
+    this.startSubs(this.sub.i, t, true); // always: the old conversion has ended, and with it its subtitles
   };
   Player.prototype.stopSubs = function () {
     if (this.subCtl) { try { this.subCtl.abort(); } catch (e) { /* ignore */ } this.subCtl = null; }
@@ -1537,12 +1565,14 @@
       var key = s + '|' + text;
       if (self.cueSeen[key]) return;
       self.cueSeen[key] = 1;
+      // after a jump the same line can come again a moment off (a conversion starts at a keyframe)
+      if (keepCues && self.cues.some(function (x) { return x.text === text && Math.abs(x.s - s) < 3; })) return;
       var c = { s: s, e: e, text: text };
       self.cues.push(c);
       if (e > self.subLast) self.subLast = e;
       self.addCue(c);
     };
-    fetch('subs?t=' + this.tok + '&s=' + si + '&ss=' + from, { signal: ctl.signal }).then(function (r) {
+    fetch('subs?t=' + this.tok + '&s=' + si + '&ss=' + from + '&off=' + Math.floor(this.offset || 0), { signal: ctl.signal }).then(function (r) {
       var rd = r.body.getReader();
       var pump = function () {
         return rd.read().then(function (x) {

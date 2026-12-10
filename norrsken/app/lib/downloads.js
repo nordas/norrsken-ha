@@ -1,16 +1,21 @@
 'use strict';
 /**
- * Downloads: a film or an episode is read from the provider and written as an MP4 on the storage disk (the
- * AirPort's, if set up). Picture is copied as it is; sound the iPhone/TV can't play (DTS, TrueHD…) becomes E-AC-3.
+ * Downloads: a film or an episode is read from the provider and written as an MP4 on the storage disk: a network
+ * disk Home Assistant has mounted (storage_dir), or the Time Capsule (smb_share, in parts, see tcfile.js). Never on
+ * Home Assistant's own disk: without either there are no downloads.
+ * Picture is copied as it is; sound the iPhone/TV can't play (DTS, TrueHD…) becomes E-AC-3.
  * Finished files can be played from the server (no provider connection) or saved to the phone/Mac from the browser.
  *
  * The provider gives few connections: a download only runs while nothing else plays (see deps.busy), and a new
  * stream stops it (deps.yield) – it starts over from the beginning when it is the downloads' turn again.
  */
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const storage = require('./storage');
+const smb = require('./smb');
+const tcfile = require('./tcfile');
 const { DEFAULT_UA } = require('./util');
 
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -21,6 +26,7 @@ const items = new Map(); // id → item (the saved fields) – runtime state liv
 const run = new Map(); // id → { proc, started }
 let deps = { busy: () => false, maxConn: () => 1, probe: null, url: () => null, ua: () => DEFAULT_UA };
 let loaded = false;
+let trash = []; // folders on the Time Capsule to remove (deleted films, half ones): tried again until they are gone
 
 const dir = () => storage.downloadDir();
 const indexFile = () => path.join(dir(), 'index.json');
@@ -31,8 +37,11 @@ function load() {
   if (loaded) return;
   loaded = true;
   try {
-    for (const it of JSON.parse(fs.readFileSync(indexFile(), 'utf8')).items || []) {
+    const saved = JSON.parse(fs.readFileSync(indexFile(), 'utf8'));
+    trash = (Array.isArray(saved.trash) ? saved.trash : []).filter(x => typeof x === 'string');
+    for (const it of saved.items || []) {
       if (it.status === 'downloading') it.status = 'queued'; // the server stopped in the middle of it
+      if (it.part) { trash.push(it.part); it.part = ''; }
       items.set(it.id, it);
     }
   } catch (_) { /* first run */ }
@@ -40,7 +49,7 @@ function load() {
   try { for (const f of fs.readdirSync(dir())) if (f.endsWith('.part.mp4')) fs.rmSync(path.join(dir(), f), { force: true }); } catch (_) { /* none */ }
 }
 function save() {
-  try { fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(indexFile(), JSON.stringify({ items: [...items.values()] })); } catch (e) { console.error('[nedladdning] kunde inte spara listan:', e.message); }
+  try { fs.mkdirSync(dir(), { recursive: true }); fs.writeFileSync(indexFile(), JSON.stringify({ items: [...items.values()], trash })); } catch (e) { console.error('[nedladdning] kunde inte spara listan:', e.message); }
 }
 
 function configure(d) { deps = Object.assign(deps, d); load(); }
@@ -57,7 +66,9 @@ function get(id) { load(); return items.get(id) || null; }
 function doneFor(type, id) {
   load();
   const it = items.get(safeId(type, id));
-  return it && it.status === 'done' && fs.existsSync(fileOf(it)) ? view(it) : null;
+  if (!it || it.status !== 'done') return null;
+  // on the Time Capsule: when it is away the film plays from the provider as usual
+  return (it.tc ? smb.info().ok : fs.existsSync(fileOf(it))) ? view(it) : null;
 }
 function fileOf(it) { return path.join(it.dir || dir(), it.id + '.mp4'); }
 
@@ -96,6 +107,7 @@ function killRun(id) {
   const r = run.get(id);
   if (!r) return;
   r.stopped = true;
+  if (r.tc) r.tc.release(); // a held ffmpeg hears nothing
   try { r.proc.kill('SIGINT'); } catch (_) { /* gone */ }
   setTimeout(() => { try { r.proc.kill('SIGKILL'); } catch (_) { /* gone */ } }, 4000).unref();
 }
@@ -105,10 +117,29 @@ function remove(id) {
   if (!it) return false;
   killRun(id);
   items.delete(id);
+  if (it.tc) throwAway(it.tc.folder);
   for (const f of [fileOf(it), path.join(dir(), id + '.part.mp4')]) setTimeout(() => fs.rm(f, { force: true }, () => {}), 800);
   save();
   return true;
 }
+
+/** Remove a folder from the Time Capsule: now, or when it answers again. */
+function throwAway(folder) { if (folder && !trash.includes(folder)) trash.push(folder); save(); tidySoon(); }
+let tidying = false;
+function tidySoon() { setTimeout(() => tidy().catch(() => {}), 1000).unref(); }
+async function tidy() {
+  if (tidying || !trash.length || !smb.enabled()) return;
+  tidying = true;
+  try {
+    for (const f of [...trash]) {
+      if ([...run.values()].some(r => r.tc && r.tc.folder === f)) continue; // still being written
+      if (!(await tcfile.remove(f))) break; // away: next time
+      trash = trash.filter(x => x !== f);
+      save();
+    }
+  } finally { tidying = false; }
+}
+setInterval(() => tidy().catch(() => {}), 5 * 60e3).unref();
 
 function cancel(id) {
   const it = items.get(id);
@@ -116,22 +147,26 @@ function cancel(id) {
   return remove(id);
 }
 
+// done with the provider, only the last parts are on their way to the Time Capsule: in nobody's way
+const reading = (r) => !(r.tc && r.tc.ended);
 /** Something else wants the provider's connection. */
 function yieldTo(why) {
   let n = 0;
   for (const [id, r] of run) {
     const it = items.get(id);
-    if (it && !r.stopped) { n++; killRun(id); it.status = 'queued'; it.pct = 0; it.err = ''; console.log('[nedladdning] pausar ' + it.title + ' (' + why + ')'); }
+    if (it && !r.stopped && reading(r)) { n++; killRun(id); it.status = 'queued'; it.pct = 0; it.err = ''; console.log('[nedladdning] pausar ' + it.title + ' (' + why + ')'); }
   }
   if (n) save();
   return n;
 }
 
-function active() { return run.size; }
+function active() { return [...run.values()].filter(reading).length; }
 
 async function start(it) {
   const src = deps.url(it.type, it.mid, it.ext);
   if (!src || !src.primary) { it.status = 'error'; it.err = 'Kunde inte hitta filen hos leverantören'; save(); return; }
+  const to = storage.downloadTo();
+  if (to === 'none') { it.status = 'error'; it.err = storage.NOWHERE; save(); return; }
   fs.mkdirSync(dir(), { recursive: true });
   it.status = 'downloading'; it.err = ''; it.pct = 0;
   const r = { started: Date.now(), stopped: false, proc: null };
@@ -151,9 +186,18 @@ async function start(it) {
   it.enc = enc ? 'hevc' : '';
   it.dur = (info && info.dur) || 0;
   const estimate = enc && info && info.dur ? enc.max * 0.6 / 8 * info.dur : info && info.br && info.dur ? info.br / 8 * info.dur : 0;
-  const free = storage.freeBytes(dir()).free;
-  if (free && free - estimate < MIN_FREE) { run.delete(it.id); it.status = 'error'; it.err = 'För lite ledigt utrymme på lagringsdisken'; save(); return; }
-  const out = path.join(dir(), it.id + '.part.mp4');
+  let why = '';
+  if (to === 'tc') why = await tcfile.problem(estimate);
+  else { const free = storage.freeBytes(dir()).free; if (free && free - estimate < MIN_FREE) why = 'För lite ledigt utrymme på lagringsdisken'; }
+  if (r.stopped) { run.delete(it.id); return pumpSoon(); }
+  if (why) { run.delete(it.id); it.status = 'error'; it.err = why; save(); return pumpSoon(); }
+  if (to === 'tc') {
+    // a new folder every time: what a stopped try left there is removed on its own
+    r.tc = new tcfile.Writer(it.id.slice(0, 60) + '-' + crypto.randomBytes(4).toString('hex'));
+    it.part = r.tc.folder;
+    save();
+  }
+  const out = r.tc ? r.tc.file : path.join(dir(), it.id + '.part.mp4');
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-user_agent', deps.ua(), '-rw_timeout', '30000000'];
   if (!/\.m3u8?(\?|$)/i.test(src.primary)) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   args.push('-fflags', '+genpts+discardcorrupt', '-i', src.primary, '-map', '0:v:0', '-dn');
@@ -180,8 +224,12 @@ async function start(it) {
   const subs = ((info && info.subs) || []).filter(x => x.text).slice(0, 6);
   if (subs.length) subs.forEach((x, n) => args.push('-map', '0:s:' + x.i, '-c:s:' + n, 'mov_text'));
   else args.push('-sn');
-  args.push('-movflags', '+faststart', '-f', 'mp4', '-y', out);
+  // the index first (players that stream want it there); on the way to the Time Capsule tcfile.js sees to that
+  // (said outright, not left to ffmpeg's default: the file must never be written over again on its way)
+  args.push('-movflags', r.tc ? '-faststart' : '+faststart');
+  args.push('-f', 'mp4', '-y', out);
   const proc = r.proc = spawn(FF, args);
+  if (r.tc) r.tc.follow(proc, (e) => { r.failed = e; r.tc.release(); try { proc.kill('SIGKILL'); } catch (_) { /* gone */ } });
   let err = '';
   let buf = '';
   proc.stderr.on('data', (d) => { if (err.length < 3000) err += d; });
@@ -199,7 +247,8 @@ async function start(it) {
     }
   });
   proc.on('error', (e) => { err += e.message; });
-  proc.on('close', (code) => {
+  proc.on('close', async (code) => {
+    if (r.tc) { await closeTc(it, r, code, err); run.delete(it.id); save(); tidySoon(); return pumpSoon(); }
     run.delete(it.id);
     if (r.stopped || !items.has(it.id)) { fs.rm(out, { force: true }, () => {}); return pumpSoon(); }
     if (code === 0 && fs.existsSync(out) && fs.statSync(out).size < 20000) {
@@ -218,12 +267,33 @@ async function start(it) {
       fs.rm(out, { force: true }, () => {});
       it.status = 'error';
       // the link carries the account (also a password with spaces): masked the same way as everywhere else
-      it.err = require('./tsbuf')._hideLinks(err.split('\n').filter(Boolean).slice(-1)[0] || 'ffmpeg avslutades med fel ' + code).slice(0, 200);
+      it.err = ffErr(err, code);
       console.error('[nedladdning] fel:', it.title, it.err);
     }
     save();
     pumpSoon();
   });
+}
+
+const ffErr = (err, code) => require('./tsbuf')._hideLinks(err.split('\n').filter(Boolean).slice(-1)[0] || 'ffmpeg avslutades med fel ' + code).slice(0, 200);
+/** ffmpeg has ended on a download to the Time Capsule: the last parts and the index, or everything away again. */
+async function closeTc(it, r, code, err) {
+  const folder = r.tc.folder;
+  let t = null;
+  let why = r.failed || (code ? ffErr(err, code) : '');
+  if (!why && !r.stopped) try { t = await r.tc.finish(deps.probe ? (f) => deps.probe(f) : null); } catch (e) { why = e.message; }
+  if (t && !r.stopped && items.has(it.id) && t.size >= 20000) {
+    it.part = ''; it.tc = t; it.status = 'done'; it.pct = 1; it.done = Date.now(); it.bytes = t.size; it.err = '';
+    console.log('[nedladdning] klar på Time Capsule:', it.title, Math.round(t.size / 1e6) + ' MB (högst ' + Math.round(r.tc.peak / 1e6) + ' MB i minnet)');
+    return;
+  }
+  await r.tc.stop();
+  it.part = '';
+  if (!trash.includes(folder)) trash.push(folder);
+  if (r.stopped || !items.has(it.id)) return; // given way to something else (already queued again) or removed
+  it.status = 'error';
+  it.err = why || 'Leverantören skickade ingen film (tom fil)';
+  console.error('[nedladdning] fel:', it.title, it.err);
 }
 
 let pumpT = null;
@@ -241,4 +311,4 @@ function pump() {
 }
 setInterval(pump, 8000).unref();
 
-module.exports = { configure, doneFor, add, list, get, fileOf, remove, cancel, yieldTo, active, pump, view };
+module.exports = { configure, doneFor, add, list, get, fileOf, remove, cancel, yieldTo, active, pump, view, _tidy: tidy };

@@ -1,5 +1,5 @@
 name: Norrsken IPTV
-version: "1.17.1"
+version: "1.18.0"
 slug: norrsken
 description: Egen IPTV-app med streamingkänsla för Philips-tv:n. Tv-appen finns på http://192.168.85.51:8787/ och inställningarna på http://192.168.85.51:8787/setup
 arch:
@@ -8,6 +8,8 @@ arch:
 startup: application
 boot: auto
 init: false
+# /tmp in memory: nothing that only passes through is written to Home Assistant's disk (see app/lib/membuf.js)
+tmpfs: true
 hassio_api: true
 host_network: true
 ingress: true

@@ -180,6 +180,16 @@ async function listFiles(dir) {
   return names;
 }
 
+/** The files in a remote folder with their sizes (Map), or null when it can't be read. */
+async function sizes(dir) {
+  if (!SAFE_PATH.test(dir)) return null;
+  const l = await exec('ls "' + dir + '/*"');
+  if (!l.ok) return null;
+  const out = new Map();
+  for (const line of l.out.split('\n')) { const m = /^\s+([\w.-]+)\s+[AHSRN]*\s+(\d+)\s/.exec(line); if (m && !/^\.{1,2}$/.test(m[1])) out.set(m[1], +m[2]); }
+  return out;
+}
+
 /** Remove every sub-folder of `dir` (what an earlier run left behind), except those in `keep`. */
 async function cleanSubdirs(dir, keep) {
   if (!SAFE_PATH.test(dir)) return { ok: false, err: 'Ogiltig mapp' };
@@ -227,4 +237,4 @@ function info() {
   return { configured: true, ok: st.ok, err: st.err, freeGb: Math.round(st.free / 1e8) / 10, totalGb: Math.round(st.total / 1e8) / 10, share: SHARE + '/' + DIR };
 }
 
-module.exports = { enabled, exec, ensure, put, get, getMany, listFiles, rmdirAll, cleanSubdirs, check, info, parseDf, friendly, normShare, dir: DIR, free: () => st.free };
+module.exports = { enabled, exec, ensure, put, get, getMany, listFiles, sizes, rmdirAll, cleanSubdirs, check, info, parseDf, friendly, normShare, dir: DIR, free: () => st.free };

@@ -924,8 +924,10 @@
     var s = NS.dl.storage;
     this.info.innerHTML = '';
     if (s) {
-      if (s.configured && !s.ok) this.info.appendChild(h('p', { class: 'm-dl-warn', text: 'Lagringsdisken hittas inte (' + (s.err || 'okänt fel') + '). Tills den fungerar sparas filerna på tilläggets egen disk.' }));
-      else this.info.appendChild(h('p', { text: (s.onNetwork ? 'Sparas på nätverksdisken' : 'Sparas på tilläggets egen disk') + (s.freeGb ? '  ·  ' + s.freeGb + ' GB ledigt' : '') }));
+      var room = s.freeGb ? '  ·  ' + s.freeGb + ' GB ledigt' : '';
+      if (s.configured && !s.ok) this.info.appendChild(h('p', { class: 'm-dl-warn', text: 'Nätverksdisken hittas inte (' + (s.err || 'okänt fel') + ').' + (s.to === 'tc' ? ' Filerna sparas på Time Capsule så länge.' : '') }));
+      if (s.toErr) this.info.appendChild(h('p', { class: 'm-dl-warn', text: s.toErr }));
+      else this.info.appendChild(h('p', { text: (s.to === 'tc' ? 'Sparas på Time Capsule' : s.onNetwork ? 'Sparas på nätverksdisken' : 'Sparas i appens datamapp') + room }));
     }
     // where a film goes when it is saved on this iPhone/iPad (to watch without the server, e.g. on a flight)
     this.info.appendChild(h('p', { class: 'm-dl-how', text: 'Spela utan nät: tryck på pilen vid en klar film. Den sparas i appen Filer → Hämtade filer (eller den mapp Safari är inställd på) och spelas därifrån.' }));

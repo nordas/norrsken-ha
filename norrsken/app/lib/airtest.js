@@ -21,8 +21,9 @@ const VARIANTS = {
 };
 
 // live (growing) playlists like Norrsken's recordings: the TV may treat these differently from a finished one
+// (a low bitrate: they lie in memory, 15 minutes of three of them is about 100 MB)
 const LIVE_SRC = ['-re', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '900'];
-const LIVE_V = ['-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-b:v', '800k', '-c:a', 'aac', '-b:a', '96k', '-ac', '2'];
+const LIVE_V = ['-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-b:v', '250k', '-c:a', 'aac', '-b:a', '64k', '-ac', '2'];
 const LIVE = {
   e: { name: 'LIVE: växande HLS med fMP4 och startpunkt – exakt som Norrskens inspelningar', fmp4: true },
   f: { name: 'LIVE: växande HLS med fMP4 utan startpunkt', fmp4: true },

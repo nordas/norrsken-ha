@@ -578,20 +578,48 @@ test('ffmpeg errors never pass on a link (it carries the account)', () => {
   assert.match(ff._hideLinks(lines[1]), /Server returned 403/, 'the reason stays');
 });
 
-test('converting: a low disk frees what was already watched, then ends the conversion instead of filling it', () => {
+test('converting: a few minutes in memory – ffmpeg is held when far ahead, what was watched is removed, a jump back counts', () => {
   const ff = require('../lib/ffmpeg');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsk-disk-'));
-  for (let i = 0; i < 200; i++) fs.writeFileSync(path.join(dir, 's' + String(i).padStart(5, '0') + '.m4s'), 'x');
-  let killed = '';
-  const s = { key: 'k', dir, seen: 190, done: false, proc: { kill: (sig) => { killed = sig; } } };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsk-rx-'));
+  const seg = (i) => path.join(dir, 's' + String(i).padStart(5, '0') + '.m4s');
+  const make = (a, z) => { for (let i = a; i < z; i++) fs.writeFileSync(seg(i), Buffer.alloc(1000)); };
+  const sig = [];
+  const s = { key: 'k', id: 'abc', group: 'g', dir, last: Date.now(), proc: { kill: (x) => sig.push(x) } };
+  const opt = { max: 100e3, free: 1e9 };
   ff._sessions.set('k', s);
   try {
-    ff._guardDisk(() => 6e8); // low (below 0.6 × 1.5 GB) but not critical (above 0.3 ×)
-    assert.ok(!fs.existsSync(path.join(dir, 's00000.m4s')), 'watched part freed');
-    assert.ok(fs.existsSync(path.join(dir, 's00040.m4s')), 'the last 10 min behind the viewer stay');
-    assert.equal(killed, '');
-    ff._guardDisk(() => 1e8); // critical
-    assert.equal(killed, 'SIGINT');
+    make(0, 50);
+    ff._balance(s, opt);
+    assert.deepEqual(sig, [], '50 of 100: goes on');
+    make(50, 61);
+    ff._balance(s, opt);
+    assert.deepEqual(sig, ['SIGSTOP'], 'more than 60 % ahead: held');
+    ff.hlsFile('abc', 's00010.m4s');
+    ff._balance(s, opt);
+    assert.equal(sig.length, 1, 'still far ahead');
+    ff.hlsFile('abc', 's00020.m4s');
+    ff._balance(s, opt);
+    assert.deepEqual(sig, ['SIGSTOP', 'SIGCONT'], 'the viewer has caught up: on again');
+    assert.ok(fs.existsSync(seg(0)), 'nothing is removed while it fits');
+    ff.hlsFile('abc', 's00060.m4s');
+    make(61, 120);
+    ff._balance(s, opt);
+    assert.ok(!fs.existsSync(seg(0)) && !fs.existsSync(seg(19)) && fs.existsSync(seg(20)), 'the oldest go, down to the share');
+    assert.equal(ff.wasFreed('abc', 's00019.m4s'), true);
+    assert.equal(ff.wasFreed('abc', 's00020.m4s'), false);
+    fs.writeFileSync(path.join(dir, 'index.m3u8'), '#EXTM3U\n' + Array.from({ length: 120 }, (_, i) => '#EXTINF:4.0,\ns' + i).join('\n'));
+    assert.equal(ff.sessionStat('g').from, 80, 'the player is told where what is kept begins');
+    ff.hlsFile('abc', 's00025.m4s'); // a jump back to something still there: it and what follows stay
+    make(120, 130);
+    ff._balance(s, opt);
+    assert.ok(fs.existsSync(seg(23)) && fs.existsSync(seg(25)));
+    assert.equal(sig.pop(), 'SIGSTOP');
+    // another user of the memory has filled it: wait, never end the film
+    ff.hlsFile('abc', 's00125.m4s');
+    ff._balance(s, { max: 1e9, free: 1e6 });
+    assert.equal(s.held > 0, true);
+    ff._balance(s, { max: 1e9, free: 1e9 });
+    assert.equal(s.held, 0);
   } finally { ff._sessions.delete('k'); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -1,5 +1,6 @@
 'use strict';
 const { spawn, spawnSync } = require('child_process');
+const membuf = require('./membuf');
 const { DEFAULT_UA, LRU } = require('./util');
 
 /**
@@ -191,12 +192,21 @@ const hideLinks = (t) => String(t || '').split('\n').map((line) => {
   const tail = cut ? rest.slice(cut.index) : (/\.$/.test(rest.trimEnd()) ? '.' : '');
   return line.slice(0, m.index) + '<länk>' + tail;
 }).join('\n');
-const HLS_ROOT = process.env.NSK_HLS_DIR || path.join(os.tmpdir(), 'norrsken-hls');
+/*
+ * The converted film only passes through memory (membuf.js), never Home Assistant's disk: a few minutes ahead of the
+ * viewer and a little behind. ffmpeg is far faster than the film, so it is held (SIGSTOP) when it is far enough ahead
+ * and goes on when the viewer has caught up; what the viewer has passed is removed. A jump back to something removed
+ * is answered with 410, and the player starts the conversion again from there.
+ */
+const HLS_ROOT = process.env.NSK_HLS_DIR || membuf.dir('norrsken-hls');
 const sessions = new Map(); // key -> session
 const starting = new Map(); // key -> promise of the session being set up (two requests at once get one ffmpeg)
-const HLS_MIN_FREE = 1.5e9; // leave room on the disk, like the pause recordings
+const rxMax = () => (process.env.NSK_RX_MAX_MB ? +process.env.NSK_RX_MAX_MB * 1e6 : membuf.budget(300e6, 64e6));
+const LOW_ROOM = 30e6; // the memory disk itself is nearly full (something else uses it): wait, whatever our own share
+const MIN_AHEAD = 3; // pieces always made ahead of the viewer, however big they are (4K: 30 MB each)
+const KEEP_PASSED = 2; // and this many behind (a piece may be asked for twice)
 /** Whatever an earlier run left behind (called when the server starts, not when the module is loaded). */
-function cleanStart() { try { fs.rmSync(HLS_ROOT, { recursive: true, force: true }); } catch (_) { /* nothing */ } }
+function cleanStart() { if (HLS_ROOT) try { fs.rmSync(HLS_ROOT, { recursive: true, force: true }); } catch (_) { /* nothing */ } }
 function freeBytes(dir) {
   try { const st = fs.statfsSync(dir); return st.bavail * st.bsize; } catch (_) { return Infinity; }
 }
@@ -234,9 +244,10 @@ const BITMAP_SUBS = /^(hdmv_pgs_subtitle|pgssub|dvd_subtitle|dvdsub|dvb_subtitle
 function textSubs(info) { return ((info && info.subs) || []).filter(sb => sb.text && !BITMAP_SUBS.test(sb.codec || '')); }
 
 /** The conversion of this film (its token) and the subtitle file it writes, if any. */
-function subSession(group, i) {
+function subSession(group, i, ss) {
   for (const s of sessions.values()) {
     if (s.group !== group || s.dead) continue;
+    if (ss !== undefined && Math.floor(s.ss) !== ss) continue; // the one before a jump, about to end
     const f = path.join(s.dir, 'sub' + (i | 0) + '.vtt');
     return { s, file: f, has: s.subs && s.subs.includes(i | 0) };
   }
@@ -256,31 +267,51 @@ setInterval(() => {
   for (const s of sessions.values()) if (now - s.last > 90e3) stopSession(s);
 }, 15e3).unref();
 
-const KEEP_BEHIND = 150; // segments (about 10 min) kept behind the viewer when the disk runs low
-/**
- * The disk while converting (a long 4K film is tens of GB): when it runs low, free what the viewer has already
- * watched (except the last 10 min); if that isn't enough, end the conversion where it is rather than fill the disk.
- */
-function guardDisk(free = freeBytes) {
-  if (!sessions.size || free(HLS_ROOT) >= HLS_MIN_FREE * 0.6) return;
-  for (const s of sessions.values()) {
-    const upTo = (s.seen || 0) - KEEP_BEHIND;
-    if (upTo > 0) {
-      let n = 0;
-      for (let i = s.freed || 0; i < upTo; i++) { try { fs.unlinkSync(path.join(s.dir, 's' + String(i).padStart(5, '0') + '.m4s')); n++; } catch (_) { /* gone */ } }
-      s.freed = Math.max(s.freed || 0, upTo);
-      if (n) console.log('[remux] disken börjar bli full: tog bort', n, 'redan sedda delar');
-    }
-  }
-  if (free(HLS_ROOT) >= HLS_MIN_FREE * 0.3) return;
-  for (const s of sessions.values()) {
-    if (s.done || s.full) continue;
-    s.full = true;
-    console.log('[remux] disken är full: konverteringen stannar här');
-    try { s.proc.kill('SIGINT'); } catch (_) { /* gone */ }
-  }
+const segFile = (s, n) => path.join(s.dir, 's' + String(n).padStart(5, '0') + '.m4s');
+function hold(s) {
+  if (s.held || s.done || s.dead || !s.proc) return;
+  s.held = Date.now();
+  try { s.proc.kill('SIGSTOP'); } catch (_) { /* gone */ }
 }
-setInterval(() => guardDisk(), 15e3).unref();
+function release(s) {
+  if (!s.held) return;
+  s.heldMs = (s.heldMs || 0) + Date.now() - s.held; // not counted when the speed is measured
+  s.held = 0;
+  try { s.proc.kill('SIGCONT'); } catch (_) { /* gone */ }
+}
+/** Keep one conversion inside its share of memory: remove what the viewer has passed, hold ffmpeg when far ahead. */
+function balance(s, { max = rxMax(), free = freeBytes(HLS_ROOT) } = {}) {
+  let segs;
+  try { segs = fs.readdirSync(s.dir).map(f => /^s(\d{5})\.m4s$/.exec(f)).filter(Boolean).map(m => +m[1]).sort((x, y) => x - y); } catch (_) { return; }
+  const at = s.at === undefined ? -1 : s.at; // the piece the viewer asked for last
+  s.size = s.size || new Map();
+  const size = (n) => { let z = s.size.get(n); if (z === undefined) { try { z = fs.statSync(segFile(s, n)).size; } catch (_) { z = 0; } s.size.set(n, z); } return z; };
+  let total = 0, ahead = 0, count = 0;
+  for (const n of segs) { total += size(n); if (n > at) { ahead += size(n); count++; } }
+  for (const n of segs) {
+    if ((total <= max && free > LOW_ROOM) || n >= at - KEEP_PASSED) break;
+    try { fs.unlinkSync(segFile(s, n)); } catch (_) { /* gone */ }
+    total -= size(n); free += size(n);
+    s.freed = n + 1;
+  }
+  s.peak = Math.max(s.peak || 0, total);
+  if (count >= MIN_AHEAD && (ahead > max * 0.6 || free < LOW_ROOM)) hold(s);
+  else if (s.held && (count < MIN_AHEAD || (ahead < max * 0.45 && free > LOW_ROOM * 1.5))) release(s);
+}
+setInterval(() => { for (const s of sessions.values()) if (!s.dead) balance(s); }, 250).unref();
+/** Seconds into the conversion where the oldest piece still there begins. */
+function keptFrom(s) {
+  if (!s.freed) return 0;
+  let t = 0, n = 0;
+  try { for (const m of fs.readFileSync(path.join(s.dir, 'index.m3u8'), 'utf8').matchAll(/#EXTINF:([\d.]+)/g)) { if (n++ >= s.freed) break; t += +m[1]; } } catch (_) { /* not yet */ }
+  return t;
+}
+/** Was this piece there, but removed behind the viewer? */
+function wasFreed(id, name) {
+  const n = /^s(\d{5})\.m4s$/.exec(name);
+  if (n) for (const s of sessions.values()) if (s.id === id) return +n[1] < (s.freed || 0);
+  return false;
+}
 
 /**
  * Get (or start) a conversion session. opts: { group, ss, a, ua, audioMode, maxRes, caps, safe }
@@ -301,9 +332,10 @@ function hlsSession(url, opts) {
 async function startSession(url, key, opts) {
   const { group, ss = 0, a = 0, ua, audioMode = 'auto', maxRes = 'orig', caps = {}, safe = false } = opts;
   let s;
-  // the disk first: a film that can't start doesn't stop the one that plays
+  // the memory first: a film that can't start doesn't stop the one that plays (whose memory it takes over)
+  if (!HLS_ROOT) throw new Error('Inget minnesutrymme för att konvertera filmen (/dev/shm saknas)');
   fs.mkdirSync(HLS_ROOT, { recursive: true });
-  if (freeBytes(HLS_ROOT) < HLS_MIN_FREE) throw new Error('För lite ledigt diskutrymme för att konvertera filmen');
+  if (!sessions.size && freeBytes(HLS_ROOT) < LOW_ROOM * 2) throw new Error('För lite ledigt minne för att konvertera filmen');
   // the provider gives one connection: a new conversion ends every other one (another film, another device)
   for (const o of sessions.values()) stopSession(o);
   let info = null;
@@ -333,12 +365,13 @@ async function startSession(url, key, opts) {
         console.log('[remux] första bilden klar efter', ((Date.now() - t0) / 1000).toFixed(1), 's');
       }
       const now = Date.now();
-      if (outS > 0) { s.speed = outS / Math.max(0.5, (now - t0) / 1000); s.out = outS; }
+      const ran = now - t0 - (s.heldMs || 0) - (s.held ? now - s.held : 0); // only while it was let run
+      if (outS > 0) { s.speed = outS / Math.max(0.5, ran / 1000); s.out = outS; }
       if (outS > 0 && now - lastLog > 20000) {
         lastLog = now;
-        const el = (now - t0) / 1000;
+        const el = Math.max(0.5, ran / 1000);
         const x = outS / el;
-        console.log('[remux] hastighet', x.toFixed(2) + '×', '·', Math.round(outS) + ' s film på', Math.round(el) + ' s', '·', kv.bitrate || '', x < 1.05 ? '· FÖR LÅNGSAMT: leverantören/nätet hinner inte' : '');
+        console.log('[remux] hastighet', x.toFixed(2) + '×', '·', Math.round(outS) + ' s film på', Math.round(el) + ' s', '·', kv.bitrate || '', '· i minnet högst', Math.round((s.peak || 0) / 1e6) + ' MB', x < 1.05 ? '· FÖR LÅNGSAMT: leverantören/nätet hinner inte' : '');
       }
     });
     proc.on('close', (code) => {
@@ -390,7 +423,7 @@ function hlsFile(id, name) {
       s.last = Date.now();
       if (!/^(init\.mp4|s\d{5}\.m4s)$/.test(name)) return null;
       const n = /^s(\d{5})/.exec(name);
-      if (n) s.seen = Math.max(s.seen || 0, +n[1]); // how far the viewer has got (for freeing the disk behind them)
+      if (n) s.at = +n[1]; // where the viewer is (also after a jump back)
       return path.join(s.dir, name);
     }
   }
@@ -402,11 +435,11 @@ function stopAll() { for (const o of sessions.values()) stopSession(o); }
 /** The player was closed: free the provider connection at once instead of after 90 s. */
 function stopGroup(group) { for (const o of sessions.values()) if (o.group === group) stopSession(o); }
 
-/** How a conversion keeps up: { speed: film seconds per second, out: seconds made } (newest session of the film). */
+/** How a conversion keeps up: { speed: film seconds per second, out: seconds made, from: where what is kept begins } (newest session of the film). */
 function sessionStat(group) {
   let best = null;
   for (const s of sessions.values()) if (s.group === group && !s.dead && (!best || s.last > best.last)) best = s;
-  return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done } : null;
+  return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _hideLinks: hideLinks, subSession, textSubs, _guardDisk: guardDisk, _sessions: sessions, cleanStart, stopGroup, stopAll, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
