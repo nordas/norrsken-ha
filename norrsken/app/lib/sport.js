@@ -476,6 +476,7 @@ function collect(follows, channels, epg, now, days = 1) {
     const swe = chans.filter(c => !FOREIGN_EV.test(c.n || '') && (chRegion(c) === 'se' || (chRegion(c) !== 'foreign' && channelScore(c.n, chRegion(c)) > -10)));
     const foreign = !swe.length;
     if (swe.length) chans = swe;
+    if (best.f.id === 'langd' || best.f.id === 'skidskytte') chans = skiFirst(best, chans, channels);
     const f = best.f;
     const kind = classify(best.t, [best.d, best.dx].filter(Boolean).join(' '), chans[0].n || '', f.id === 'langd' ? 'Längdskidor' : f.id === 'skidskytte' ? 'Skidskytte' : (f.vs && f.id !== 'sverige') ? (f.sport || 'Ishockey') : '');
     if (f.nation && !kind.sport) { kind.sport = f.sport; kind.label = [f.sport, kind.label].filter(Boolean).join(' · '); }
@@ -510,6 +511,37 @@ function collect(follows, channels, epg, now, days = 1) {
     return v !== 'other';
   });
 }
+/*
+ * The skiing world cups on Viaplay: the guide lists the race on "Viaplay Sport", but it is sent on Viaplay Vinter, and
+ * best without adverts. So, in this order: the provider's Viaplay event channel for it ("[Viapaly SE] (11/12) 15:45
+ * Studio: Viaplay Vinter" – the stream itself, no adverts), Viaplay Vinter's live channel ("Viaplay Vinter FHD [Live
+ * During Events Only]"), the ordinary Viaplay Vinter channel, and only then the channel the guide named. SVT's races
+ * (no adverts anyway) are left as they are.
+ */
+const SKI_EV = /vinter|winter|skid|l[äa]ngd|\bfis\b|cross[- ]?country|biathlon|skidskytte|v[äa]rldscup|world cup|tour de ski/i;
+const VIAPLAY_CH = /via(?:play|paly)|^\s*\[?\s*v\s?(?:sport|vinter)\b/i;
+function skiFirst(best, chans, all) {
+  if (!chans.some(c => VIAPLAY_CH.test(c.n || ''))) return chans;
+  const ev = [], evLive = [], linear = [];
+  for (const c of all) {
+    const n = c.n || '';
+    if (FOREIGN_EV.test(n) || chRegion(c) === 'foreign') continue;
+    const e = eventOf(n, best.s);
+    if (e) {
+      // the studio starts a little before the race and goes on through the day's races: started at most 3½ h before
+      if (/via(?:play|paly)/i.test(e.label) && SKI_EV.test(e.title) && e.s <= best.s + 20 * 60e3 && e.s >= best.s - 3.5 * 3600e3) ev.push({ c, s: e.s });
+      continue;
+    }
+    if (/^\s*viaplay\s+vinter\b/i.test(n) && !/backup|alt\b|\braw\b/i.test(n)) (/live during events/i.test(n) ? evLive : linear).push(c);
+    else if (/^\s*v\s?vinter\b/i.test(n) && !/backup|alt\b|\braw\b/i.test(n)) linear.push(c);
+  }
+  const byQ = (a, b) => quality(b.n || '') - quality(a.n || '');
+  const first = ev.sort((a, b) => b.s - a.s).map(x => x.c).concat(evLive.sort(byQ), linear.sort((a, b) => (/^\s*viaplay/i.test(b.n) - /^\s*viaplay/i.test(a.n)) || byQ(a, b)));
+  if (!first.length) return chans;
+  for (const c of first) if (!best.labels.has(c.id)) best.labels.set(c.id, 'Viaplay Vinter');
+  return first.concat(chans.filter(c => !first.includes(c)));
+}
+
 /**
  * The guide lists the match on "TV4 Hockey HD" (or TV4 Play's event channel); the same channel in Full HD or 4K is
  * the one to show and record: each Swedish channel is joined by its better-quality twins from the whole list.

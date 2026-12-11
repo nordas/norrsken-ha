@@ -53,8 +53,8 @@ const KEEP_LOCAL = () => Math.max(3, Math.min(8, Math.floor(ofShm(0.5, 64e6) / 8
 // few stalls, a short pause) then never waits for the Time Capsule, which is slow to fetch from (one SMB1 login a go)
 const LOCAL_BUDGET = () => ofShm(0.25, (+process.env.NSK_LOCAL_MB || 150) * 1e6);
 const LOCAL_FOR_MS = +process.env.NSK_PAUSE_LOCAL_MS || 60e3; // a piece fetched back stays this long, then leaves again
-const RING_SEC = 2; // live through memory: short pieces, so a channel starts in a few seconds (a pause keeps 4 s pieces)
-const RING = () => Math.max(8, Math.min(40, Math.floor(ofShm(0.5, 80e6) / 2e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
+const RING_SEC = 1; // live through memory: pieces as short as the channel's keyframes allow, so it starts at once (a pause keeps 4 s pieces)
+const RING = () => Math.max(16, Math.min(80, Math.floor(ofShm(0.5, 80e6) / 1e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
 const STAGE_MAX = () => ofShm(0.8, (+process.env.NSK_STAGE_MAX_MB || 300) * 1e6); // the buffer of one recording never grows past this
 const TC_GRACE_MS = +process.env.NSK_TC_GRACE_MS || 120e3; // the Time Capsule may be away this long, then the recording stops
 const KEEP_MS = 24 * 3600e3; // a pause: nothing is kept longer, here or on the Time Capsule
@@ -335,8 +335,8 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
     s.lastLaunch = Date.now();
     s.retrying = false;
     const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-user_agent', ua || DEFAULT_UA, '-rw_timeout', '20000000'];
-    // live through memory: ffmpeg looks at the channel for 2 s, not its usual 5, before the first piece
-    if (ring) args.push('-analyzeduration', '2000000', '-probesize', '3000000');
+    // live through memory: ffmpeg looks at the channel for at most 1 s, not its usual 5, before the first piece
+    if (ring) args.push('-analyzeduration', '1000000', '-probesize', '2000000');
     if (!hls) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
     args.push('-fflags', '+genpts+discardcorrupt', '-i', url,
       '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy');
@@ -360,13 +360,16 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
        */
       let pieces = 0;
       try { pieces = fs.readdirSync(s.dir).filter(n => /^p\d{5}\.m4s$/.test(n)).length; } catch (_) { /* gone */ }
-      const most = s.match ? 2 : 4; // a match has other channels to try: the server moves on sooner
+      // a match has other channels to try: the server moves on sooner. Live (someone waits for the picture): short,
+      // frequent tries – the provider lets go of the previous connection within a second or two, and waiting 2.5 + 5 s
+      // was most of the time a channel took to start
+      const most = s.match ? 2 : s.ring ? 7 : 4;
       if (code && !pieces && (s.tries || 0) < most && Date.now() - s.started < 90e3) {
         s.tries = (s.tries || 0) + 1;
         console.log('[paus] kanalen svarade inte (' + hideLinks(s.err.split('\n').filter(Boolean).slice(-1).join(' ')) + '), försöker igen', s.tries + '/' + most);
         s.err = '';
         s.retrying = true;
-        s.retryT = setTimeout(() => { s.retryT = null; if (!s.dead && !s.done && !s.halted) launch(bsf); }, 2500 * s.tries);
+        s.retryT = setTimeout(() => { s.retryT = null; if (!s.dead && !s.done && !s.halted) launch(bsf); }, (s.ring ? 500 : 1500) * s.tries);
         if (s.retryT.unref) s.retryT.unref();
         return;
       }
@@ -579,7 +582,12 @@ async function playlist(s, prefix, { wait = 30000, edge = false } = {}) {
     let text = '';
     try { text = fs.readFileSync(f, 'utf8'); } catch (_) { /* not yet */ }
     if (/#EXTINF/.test(text)) {
-      if (!s.fmtLogged) { s.fmtLogged = true; logFormat(s); }
+      if (!s.fmtLogged) {
+        s.fmtLogged = true;
+        const d1 = /#EXTINF:([\d.]+)/.exec(text);
+        console.log(s.ring ? '[live]' : '[paus]', (s.ch || 'kanalen') + ': första biten efter', ((Date.now() - s.started) / 1000).toFixed(1), 's (' + (s.tries || 0) + ' omförsök, biten', (d1 ? (+d1[1]).toFixed(1) : '?') + ' s lång)');
+        logFormat(s);
+      }
       // play from the start of the recording (where you paused), not from its end
       // live (edge): a little before its end, so a TV or Safari never starts by reading the oldest pieces
       if (text.indexOf('#EXT-X-START') < 0 && !s.ring) text = text.replace('#EXTM3U', '#EXTM3U\n#EXT-X-START:TIME-OFFSET=' + (edge ? '-12' : '0') + ',PRECISE=YES');

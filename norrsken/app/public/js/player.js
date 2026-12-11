@@ -164,7 +164,11 @@
 
     // media events
     var on = function (ev, fn) { v.addEventListener(ev, fn); };
-    on('playing', function () { self.buffering(false); self.errShown = false; self.played = true; self.lastMove = Date.now(); self.maybeBadge(); });
+    on('playing', function () {
+      // how long it took from choosing the channel/film to the picture (the log: what a slow start waited for)
+      if (self.playT0) { var cs0 = self.sources && self.sources[self.si]; NS.diag('igång efter ' + ((Date.now() - self.playT0) / 1000).toFixed(1) + ' s: ' + (self.item && self.item.n || '') + ', ' + (self.tshift && self.tshift.ios ? 'via servern' : cs0 ? cs0.kind + (cs0.direct ? ' direkt' : ' via servern') : self.kind) + (self.si ? ', källa ' + (self.si + 1) : '')); self.playT0 = 0; }
+      self.buffering(false); self.errShown = false; self.played = true; self.lastMove = Date.now(); self.maybeBadge();
+    });
     on('waiting', function () {
       self.buffering(true);
       var b = 0;
@@ -356,6 +360,7 @@
     this.sub = null;
     this.hideError();
     this.buffering(true);
+    this.playT0 = Date.now();
     this.dur = item.dur || 0;
     this.renderTitle();
     if (this.live) {
@@ -974,7 +979,11 @@
     this.rxPoll();
     if (this.suspended || this.errShown || !this.sources || this.tapEl) return;
     // never got going on this source: try the next one instead of spinning forever
-    if (!this.played && Date.now() - (this.srcStart || 0) > (this.kind === 'remux' ? 30000 : 15000)) {
+    // (live straight from the provider: 7 s, not 15 – a working channel shows a picture in a few seconds, and the
+    // wait before the server took over was most of a slow start)
+    var cs = this.sources && this.sources[this.si];
+    var lim = this.kind === 'remux' ? 30000 : this.live && cs && cs.direct && !this.tshift ? 7000 : 15000;
+    if (!this.played && Date.now() - (this.srcStart || 0) > lim) {
       console.log('[norrsken] source', this.si, this.kind, 'did not start, trying next');
       this.srcStart = Date.now();
       this.next('Strömmen startade inte');
@@ -1792,8 +1801,10 @@
       var steady = !!(ts.ios && NS.steadyLive(this.item) && !NS.iosNative(v)); // a channel that stalls: more picture in hand
       if (edge) { ts.edge = false; url = url + (url.indexOf('?') < 0 ? '?' : '&') + 'edge=1'; this.airUrl = url; }
       // an EVENT playlist: start where the recording starts (or near its end, above) and never jump ahead by itself
-      var hls = this.hls = new window.Hls({ enableWorker: true, startPosition: edge ? -1 : (at || 0), liveSyncDurationCount: edge ? (steady ? 5 : 3) : 99999, liveMaxLatencyDurationCount: Infinity,
-        maxBufferLength: 40, backBufferLength: 60, manifestLoadingTimeOut: 40000, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 6, fragLoadingMaxRetry: 6 });
+      // live: a few seconds behind the end (more for a channel that stalls), in seconds – the pieces are 1 s now
+      var lat = edge ? { liveSyncDuration: steady ? 8 : 5, liveMaxLatencyDuration: Infinity } : { liveSyncDurationCount: 99999, liveMaxLatencyDurationCount: Infinity };
+      var hls = this.hls = new window.Hls(Object.assign(lat, { enableWorker: true, startPosition: edge ? -1 : (at || 0),
+        maxBufferLength: 40, backBufferLength: 60, manifestLoadingTimeOut: 40000, manifestLoadingMaxRetry: 2, levelLoadingMaxRetry: 6, fragLoadingMaxRetry: 6 }));
       // a stall or a bad piece in a recording must not throw the viewer back to live (that made rewinding look broken):
       // stuck with picture buffered ahead → step over the spot; a media error → let hls.js rebuild the decoder; a
       // fatal error → start again a little further on; only after that go live
