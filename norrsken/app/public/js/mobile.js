@@ -969,7 +969,11 @@
     this.el.appendChild(h('header', { class: 'm-head solid' }, [h('div', { class: 'm-bar' }, [
       h('button', { class: 'm-icon', 'aria-label': 'Tillbaka', onclick: NS.mBack }, NS.icon('back')),
       h('h1', { class: 'm-title small', text: name })]), this.sorts = h('nav', { class: 'm-pills' })]));
-    this.grid = h('div', { class: 'm-grid m-body' });
+    // a live category is a channel list (logo, name, what is on now), not posters: a channel's logo stretched over a
+    // poster showed only a few letters of it; and the sortings are for films and series
+    this.live = type === 'live';
+    if (this.live) this.sort = '';
+    this.grid = h('div', { class: this.live ? 'm-chlist m-body' : 'm-grid m-body' });
     this.el.appendChild(this.grid);
     this.el.appendChild(tabbar(type === 'live' ? 'live' : 'home'));
     this._onScroll = function () { if (NS.router.top() === self && window.innerHeight + window.scrollY > document.body.scrollHeight - 900) self.more(); };
@@ -980,6 +984,7 @@
   MGrid.prototype.paintSorts = function () {
     var self = this;
     this.sorts.innerHTML = '';
+    if (this.live) { this.sorts.style.display = 'none'; return; }
     SORTS.forEach(function (s) { self.sorts.appendChild(h('button', { class: 'm-pill' + (s.id === self.sort ? ' on' : ''), onclick: function () { self.sort = s.id; NS.store.set('gridSort', s.id); self.paintSorts(); self.reset(); top0(); } }, s.label)); });
   };
   MGrid.prototype.reset = function () { this.items = []; this.total = 1; this.loading = false; this.grid.innerHTML = ''; this.more(); };
@@ -991,8 +996,14 @@
     NS.api.get('api/list?type=' + this.type + '&cat=' + encodeURIComponent(this.cat) + '&offset=' + this.items.length + '&limit=60' + (sort ? '&sort=' + sort : '')).then(function (r) {
       if (sort !== self.sort) return;
       var list = r.items || [];
-      self.items = self.items.concat(list);
+      Array.prototype.push.apply(self.items, list);
       self.total = list.length ? r.total : self.items.length;
+      if (self.live) {
+        list.forEach(function (it) { self.grid.appendChild(chanRow(it, self.items, self.cat)); });
+        NS.needEpg(list.map(function (x) { return x.id; }));
+        self.loading = false;
+        return;
+      }
       list.forEach(function (it) { var c = poster(it); c.addEventListener('click', function () { open(it); }); longPress(c, function () { NS.cardMenu(it); }); self.grid.appendChild(c); });
       self.loading = false;
     }).catch(function () { self.loading = false; });
