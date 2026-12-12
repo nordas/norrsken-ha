@@ -250,17 +250,45 @@
   NS.Welcome = Welcome;
 
   /* ================================================================ PROFILES */
+  /** A profile's own little character (drawn here, one per name): a coloured square with a face. */
+  NS.avatarSvg = function (p) {
+    var n = 0, name = p.name || '?', i;
+    for (i = 0; i < name.length; i++) n = (n * 31 + name.charCodeAt(i)) >>> 0;
+    var c = p.color || '#35d0a0', ink = '#10141c';
+    var eyes = [
+      '<circle cx="36" cy="46" r="5" fill="' + ink + '"/><circle cx="64" cy="46" r="5" fill="' + ink + '"/>',
+      '<path d="M29 48q7-9 14 0M57 48q7-9 14 0" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round"/>',
+      '<ellipse cx="36" cy="46" rx="5" ry="7" fill="' + ink + '"/><ellipse cx="64" cy="46" rx="5" ry="7" fill="' + ink + '"/><circle cx="37.5" cy="43" r="1.8" fill="#fff"/><circle cx="65.5" cy="43" r="1.8" fill="#fff"/>',
+      '<path d="M30 42l12 4-12 4M70 42L58 46l12 4" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>',
+      '<circle cx="36" cy="46" r="6.5" fill="#fff"/><circle cx="64" cy="46" r="6.5" fill="#fff"/><circle cx="37.5" cy="47" r="3.2" fill="' + ink + '"/><circle cx="62.5" cy="47" r="3.2" fill="' + ink + '"/>'
+    ];
+    var mouths = [
+      '<path d="M34 64q16 16 32 0" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round"/>',
+      '<path d="M32 62h36q-2 20-18 20t-18-20z" fill="' + ink + '"/><path d="M40 75q10 6 20 0" fill="none" stroke="#ff7a8a" stroke-width="4" stroke-linecap="round"/>',
+      '<ellipse cx="50" cy="70" rx="6" ry="8" fill="' + ink + '"/>',
+      '<path d="M38 70h24" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round"/>',
+      '<path d="M36 64q14 10 28 0" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round"/><circle cx="28" cy="62" r="4" fill="#ff7a8a" opacity=".6"/><circle cx="72" cy="62" r="4" fill="#ff7a8a" opacity=".6"/>'
+    ];
+    var top = [
+      '', '<path d="M30 26q20-16 40 0" fill="none" stroke="' + ink + '" stroke-width="5" stroke-linecap="round" opacity=".55"/>',
+      '<path d="M46 20q4-14 12-8M52 20q10-10 14 0" fill="none" stroke="' + ink + '" stroke-width="4.5" stroke-linecap="round" opacity=".6"/>'
+    ];
+    return '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="av' + n + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>' +
+      '<rect width="100" height="100" fill="' + c + '"/><rect width="100" height="100" fill="url(#av' + n + ')"/>' +
+      top[n % top.length] + eyes[(n >> 3) % eyes.length] + mouths[(n >> 6) % mouths.length] + '</svg>';
+  };
+
   function Profiles(profiles, fromMenu) {
     this.list = profiles;
     this.fromMenu = !!fromMenu;
     var last = NS.store.get('profile', '');
     this.i = Math.max(0, profiles.findIndex(function (p) { return p.id === last; }));
     this.el = h('div', { class: 'screen profiles' });
-    this.el.appendChild(h('h1', { text: 'Vem tittar?' }));
+    this.el.appendChild(h('h1', { text: document.documentElement.classList.contains('m') ? 'Välj din profil' : 'Vem tittar?' }));
     var self = this;
     this.els = profiles.map(function (p, i) {
       return h('div', { class: 'p', onclick: function () { self.i = i; self.pick(); } }, [
-        h('div', { class: 'av', style: 'background:' + p.color, text: p.name.charAt(0).toUpperCase() }),
+        h('div', { class: 'av', style: 'background:' + p.color, html: NS.avatarSvg(p) }),
         p.name, p.kids ? h('span', { class: 'kid', text: 'Barnprofil' }) : p.hasPin ? h('span', { class: 'kid', text: 'Låst med PIN' }) : null
       ]);
     });
@@ -275,7 +303,7 @@
   }
   Profiles.prototype.paint = function () { var i = this.i; this.els.forEach(function (e, j) { e.classList.toggle('focus', i === j); }); };
   Profiles.prototype.pick = function () {
-    var p = this.list[this.i];
+    var self = this, p = this.list[this.i];
     if (!p) { NS.router.push(new NS.Settings()); return; }
     var all = (NS.status && NS.status.profiles) || this.list;
     var from = NS.profile || all.filter(function (q) { return q.id === NS.store.get('profile', ''); })[0];
@@ -284,8 +312,29 @@
       if (!okd) return;
       NS.profile = p;
       NS.store.set('profile', p.id);
-      NS.loadState().then(function () { NS.router.reset(new NS.Browse('home')); });
+      var state = NS.loadState();
+      var zoom = self.zoomFrom(self.els[self.i]);
+      // the chosen character grows to fill the screen, then the start page fades in behind it
+      Promise.all([state, new Promise(function (ok) { setTimeout(ok, zoom ? 470 : 0); })]).then(function () {
+        NS.router.reset(new NS.Browse('home'));
+        if (zoom) { zoom.classList.add('gone'); setTimeout(function () { if (zoom.parentNode) zoom.parentNode.removeChild(zoom); }, 460); }
+      });
     });
+  };
+  Profiles.prototype.zoomFrom = function (tile) {
+    var av = tile && tile.querySelector && tile.querySelector('.av');
+    if (!av || !av.querySelector('svg') || document.body.classList.contains('no-anim')) return null;
+    var r = av.getBoundingClientRect(), z = document.createElement('div');
+    z.className = 'pf-zoom';
+    z.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' + (this.list[this.i] && this.list[this.i].color || '#333');
+    z.innerHTML = av.querySelector('svg').outerHTML;
+    document.body.appendChild(z);
+    var s = Math.max(innerWidth / r.width, innerHeight / r.height) * 1.08;
+    var dx = innerWidth / 2 - (r.left + r.width / 2), dy = innerHeight / 2 - (r.top + r.height / 2);
+    void z.offsetWidth;
+    z.classList.add('go');
+    z.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')';
+    return z;
   };
   Profiles.prototype.onKey = function (a) {
     if (a === 'left' && this.i > 0) this.i--;

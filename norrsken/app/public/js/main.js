@@ -25,6 +25,7 @@
 
   NS.boot = function () {
     NS.router.root = document.getElementById('app');
+    if (NS.intro) NS.intro();
     if (/[?&]noanim/.test(location.search)) document.body.classList.add('no-anim');
     NS.api.status().then(function (st) {
       NS.status = st;

@@ -850,3 +850,39 @@ html.m .matchpage .mp-mcard { text-align: left; align-items: flex-start; }
 .billboard.sport .meta { flex-wrap: nowrap; white-space: nowrap; }
 .billboard.sport .sarena { margin-top: 1rem; font-size: 2.4rem; font-weight: 600; color: rgba(255,255,255,.72); letter-spacing: .01em; }
 .billboard.sport .sarena::before { content: ''; display: inline-block; width: 1.1rem; height: 1.1rem; margin-right: 1.2rem; border-radius: 50% 50% 50% 0; transform: rotate(-45deg) translateY(-.2rem); background: currentColor; opacity: .8; }
+
+/* ================================================================ START (aurora intro) */
+#intro { position: fixed; inset: 0; z-index: 9999; background: #04060b; overflow: hidden; cursor: pointer; transition: opacity 600ms ease; }
+#intro.out { opacity: 0; pointer-events: none; }
+#intro .in-cur { position: absolute; inset: 0; }
+#intro .in-cur i { position: absolute; bottom: -8%; width: 9%; transform-origin: 50% 100%; opacity: 0; filter: blur(14px); border-radius: 50% 50% 0 0 / 14% 14% 0 0;
+  background: linear-gradient(to top, hsla(var(--h), 90%, 58%, 0) 0%, hsla(var(--h), 90%, 58%, .55) 38%, hsla(calc(var(--h) + 40), 95%, 70%, .75) 70%, hsla(calc(var(--h) + 60), 90%, 75%, 0) 100%);
+  animation: in-rise 1.5s cubic-bezier(.2,.7,.2,1) forwards, in-sway 3.2s ease-in-out infinite alternate; }
+@keyframes in-rise { 0% { opacity: 0; transform: scaleY(.1); } 35% { opacity: .9; } 100% { opacity: .55; transform: scaleY(1); } }
+@keyframes in-sway { from { translate: -1.4vw 0; } to { translate: 1.4vw 0; } }
+#intro .in-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; }
+#intro .in-n { width: 22vmin; height: auto; overflow: visible; animation: in-n-move 1.1s 1.25s cubic-bezier(.5,0,.2,1) forwards; }
+#intro .in-n path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: in-draw 1.05s .4s cubic-bezier(.6,0,.3,1) forwards; }
+#intro .in-line { stroke: url(#inG); stroke-width: 9; }
+#intro .in-glow { stroke: #4ff0b4; stroke-width: 15; opacity: .45; filter: blur(7px); }
+@keyframes in-draw { to { stroke-dashoffset: 0; } }
+@keyframes in-n-move { to { transform: translateY(-3vmin) scale(.82); } }
+#intro .in-word { font-size: 8.4vmin; font-weight: 800; letter-spacing: .34em; padding-left: .34em; color: #fff; clip-path: inset(0 100% 0 0); animation: in-word 1.0s 1.4s cubic-bezier(.4,0,.2,1) forwards; text-shadow: 0 0 3vmin rgba(79,240,180,.55); }
+@keyframes in-word { to { clip-path: inset(0 -2% 0 0); } }
+
+/* ================================================================ PROFILE PICKER (avatars, zoom) */
+.profiles { background: radial-gradient(120% 80% at 50% 110%, rgba(79,240,180,.16), rgba(143,123,255,.08) 45%, transparent 70%), var(--bg); }
+.profiles .plist { animation: pf-in 520ms var(--ease) both; }
+@keyframes pf-in { from { opacity: 0; transform: translateY(3rem); } to { opacity: 1; transform: none; } }
+.profiles .p .av { overflow: hidden; background-image: none; box-shadow: 0 .8rem 2.4rem rgba(0,0,0,.45); }
+.profiles .p .av svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+html.m .profiles h1 { font-size: 3.4rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+html.m .profiles .plist { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5.2rem 4rem; margin-top: 7rem; width: 100%; max-width: 112rem; justify-items: center; }
+html.m .profiles .p { width: 24rem; font-size: 3rem; }
+html.m .profiles .p .av { width: 24rem; height: 24rem; border-radius: 2.6rem; margin-bottom: 1.6rem; }
+html.m .profiles .p .av::after { display: none; }
+html.m .profiles .foot { display: none; }
+.pf-zoom { position: fixed; z-index: 9000; overflow: hidden; border-radius: 22px; transition: transform 460ms cubic-bezier(.5,0,.2,1), border-radius 460ms, opacity 420ms ease; will-change: transform; }
+.pf-zoom svg { width: 100%; height: 100%; display: block; }
+.pf-zoom.go { border-radius: 0; }
+.pf-zoom.gone { opacity: 0; }
