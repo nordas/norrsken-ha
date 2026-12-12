@@ -101,8 +101,11 @@
     if (!wanted()) return;
     var el = build(), done = false, snd = sound();
     document.body.appendChild(el);
+    // the app (profile picker or start page) waits hidden under the intro and fades in as the intro fades out
+    document.body.classList.add('intro-on');
     function end() {
       if (done) return; done = true;
+      document.body.classList.remove('intro-on');
       if (snd) snd.stop();
       document.removeEventListener('keydown', key, true);
       el.classList.add('out');

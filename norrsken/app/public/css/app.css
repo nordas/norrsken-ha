@@ -891,3 +891,9 @@ html.m .profiles .foot { display: none; }
 .pf-zoom svg { width: 100%; height: 100%; display: block; }
 .pf-zoom.go { border-radius: 0; }
 .pf-zoom.gone { opacity: 0; }
+
+/* the app fades in as the intro fades out */
+#app { transition: opacity 700ms ease; }
+body.intro-on #app { opacity: 0; transition: none; }
+body.intro-on .profiles .plist, body.intro-on .profiles h1 { animation: none; }
+.profiles h1 { animation: pf-in 700ms var(--ease) both; }
