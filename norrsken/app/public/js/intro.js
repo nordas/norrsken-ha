@@ -107,29 +107,43 @@
   };
   NS.intro = function () {
     if (!wanted()) return;
-    var el = build(), done = false, snd = sound();
+    var el = build(), done = false, waiting = false, started = false, lastTap = 0, timer = 0, snd = sound();
     NS.introRan = true;
+    el.insertAdjacentHTML('beforeend', '<div class="in-tap"><span>Tryck för att starta</span></div>');
     document.body.appendChild(el);
     // the app (profile picker or start page) waits hidden under the intro and fades in as the intro fades out
     document.body.classList.add('intro-on');
     function end() {
       if (done) return; done = true;
+      clearTimeout(timer);
       document.body.classList.remove('intro-on');
       if (snd) snd.stop();
       document.removeEventListener('keydown', key, true);
       el.classList.add('out');
       setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, FADE);
     }
-    function key(e) { e.preventDefault(); e.stopPropagation(); end(); }
-    document.addEventListener('keydown', key, true);
-    el.addEventListener('click', end);
-    el.addEventListener('touchstart', function () { end(); }, { passive: true });
-    // browsers only allow sound after a touch or key; when it is allowed from the start the sound plays with the picture
-    if (snd) {
-      var go = function () { try { snd.play(); NS.introPlayed = true; } catch (e) {} };
-      if (snd.ctx.state === 'running') go();
-      else { try { snd.ctx.resume().then(function () { if (!done && snd.ctx.state === 'running') go(); }).catch(function () {}); } catch (e) {} }
+    // picture and sound start together
+    function begin() {
+      if (started || done) return; started = true; waiting = false;
+      el.classList.remove('wait');
+      if (snd) { try { snd.play(); NS.introPlayed = true; } catch (e) {} }
+      timer = setTimeout(end, LEN);
     }
-    setTimeout(end, LEN);
+    // a tap or key: starts the intro if it waits for one (that is what lets the browser play the sound), otherwise skips it
+    function gesture(e) {
+      var now = Date.now(); if (now - lastTap < 600) return; lastTap = now;
+      if (waiting) { try { snd.ctx.resume(); } catch (x) {} begin(); return; }
+      end();
+    }
+    function key(e) { e.preventDefault(); e.stopPropagation(); gesture(e); }
+    document.addEventListener('keydown', key, true);
+    el.addEventListener('click', gesture);
+    el.addEventListener('touchend', gesture, { passive: true });
+    if (!snd) { begin(); return; }
+    // the browser may allow sound from the start (then it plays at once); iPhone and Safari do not, until a touch
+    if (snd.ctx.state === 'running') { begin(); return; }
+    waiting = true; el.classList.add('wait');
+    try { snd.ctx.resume().then(function () { if (waiting && snd.ctx.state === 'running') begin(); }).catch(function () {}); } catch (e) {}
+    setTimeout(function () { if (waiting && snd.ctx.state === 'running') begin(); }, 300);
   };
 })();

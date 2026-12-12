@@ -897,3 +897,9 @@ html.m .profiles .foot { display: none; }
 body.intro-on #app { opacity: 0; transition: none; }
 body.intro-on .profiles .plist, body.intro-on .profiles h1 { animation: none; }
 .profiles h1 { animation: pf-in 700ms var(--ease) both; }
+
+/* waiting for the first tap (the browser gives no sound before one): everything stands still, hidden, with a hint */
+#intro.wait *:not(.in-tap):not(.in-tap *) { animation-play-state: paused !important; }
+#intro .in-tap { position: absolute; left: 0; right: 0; bottom: 12vh; text-align: center; color: rgba(255,255,255,.75); font-size: 2.2vmin; letter-spacing: .12em; text-transform: uppercase; opacity: 0; animation: in-tap 1.6s .5s ease-in-out infinite alternate; pointer-events: none; }
+#intro:not(.wait) .in-tap { display: none; }
+@keyframes in-tap { from { opacity: .25; } to { opacity: .9; } }
