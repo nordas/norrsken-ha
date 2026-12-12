@@ -451,7 +451,7 @@
       }
       if (self.waitStart) setTimeout(function () { if (self.waitStart) go(); }, 4000);
       else go();
-    }).catch(function (e) { if (req === self.reqId) self.fail(e.message); });
+    }).catch(function (e) { if (req === self.reqId) { self.recBlock = e && e.status === 409 && /spelas in/.test(e.message || ''); self.fail(e.message); } });
   };
 
   Player.prototype.teardown = function () {
@@ -2438,9 +2438,14 @@
     var b1 = h('div', { class: 'btn focus', onclick: function () { self.retry(); } }, [NS.icon('refresh'), 'Försök igen']);
     var b2 = h('div', { class: 'btn', onclick: function () { self.exit(); } }, [NS.icon('back'), 'Tillbaka']);
     this.errBtns = [b1, b2];
+    // a match is being recorded (the provider gives one connection): the way out is right here, not only on the start page
+    if (this.recBlock) {
+      var b3 = h('div', { class: 'btn', onclick: function () { NS.stopMatchRec(null, function () { self.recBlock = false; self.retry(); }); } }, [NS.icon('x'), 'Avbryt inspelning']);
+      this.errBtns = [b3, b1, b2]; b3.classList.add('focus'); b1.classList.remove('focus');
+    }
     this.errEl.appendChild(h('div', { class: 'box' }, [
       h('h2', { text: this.live ? 'Kanalen går inte att spela just nu' : 'Det går inte att spela upp' }),
-      h('p', { text: (why || 'Okänt fel') + '. Leverantören kan ha tillfälliga problem, eller så används alla tillåtna anslutningar på kontot.' }),
+      h('p', { text: (why || 'Okänt fel') + (this.recBlock ? '' : '. Leverantören kan ha tillfälliga problem, eller så används alla tillåtna anslutningar på kontot.') }),
       this.media ? h('p', { style: 'opacity:.6;font-size:.8em', text: 'Fil: ' + [this.media.v, this.media.h ? this.media.h + 'p' : '', this.media.a ? 'ljud ' + this.media.a + (this.media.ch ? ' ' + this.media.ch + 'ch' : '') : ''].filter(Boolean).join(', ') + ' · skärmen klarar: ' + (NS.caps || 'grundformat') + (this.safeMode ? ' · full konvertering provad' : '') }) : null,
       h('div', { class: 'btns' }, this.errBtns)
     ]));

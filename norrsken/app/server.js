@@ -1238,6 +1238,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   const prof = profileOf(q);
   if (prof.kids && !catalog.allowed(type, id, prof)) return bad(res, 'Det här finns inte i barnprofilen', 403);
   if (!pinOk(q, prof)) return bad(res, 'Profilen är låst – välj den igen och ange PIN-koden', 401);
+  if (q.get('force') === '1' && tsbuf.matchSession()) stopAllMatchRecs(); // "Avbryt inspelning och spela": the viewer chose
   const busy = matchRecBusy(type, id, !!q.get('start'));
   if (busy) return bad(res, busy, 409);
   // the channel whose match is being recorded: the recording at its live edge, never a second provider connection
@@ -1427,6 +1428,16 @@ function matchRecBusy(type, id, archive) {
   const ms = tsbuf.matchSession();
   if (!ms) return '';
   const r = [...matchRecs.values()].find(x => x.sessId === ms.id);
+  // only Luleå's matches are recorded for their own sake: anything else (a queued match, a ski race) gives way to what the
+  // viewer starts – what it got is kept, and it is not started again
+  if (r && r.key.split('|')[0] !== MATCH_TEAM && !(type === 'live' && showsRec(r, id) && !archive)) {
+    console.log('[match]', r.title, 'slutar spelas in här (någon vill titta på annat)');
+    matchStopped.set(r.key, Date.now());
+    tsbuf.giveUp(ms, 'någon vill titta på annat');
+    ms.full = true;
+    saveMatchRecs();
+    return '';
+  }
   if (r && type === 'live' && showsRec(r, id) && !archive) return '';
   return 'Matchen ' + (r ? r.title + ' ' : '') + 'spelas in. Stoppa inspelningen först (leverantören skickar bara en kanal åt gången).';
 }
@@ -1733,6 +1744,19 @@ route('POST', '/api/matchrec/queue', async (req, res) => {
   ok(res, { ok: true, queue: matchQueue });
 });
 
+function stopAllMatchRecs() {
+  let n = 0;
+  for (const [k, r] of matchRecs) {
+    matchStopped.set(k, Date.now());
+    for (const id of [r.sessId].concat(r.parts || [])) {
+      const s = tsbuf.get(id);
+      if (s && !s.dead) { tsbuf.stop(s, 'borttagen av användaren'); n++; }
+    }
+    matchRecs.delete(k);
+  }
+  saveMatchRecs();
+  return n;
+}
 route('POST', '/api/matchrec/stop', (req, res) => {
   let n = 0;
   for (const [k, r] of matchRecs) {
