@@ -53,8 +53,8 @@ const KEEP_LOCAL = () => Math.max(3, Math.min(8, Math.floor(ofShm(0.5, 64e6) / 8
 // few stalls, a short pause) then never waits for the Time Capsule, which is slow to fetch from (one SMB1 login a go)
 const LOCAL_BUDGET = () => ofShm(0.25, (+process.env.NSK_LOCAL_MB || 150) * 1e6);
 const LOCAL_FOR_MS = +process.env.NSK_PAUSE_LOCAL_MS || 60e3; // a piece fetched back stays this long, then leaves again
-const RING_SEC = 1; // live through memory: pieces as short as the channel's keyframes allow, so it starts at once (a pause keeps 4 s pieces)
-const RING = () => Math.max(16, Math.min(80, Math.floor(ofShm(0.5, 80e6) / 1e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
+const RING_SEC = 2; // live through memory: short pieces, so a channel starts in a few seconds (a pause keeps 4 s pieces)
+const RING = () => Math.max(8, Math.min(40, Math.floor(ofShm(0.5, 80e6) / 2e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
 const STAGE_MAX = () => ofShm(0.8, (+process.env.NSK_STAGE_MAX_MB || 300) * 1e6); // the buffer of one recording never grows past this
 const TC_GRACE_MS = +process.env.NSK_TC_GRACE_MS || 120e3; // the Time Capsule may be away this long, then the recording stops
 const KEEP_MS = 24 * 3600e3; // a pause: nothing is kept longer, here or on the Time Capsule
@@ -336,7 +336,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
     s.retrying = false;
     const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-user_agent', ua || DEFAULT_UA, '-rw_timeout', '20000000'];
     // live through memory: ffmpeg looks at the channel for at most 1 s, not its usual 5, before the first piece
-    if (ring) args.push('-analyzeduration', '1000000', '-probesize', '2000000');
+    if (ring) args.push('-analyzeduration', '2000000', '-probesize', '3000000');
     if (!hls) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
     args.push('-fflags', '+genpts+discardcorrupt', '-i', url,
       '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy');
