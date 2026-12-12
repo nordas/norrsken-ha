@@ -1789,7 +1789,9 @@ route('POST', '/api/pause/start', async (req, res, q) => {
   if (ms) {
     const r = [...matchRecs.values()].find(x => x.sessId === ms.id);
     if (r && showsRec(r, id)) return ok(res, { id: ms.id, url: ingressBase(req) + '/mrec/' + r.mid + '/index.m3u8', max: ms.maxMin, match: true });
-    return bad(res, 'Matchinspelningen pågår på ' + (r ? r.chName : 'en annan kanal') + '. Avbryt den först.', 409);
+    // only Luleå's matches hold the one connection against a viewer; any other recording gives way (what it got is kept)
+    const busy = matchRecBusy('live', id, true);
+    if (busy) return bad(res, 'Matchen ' + (r ? r.title + ' ' : '') + 'spelas in på ' + (r ? r.chName : 'en annan kanal') + ' (leverantören skickar bara en kanal åt gången). Avbryt inspelningen för att titta på detta.', 409);
   }
   // pausing the favourite's match channel shortly before or during the match: the pause is the match recording
   if (matchTakeoverPause(id, (+o.pauseMax || 60) * 60e3)) {

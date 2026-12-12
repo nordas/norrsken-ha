@@ -1778,6 +1778,9 @@
     }).catch(function (e) {
       if (self.tshift !== ts) return;
       self.tshift = null;
+      // a match is being recorded (the provider gives one connection): say so, with the way out – playing the channel
+      // directly would only give "the format is not supported" on an iPhone
+      if (e && e.status === 409 && /spelas in/.test(e.message || '')) { self.recBlock = true; self.fail(e.message); return; }
       NS.diag((NS.iosNative(self.video) ? 'iPhone' : 'stabil live') + ': live via servern gick inte (' + ((e && e.message) || '') + '), spelar kanalen direkt');
       self.iosLiveOff = true; // this channel the usual way (AirPlay then may only get the sound)
       self.startSource(0);
