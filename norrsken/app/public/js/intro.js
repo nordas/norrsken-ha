@@ -27,7 +27,9 @@
     if (!AC) return null;
     var ctx;
     try { ctx = new AC(); } catch (e) { return null; }
-    var master = ctx.createGain(); master.gain.value = 0.0; master.connect(ctx.destination);
+    var master = ctx.createGain(); master.gain.value = 0.0;
+    var comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.25;
+    master.connect(comp); comp.connect(ctx.destination);
     // a short, soft room: noise that fades out
     var rev = ctx.createConvolver();
     var n = Math.floor(ctx.sampleRate * 1.8), buf = ctx.createBuffer(2, n, ctx.sampleRate);
@@ -50,6 +52,17 @@
         var t = ctx.currentTime + 0.05;
         master.gain.cancelScheduledValues(t);
         master.gain.setValueAtTime(0.0001, t); master.gain.linearRampToValueAtTime(0.9, t + 0.3);
+        // 0.15 s: the burst – a deep boom and a rising whoosh as the light streaks fan out
+        tone('sine', 78, t + 0.15, 1.5, 0.95, 0.012, 38);
+        tone('triangle', 156, t + 0.15, 0.7, 0.3, 0.01, 70);
+        var nb = ctx.createBufferSource(), nn = Math.floor(ctx.sampleRate * 1.3), nbuf = ctx.createBuffer(1, nn, ctx.sampleRate), nd = nbuf.getChannelData(0);
+        for (var k = 0; k < nn; k++) nd[k] = Math.random() * 2 - 1;
+        nb.buffer = nbuf;
+        var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
+        bp.frequency.setValueAtTime(250, t + 0.1); bp.frequency.exponentialRampToValueAtTime(5200, t + 1.0);
+        var ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, t + 0.1);
+        ng.gain.exponentialRampToValueAtTime(0.5, t + 0.55); ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+        nb.connect(bp); bp.connect(ng); ng.connect(master); ng.connect(rev); nb.start(t + 0.1); nb.stop(t + 1.3);
         // 0.0 – 1.4 s: a low swell that rises as the curtains do
         tone('sine', 82, t, 2.6, 0.5, 1.3, 123);
         tone('triangle', 164, t + 0.1, 2.4, 0.16, 1.2, 246);
@@ -74,8 +87,14 @@
       var x = 4 + i * 6.6 + (i % 3) * 1.1, hue = [152, 168, 184, 262, 160, 142][i % 6], h = 46 + (i * 37 % 40);
       cur += '<i style="left:' + x.toFixed(1) + '%;height:' + h + '%;animation-delay:' + (i * 0.045).toFixed(2) + 's,' + (0.9 + (i % 5) * 0.2).toFixed(2) + 's;--h:' + hue + '"></i>';
     }
+    // thin, bright streaks of light that fan out from the middle (aurora colours, white-hot cores)
+    var str = '', hs = [150, 165, 178, 190, 205, 262, 280, 140];
+    for (var j = 0; j < 44; j++) {
+      var sx = 2 + j * 2.2 + ((j * 7) % 5) * 0.35, w = (0.16 + ((j * 13) % 7) * 0.09).toFixed(2);
+      str += '<b style="left:' + sx.toFixed(1) + '%;width:' + w + 'vmin;--h:' + hs[(j * 5) % hs.length] + ';--dx:' + (50 - sx).toFixed(1) + ';animation-delay:' + (((j * 11) % 9) * 0.025).toFixed(3) + 's"></b>';
+    }
     el.innerHTML =
-      '<div class="in-cur">' + cur + '</div>' +
+      '<div class="in-cur">' + cur + '</div><div class="in-str">' + str + '</div>' +
       '<div class="in-mid">' +
       '<svg class="in-n" viewBox="0 0 100 120" aria-hidden="true"><defs><linearGradient id="inG" x1="0" y1="1" x2="1" y2="0">' +
       '<stop offset="0" stop-color="#4ff0b4"/><stop offset=".55" stop-color="#5fd0ff"/><stop offset="1" stop-color="#8f7bff"/></linearGradient></defs>' +

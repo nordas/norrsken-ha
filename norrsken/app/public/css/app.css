@@ -860,6 +860,11 @@ html.m .matchpage .mp-mcard { text-align: left; align-items: flex-start; }
   animation: in-rise 1.5s cubic-bezier(.2,.7,.2,1) forwards, in-sway 3.2s ease-in-out infinite alternate; }
 @keyframes in-rise { 0% { opacity: 0; transform: scaleY(.1); } 35% { opacity: .9; } 100% { opacity: .55; transform: scaleY(1); } }
 @keyframes in-sway { from { translate: -1.4vw 0; } to { translate: 1.4vw 0; } }
+#intro .in-str { position: absolute; inset: 0; mix-blend-mode: screen; }
+#intro .in-str b { position: absolute; top: -5%; height: 110%; opacity: 0; transform-origin: 50% 50%;
+  background: linear-gradient(to bottom, transparent 0%, hsl(var(--h), 100%, 62%) 22%, #fff 50%, hsl(calc(var(--h) + 30), 100%, 66%) 78%, transparent 100%);
+  box-shadow: 0 0 1.4vmin hsla(var(--h), 100%, 60%, .8); animation: in-streak 1.25s cubic-bezier(.2,.8,.2,1) forwards; }
+@keyframes in-streak { 0% { opacity: 0; transform: translateX(calc(var(--dx) * 1vw)) scaleY(.15); } 18% { opacity: 1; } 55% { opacity: .9; transform: translateX(0) scaleY(1); } 100% { opacity: 0; transform: translateX(0) scaleY(1.08); } }
 #intro .in-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vmin; }
 #intro .in-n { width: 22vmin; height: auto; overflow: visible; animation: in-n-move 1.1s 1.25s cubic-bezier(.5,0,.2,1) forwards; }
 #intro .in-n path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 100; stroke-dashoffset: 100; animation: in-draw 1.05s .4s cubic-bezier(.6,0,.3,1) forwards; }
