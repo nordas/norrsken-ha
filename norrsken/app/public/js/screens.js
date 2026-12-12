@@ -308,10 +308,13 @@
     var all = (NS.status && NS.status.profiles) || this.list;
     var from = NS.profile || all.filter(function (q) { return q.id === NS.store.get('profile', ''); })[0];
     // leaving a kids profile, or entering a locked one, needs the PIN
+    // (the sound is started here, inside the tap itself, when no PIN is asked: that is what lets iPhone play it)
+    if (!NS.pinNeeded(p, from) && NS.welcomeSound) NS.welcomeSound();
     (NS.pinNeeded(p, from) ? NS.askPin(p, from) : Promise.resolve(true)).then(function (okd) {
       if (!okd) return;
       NS.profile = p;
       NS.store.set('profile', p.id);
+      if (NS.welcomeSound) NS.welcomeSound();
       var state = NS.loadState();
       var zoom = self.zoomFrom(self.els[self.i]);
       // the chosen character grows to fill the screen, then the start page fades in behind it

@@ -97,9 +97,18 @@
   }
 
   NS.introSound = sound;
+  // iPhone and Safari give no sound before a touch, and an app opened from the home screen has none: the same sound then
+  // plays on the first thing the person does (choosing a profile). Called straight from that tap/key.
+  NS.welcomeSound = function () {
+    if (!NS.introRan || NS.introPlayed) return;
+    NS.introPlayed = true;
+    var snd = sound(); if (!snd) return;
+    try { snd.ctx.resume(); snd.play(); setTimeout(function () { snd.stop(); }, 4300); } catch (e) {}
+  };
   NS.intro = function () {
     if (!wanted()) return;
     var el = build(), done = false, snd = sound();
+    NS.introRan = true;
     document.body.appendChild(el);
     // the app (profile picker or start page) waits hidden under the intro and fades in as the intro fades out
     document.body.classList.add('intro-on');
@@ -117,7 +126,7 @@
     el.addEventListener('touchstart', function () { end(); }, { passive: true });
     // browsers only allow sound after a touch or key; when it is allowed from the start the sound plays with the picture
     if (snd) {
-      var go = function () { try { snd.play(); } catch (e) {} };
+      var go = function () { try { snd.play(); NS.introPlayed = true; } catch (e) {} };
       if (snd.ctx.state === 'running') go();
       else { try { snd.ctx.resume().then(function () { if (!done && snd.ctx.state === 'running') go(); }).catch(function () {}); } catch (e) {} }
     }
