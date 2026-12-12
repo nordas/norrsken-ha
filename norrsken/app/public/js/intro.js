@@ -1,6 +1,6 @@
 /*
  * Norrsken's start: aurora curtains rise, an N is drawn in northern-lights colours and becomes the wordmark.
- * The sound is made here with Web Audio (a soft swell, glass-like notes, a warm chord) – nothing is downloaded.
+ * The sound is made here with Web Audio (a warm chord that swells like light) – nothing is downloaded.
  * Shown once per session; a tap or any key skips it; not at all with ?noanim, with reduced motion, or when
  * the person has turned it off (NS.store 'intro' = 'off').
  */
@@ -51,29 +51,22 @@
       play: function () {
         var t = ctx.currentTime + 0.05;
         master.gain.cancelScheduledValues(t);
-        master.gain.setValueAtTime(0.0001, t); master.gain.linearRampToValueAtTime(0.9, t + 0.3);
-        // 0.15 s: the burst – a deep boom and a rising whoosh as the light streaks fan out
-        tone('sine', 78, t + 0.15, 1.5, 0.95, 0.012, 38);
-        tone('triangle', 156, t + 0.15, 0.7, 0.3, 0.01, 70);
-        var nb = ctx.createBufferSource(), nn = Math.floor(ctx.sampleRate * 1.3), nbuf = ctx.createBuffer(1, nn, ctx.sampleRate), nd = nbuf.getChannelData(0);
-        for (var k = 0; k < nn; k++) nd[k] = Math.random() * 2 - 1;
-        nb.buffer = nbuf;
-        var bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2;
-        bp.frequency.setValueAtTime(250, t + 0.1); bp.frequency.exponentialRampToValueAtTime(5200, t + 1.0);
-        var ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, t + 0.1);
-        ng.gain.exponentialRampToValueAtTime(0.5, t + 0.55); ng.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
-        nb.connect(bp); bp.connect(ng); ng.connect(master); ng.connect(rev); nb.start(t + 0.1); nb.stop(t + 1.3);
-        // 0.0 – 1.4 s: a low swell that rises as the curtains do
-        tone('sine', 82, t, 2.6, 0.5, 1.3, 123);
-        tone('triangle', 164, t + 0.1, 2.4, 0.16, 1.2, 246);
-        // 0.5 – 1.5 s: glass notes climbing a pentatonic scale (D major) while the N is drawn
-        [587.3, 659.3, 740.0, 880.0, 987.8, 1174.7].forEach(function (f, i) { tone('sine', f, t + 0.45 + i * 0.16, 1.5, 0.11, 0.02); });
-        // 1.4 s: the wordmark – a warm, open chord (D, A, F#, A) that blooms and fades
-        [146.8, 220.0, 370.0, 440.0].forEach(function (f, i) { tone(i < 2 ? 'triangle' : 'sine', f, t + 1.35, 2.4, i < 2 ? 0.2 : 0.13, 0.35); });
-        tone('sine', 1760, t + 1.4, 1.6, 0.05, 0.01);
+        master.gain.setValueAtTime(0.0001, t); master.gain.linearRampToValueAtTime(0.9, t + 0.2);
+        // a warm chord that opens like light: no hits, a slow swell with the filter opening, then fading out
+        var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
+        lp.frequency.setValueAtTime(180, t); lp.frequency.exponentialRampToValueAtTime(3400, t + 1.6); lp.frequency.exponentialRampToValueAtTime(900, t + 4);
+        lp.connect(master); lp.connect(rev);
+        [110, 164.8, 220, 277.2, 329.6, 440].forEach(function (f, i) {
+          [-9, 0, 9].forEach(function (det) {
+            var o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = i < 2 ? 'sawtooth' : 'triangle'; o.frequency.value = f; o.detune.value = det;
+            g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 1.5); g.gain.exponentialRampToValueAtTime(0.0001, t + 4.1);
+            o.connect(g); g.connect(lp); o.start(t); o.stop(t + 4.2);
+          });
+        });
       },
       stop: function () {
-        try { var t = ctx.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t); master.gain.linearRampToValueAtTime(0.0001, t + 0.25); setTimeout(function () { try { ctx.close(); } catch (e) {} }, 400); } catch (e) {}
+        try { var t = ctx.currentTime; master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t); master.gain.linearRampToValueAtTime(0.0001, t + 0.6); setTimeout(function () { try { ctx.close(); } catch (e) {} }, 800); } catch (e) {}
       }
     };
   }
