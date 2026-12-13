@@ -12,7 +12,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { DEFAULT_UA } = require('./util');
+const { DEFAULT_UA, fetchRaw } = require('./util');
 
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const storage = require('./storage');
@@ -322,7 +322,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
   const id = Math.random().toString(36).slice(2, 10);
   const dir = path.join(ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
-  const s = { id, url, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring };
+  const s = { id, url, ua, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring };
   try { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ id, ch, match: !!match, started: s.started, maxMin })); } catch (_) { /* the recording works without it */ }
   if (useMirror) s.mirror = { dir: smb.dir + '/pause/' + id, ready: false, up: new Set(), busy: false, err: '', fetching: new Map(), fetchedAt: new Map(), bytes: 0 };
   const hls = /\.m3u8?(\?|$)/i.test(url);
@@ -364,9 +364,14 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
       // frequent tries – the provider lets go of the previous connection within a second or two, and waiting 2.5 + 5 s
       // was most of the time a channel took to start
       const most = s.match ? 2 : s.ring ? 7 : 4;
-      if (code && !pieces && (s.tries || 0) < most && Date.now() - s.started < 90e3) {
+      // the provider has said plainly that the channel is off (an event channel outside its event): no more tries –
+      // the viewer is told at once instead of after all of them
+      const off = s.httpStatus >= 400 && !s.busyAcct;
+      if (code && !pieces && (s.tries || 0) >= 2 && !s.statusAsked) providerStatus(s);
+      if (code && !pieces && !off && (s.tries || 0) < most && Date.now() - s.started < 90e3) {
         s.tries = (s.tries || 0) + 1;
         console.log('[paus] kanalen svarade inte (' + hideLinks(s.err.split('\n').filter(Boolean).slice(-1).join(' ')) + '), försöker igen', s.tries + '/' + most);
+        s.lastErr = s.err;
         s.err = '';
         s.retrying = true;
         s.retryT = setTimeout(() => { s.retryT = null; if (!s.dead && !s.done && !s.halted) launch(bsf); }, (s.ring ? 500 : 1500) * s.tries);
@@ -375,7 +380,12 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
       }
       s.done = true;
       if (Date.now() - s.started >= maxMin * 60e3 - 5000) { s.full = true; console.log('[paus] inspelningen nådde maxlängden', maxMin, 'min'); }
-      else if (code) console.error('[paus] ffmpeg fel', code, hideLinks(s.err.split('\n').filter(Boolean).slice(-2).join(' ')));
+      else if (code) {
+        console.error('[paus] ffmpeg fel', code, hideLinks(s.err.split('\n').filter(Boolean).slice(-2).join(' ')));
+        // ffmpeg only says "4XX": ask the provider once what it really answers (busy account or a channel that is off)
+        if (!pieces && !s.statusAsked) providerStatus(s);
+        else if (s.httpStatus) console.log('[paus] slutar försöka:', failText(s));
+      }
     });
   };
   launch(true);
@@ -391,6 +401,52 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
   sessions.set(id, s);
   console.log(match ? '[match] spelar in' : ring ? '[live] via minnet, spelas inte in:' : '[paus] spelar in', ch || 'kanalen', ring ? '' : 'från nu (högst ' + maxMin + ' min)');
   return s;
+}
+
+/**
+ * The provider refused the channel and ffmpeg only says "4XX": one short request (closed at once, no picture fetched)
+ * to learn the real answer. 458/429/509 or "max connections": the account is busy elsewhere; 404/405/410: the channel
+ * does not send now (an event channel outside its event). Kept on the session for the player's message, and logged.
+ */
+async function providerStatus(s) {
+  if (s.statusAsked) return;
+  s.statusAsked = true;
+  try {
+    const { r, done } = await fetchRaw(s.url, { ua: s.ua, timeout: 6000 });
+    s.httpStatus = r.status;
+    let body = '';
+    try { if (!r.ok) body = (await r.text()).slice(0, 200); } catch (_) { /* none */ }
+    done();
+    s.busyAcct = BUSY_STATUS.has(r.status) || /max(imum)?[\s_-]*conn|connection limit|too many/i.test(body);
+    console.log('[paus] leverantören svarar HTTP', r.status, 'på', s.ch || 'kanalen', s.busyAcct ? '(kontot används redan)' : r.ok ? '(svarar nu – tillfälligt fel)' : '(kanalen sänder inte)');
+  } catch (e) { console.log('[paus] leverantören svarar inte alls på', s.ch || 'kanalen', '(' + hideLinks(e.message) + ')'); }
+}
+const BUSY_STATUS = new Set([429, 456, 458, 509]);
+/** Why the channel did not start, in words for the viewer ('' while it may still start). */
+function failText(s) {
+  if (s.busyAcct) return 'Leverantören säger att kontot redan används – stäng Norrsken eller IPTVX på andra enheter och försök igen';
+  if (s.httpStatus && s.httpStatus >= 400) return 'Kanalen sänder inte just nu (leverantören svarar ' + s.httpStatus + ')';
+  if (/4XX|404|403|410/.test(s.err || s.lastErr || '')) return 'Kanalen sänder inte just nu (leverantören nekar den)';
+  return 'Kanalen startade inte (' + (hideLinks(String(s.lastErr || s.err || '').split('\n').filter(Boolean).slice(-1)[0] || '') || 'ingen bild från leverantören') + ')';
+}
+/**
+ * Wait until the channel has its first piece, or has failed for good. '' = it plays (or is still trying after `ms`:
+ * the player waits on the playlist then); otherwise the reason in words. A live channel on an iPhone is answered at
+ * once instead of Safari spinning on a playlist that never comes.
+ */
+async function firstPiece(s, ms = 20000) {
+  const t0 = Date.now();
+  for (;;) {
+    if (length(s) > 0) return '';
+    if (s.dead) return 'Kanalen stängdes';
+    if (s.done && !s.retrying) {
+      // the provider's real answer comes a moment after ffmpeg gave up
+      for (let i = 0; i < 30 && !s.httpStatus && s.statusAsked; i++) await new Promise(ok => setTimeout(ok, 200));
+      return failText(s);
+    }
+    if (Date.now() - t0 > ms) return '';
+    await new Promise(ok => setTimeout(ok, 250));
+  }
 }
 
 /** What the channel sends (read from the first local piece, no provider connection): for AirPlay and other questions. */
@@ -749,4 +805,4 @@ function _forget(id) {
   fs.rmSync(s.dir, { recursive: true, force: true });
 }
 
-module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, stop, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };
+module.exports = { firstPiece, failText, _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, stop, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };

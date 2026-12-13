@@ -982,6 +982,9 @@
     // (live straight from the provider: 7 s, not 15 – a working channel shows a picture in a few seconds, and the
     // wait before the server took over was most of a slow start)
     var cs = this.sources && this.sources[this.si];
+    // live through the server (iPhone/iPad) or a match recording: "the next source" is the same server recording again,
+    // which only looped ("buffrar vid 0 s" over and over in the log). Ask the server instead, and give up with its reason.
+    if (this.live && this.tshift && this.tshift.ios && !this.played) { this.relayWatch(); return; }
     var lim = this.kind === 'remux' ? 30000 : this.live && cs && cs.direct && !this.tshift ? 7000 : 15000;
     if (!this.played && Date.now() - (this.srcStart || 0) > lim) {
       console.log('[norrsken] source', this.si, this.kind, 'did not start, trying next');
@@ -995,6 +998,27 @@
       if (!this.reloaded) { this.reloaded = true; this.startSource(this.live ? 0 : this.cur()); }
       else { this.reloaded = false; this.next('Strömmen har slutat svara'); }
     } else this.reloaded = false;
+  };
+
+  /** Live via the server that shows no picture yet: is the server's recording alive? Fail with its reason, or after 30 s. */
+  Player.prototype.relayWatch = function () {
+    var self = this, ts = this.tshift;
+    if (!ts || !ts.id || this._relayAsk) return;
+    var waited = Date.now() - (this.srcStart || ts.at || Date.now());
+    if (waited < 6000) return;
+    this._relayAsk = true;
+    NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) {
+      self._relayAsk = false;
+      if (self.tshift !== ts || self.played) return;
+      if (a && a.failed) { NS.diag('live via servern gav ingen bild: ' + (a.why || '')); self.buffering(false); self.showError(a.why || 'Kanalen startade inte'); return; }
+      // pieces exist but Safari has not started: once, load it again at the live end
+      if (a && a.sec > 6 && !ts.kicked && waited > 12000) { ts.kicked = true; ts.edge = true; NS.diag('live via servern: bilden finns (' + Math.round(a.sec) + ' s) men spelaren stod still – laddar om'); self.startRec(0); return; }
+      if (waited > 30000) { NS.diag('live via servern: ingen bild efter 30 s (' + Math.round((a && a.sec) || 0) + ' s inspelat)'); self.buffering(false); self.showError((a && a.why) || 'Kanalen ger ingen bild just nu'); }
+    }).catch(function (e) {
+      self._relayAsk = false;
+      if (self.tshift !== ts || self.played) return;
+      if (e && e.status === 404) { self.buffering(false); self.showError('Kanalen stängdes på servern'); }
+    });
   };
 
   /* ------------------------------------------------------------ time */
@@ -1767,7 +1791,8 @@
     this.teardown();
     this.buffering(true);
     var ts = this.tshift = { mode: 'rec', ios: true, at: Date.now(), playing: true, pos: 0 };
-    NS.api.post('api/pause/start' + NS.pq(), { id: item.id, live: true }).then(function (r) {
+    // the server answers when the channel has its first piece, or why it never will (up to ~35 s on a match channel)
+    NS.api.post('api/pause/start' + NS.pq(), { id: item.id, live: true }, 45000).then(function (r) {
       if (self.tshift !== ts || self.item !== item) { NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
       ts.id = r.id; ts.url = r.url; ts.max = r.max; ts.edge = true;
       if (r.match) ts.match = true; // the channel's match is being recorded: this is that recording (never stopped by us)
@@ -1781,6 +1806,18 @@
       // a match is being recorded (the provider gives one connection): say so, with the way out – playing the channel
       // directly would only give "the format is not supported" on an iPhone
       if (e && e.status === 409 && /spelas in/.test(e.message || '')) { self.recBlock = true; self.fail(e.message); return; }
+      // the server tried the channel and the provider refused it (off right now, or the account busy): say so at once.
+      // Playing it "directly" instead only works if the provider sends it as HLS – an MPEG-TS channel on an iPhone just
+      // spun ("buffrar vid 0 s") for minutes
+      var hlsAt = -1;
+      (self.sources || []).forEach(function (x, i) { if (hlsAt < 0 && x.kind === 'hls') hlsAt = i; });
+      if (e && e.status === 502) { // the provider's own answer: playing it directly gets the same refusal
+        NS.diag('live via servern: ' + (e.message || 'startade inte') + ' – ' + (self.item && self.item.n || ''));
+        self.buffering(false);
+        self.showError(e.message || 'Kanalen startade inte');
+        return;
+      }
+      if (hlsAt > 0 && NS.iosNative(self.video)) self.si = hlsAt; // Safari plays HLS, never the provider's MPEG-TS
       NS.diag((NS.iosNative(self.video) ? 'iPhone' : 'stabil live') + ': live via servern gick inte (' + ((e && e.message) || '') + '), spelar kanalen direkt');
       self.iosLiveOff = true; // this channel the usual way (AirPlay then may only get the sound)
       self.startSource(0);
@@ -2458,6 +2495,13 @@
   Player.prototype.retry = function () {
     this.hideError();
     if (this.item.t === 'catchup') { this.play(this.item, this.cur()); return; }
+    // live via the server that failed: a fresh try asks the server again (not the dead recording once more)
+    if (this.live && this.tshift && this.tshift.ios && !this.played) {
+      var ts = this.tshift;
+      clearInterval(ts.aliveT);
+      if (ts.id && !ts.match) NS.api.post('api/pause/' + ts.id + '/stop', {}).catch(function () {});
+      this.tshift = null;
+    }
     this.si = 0;
     if (!this.sources) return this.play(this.item, this.start);
     this.startSource(this.live ? 0 : this.cur() || this.start);

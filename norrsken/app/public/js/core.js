@@ -167,7 +167,7 @@
   NS.pq = function () { return q(''); };
   NS.api = {
     get: function (p, t) { return req('GET', q(p), null, t); },
-    post: function (p, b) { return req('POST', p, b); },
+    post: function (p, b, t) { return req('POST', p, b, t); },
     status: function () { return req('GET', 'api/status'); },
     page: function (p) { return NS.api.get('api/page/' + p); },
     list: function (type, cat, offset, limit) { return NS.api.get('api/list?type=' + type + '&cat=' + encodeURIComponent(cat) + '&offset=' + (offset || 0) + '&limit=' + (limit || 40)); },

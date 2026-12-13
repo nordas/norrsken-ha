@@ -520,8 +520,10 @@ function collect(follows, channels, epg, now, days = 1) {
  */
 const SKI_EV = /vinter|winter|skid|l[äa]ngd|\bfis\b|cross[- ]?country|biathlon|skidskytte|v[äa]rldscup|world cup|tour de ski/i;
 const VIAPLAY_CH = /via(?:play|paly)|^\s*\[?\s*v\s?(?:sport|vinter)\b/i;
+const OTHER_DISC = /nordisk kombination|kombinerad|backhopp|\bhopp(ning)?\b|alpin|st[öo]rtlopp|slalom|super-?g|skicross|freestyle|snowboard|puckel/i;
 function skiFirst(best, chans, all) {
   if (!chans.some(c => VIAPLAY_CH.test(c.n || ''))) return chans;
+  const langd = best.f.id === 'langd';
   const ev = [], evLive = [], linear = [];
   for (const c of all) {
     const n = c.n || '';
@@ -529,14 +531,20 @@ function skiFirst(best, chans, all) {
     const e = eventOf(n, best.s);
     if (e) {
       // the studio starts a little before the race and goes on through the day's races: started at most 3½ h before
-      if (/via(?:play|paly)/i.test(e.label) && SKI_EV.test(e.title) && e.s <= best.s + 20 * 60e3 && e.s >= best.s - 3.5 * 3600e3) ev.push({ c, s: e.s });
+      // never another discipline's event (13 Dec: the längd recording jumped to "Nordisk kombination", a channel that
+      // had not started, and got nothing for minutes)
+      if (/via(?:play|paly)/i.test(e.label) && SKI_EV.test(e.title) && !OTHER_DISC.test(e.title) && !(langd ? /skidskytte|biathlon/i : /\bl[äa]ngd(?!.*skidskytte)/i).test(e.title) && e.s <= best.s + 20 * 60e3 && e.s >= best.s - 3.5 * 3600e3) ev.push({ c, s: e.s, studio: /studio/i.test(e.title) });
       continue;
     }
     if (/^\s*viaplay\s+vinter\b/i.test(n) && !/backup|alt\b|\braw\b/i.test(n)) (/live during events/i.test(n) ? evLive : linear).push(c);
     else if (/^\s*v\s?vinter\b/i.test(n) && !/backup|alt\b|\braw\b/i.test(n)) linear.push(c);
   }
   const byQ = (a, b) => quality(b.n || '') - quality(a.n || '');
-  const first = ev.sort((a, b) => b.s - a.s).map(x => x.c).concat(evLive.sort(byQ), linear.sort((a, b) => (/^\s*viaplay/i.test(b.n) - /^\s*viaplay/i.test(a.n)) || byQ(a, b)));
+  // the event channel of this very race (it starts at most 15 min before it), then the day's studio that has begun
+  // by the start, then any other that has begun, and one that only begins after the start last – an event channel
+  // sends nothing before its time, and the provider refuses it
+  const rank = (x) => (x.s <= best.s && x.s >= best.s - 15 * 60e3 && !x.studio ? 0 : x.s <= best.s && x.studio ? 1 : x.s <= best.s ? 2 : 3);
+  const first = ev.sort((a, b) => rank(a) - rank(b) || (rank(a) === 3 ? a.s - b.s : b.s - a.s)).map(x => x.c).concat(evLive.sort(byQ), linear.sort((a, b) => (/^\s*viaplay/i.test(b.n) - /^\s*viaplay/i.test(a.n)) || byQ(a, b)));
   if (!first.length) return chans;
   for (const c of first) if (!best.labels.has(c.id)) best.labels.set(c.id, 'Viaplay Vinter');
   return first.concat(chans.filter(c => !first.includes(c)));

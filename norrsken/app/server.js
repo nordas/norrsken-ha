@@ -1788,7 +1788,15 @@ route('POST', '/api/pause/start', async (req, res, q) => {
   const ms = tsbuf.matchSession();
   if (ms) {
     const r = [...matchRecs.values()].find(x => x.sessId === ms.id);
-    if (r && showsRec(r, id)) return ok(res, { id: ms.id, url: ingressBase(req) + '/mrec/' + r.mid + '/index.m3u8', max: ms.maxMin, match: true });
+    if (r && showsRec(r, id)) {
+      // the recording has no picture yet (its channel is still being tried): say so rather than hand Safari an empty
+      // recording to spin on (13 Dec: an iPhone waited 7 min for the ski recording's first piece)
+      // (a recording that only just started is handed over as before: the player asks the server if it stays empty)
+      if (tsbuf.length(ms) === 0 && Date.now() - ms.started > 20e3 && !(recParts(r).some(x => x !== ms && tsbuf.length(x) > 0))) {
+        return bad(res, r.title + ' spelas in men ' + (r.chName || 'kanalen') + ' ger ingen bild än. Avbryt inspelningen för att titta ändå.', 409);
+      }
+      return ok(res, { id: ms.id, url: ingressBase(req) + '/mrec/' + r.mid + '/index.m3u8', max: ms.maxMin, match: true });
+    }
     // only Luleå's matches hold the one connection against a viewer; any other recording gives way (what it got is kept)
     const busy = matchRecBusy('live', id, true);
     if (busy) return bad(res, 'Matchen ' + (r ? r.title + ' ' : '') + 'spelas in på ' + (r ? r.chName : 'en annan kanal') + ' (leverantören skickar bara en kanal åt gången). Avbryt inspelningen för att titta på detta.', 409);
@@ -1810,6 +1818,13 @@ route('POST', '/api/pause/start', async (req, res, q) => {
     if (!b.live) await tsbuf.wakeTC();
     // live on an iPhone goes through this recording the whole time it is watched: long enough for an evening
     const s = tsbuf.start(src.primary, { ua: catalog.ua(), maxMin: b.live ? 360 : (+o.pauseMax || 60), ch: it.n || id, live: !!b.live });
+    // live on an iPhone/iPad: answer when the channel has its first piece, or why it never will. Safari's own player
+    // otherwise spins on a playlist that does not come (an event channel outside its event, a busy account) – the
+    // viewer saw "buffrar" for minutes with nothing said
+    if (s.ring) {
+      const why = await tsbuf.firstPiece(s, 20000);
+      if (why) { tsbuf.stop(s, 'startade inte'); return bad(res, why, 502); }
+    }
     ok(res, { id: s.id, url: ingressBase(req) + '/pause/' + s.id + '/index.m3u8', max: s.maxMin, relay: !!s.ring });
   } catch (e) { bad(res, e.message, 507); }
 });
@@ -1817,7 +1832,9 @@ route('POST', '/api/pause/:id/alive', (req, res, q, p) => {
   const s = tsbuf.get(p.id);
   if (s && !s.match) lastStreamAt = Date.now(); // someone is paused on a channel: still watching
   if (!s) return bad(res, 'slut', 404);
-  ok(res, { ok: true, sec: tsbuf.length(s), full: s.full, done: s.done });
+  const sec = tsbuf.length(s);
+  // failed before any picture: the player stops waiting and says why
+  ok(res, { ok: true, sec, full: s.full, done: s.done, failed: !!(s.done && !s.retrying && !sec && !s.full), why: s.done && !sec ? tsbuf.failText(s) : '' });
 });
 route('POST', '/api/pause/:id/stop', (req, res, q, p) => {
   const s = tsbuf.get(p.id);

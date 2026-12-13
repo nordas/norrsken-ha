@@ -150,6 +150,7 @@ function logoSvg(text, seed) {
 function create({ mediaDir, gzipEpg = true } = {}) {
   let host = '';
   const stats = { requests: [] };
+  const deny = new Map(); // live channel id → HTTP status it answers
   const server = http.createServer((req, res) => {
     if (process.env.MOCK_CORS) { res.setHeader('Access-Control-Allow-Origin', '*'); res.setHeader('Access-Control-Allow-Headers', 'Range'); res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range'); if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); } }
     const u = new URL(req.url, 'http://x');
@@ -219,6 +220,8 @@ function create({ mediaDir, gzipEpg = true } = {}) {
     // media: /live/u/p/ID.m3u8 → redirect to /hls/token/index.m3u8 (like real panels)
     if ((mm = /^\/live\/([^/]+)\/([^/]+)\/(\d+)\.(m3u8|ts)$/.exec(p))) {
       if (decodeURIComponent(mm[1]) !== USER || decodeURIComponent(mm[2]) !== PASS) { res.writeHead(403); return res.end(); }
+      // a channel the test turned off (an event channel outside its event, or a busy account)
+      if (deny.has(mm[3])) { res.writeHead(deny.get(mm[3]), { 'Content-Type': 'text/plain' }); return res.end(deny.get(mm[3]) === 458 ? 'Max connections reached' : 'Stream not found'); }
       if (mm[4] === 'm3u8') { res.writeHead(302, { Location: `/hls/tok${mm[3]}/index.m3u8` }); return res.end(); }
       return serveFile(res, req, path.join(mediaDir || '', 'clip.ts'), 'video/mp2t');
     }
@@ -248,7 +251,7 @@ function create({ mediaDir, gzipEpg = true } = {}) {
     res.end('nope');
   });
   return {
-    server, stats, USER, PASS,
+    server, stats, USER, PASS, deny,
     listen(port = 0) {
       return new Promise(ok => server.listen(port, '127.0.0.1', () => { host = 'http://127.0.0.1:' + server.address().port; ok(host); }));
     },

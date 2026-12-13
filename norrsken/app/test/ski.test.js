@@ -28,3 +28,21 @@ test('ski world cup on SVT stays on SVT', () => {
   const m = sport.recToday('lulea', true, chans, epg, { now: T(14, 30) }).find(x => x.state === 'live');
   assert.deepStrictEqual(m.chans.map(c => c.id), ['1']);
 });
+
+// 13 Dec: the längd recording took "Nordisk kombination" (not started yet) and a studio before the race's own channel
+test('ski: never another discipline, the race\'s own event channel before a studio, a later one last', () => {
+  const D = (h, m) => sport.stockholmTime(2026, 12, 13, h, m);
+  const ch2 = [
+    mk('2', 'Viaplay Sport FHD', 'viaplaysport.se'), mk('5', 'Viaplay Vinter'),
+    mk('a', '[Viapaly SE] (13/12) 12:20 Nordisk kombination Längd, 15km', '', ''),
+    mk('b', '[Viapaly SE] (13/12) 10:55 Längd 5km heat, masstart, fristil', '', ''),
+    mk('c', '[Viapaly SE] (13/12) 10:30 Studio: Viaplay Vinter', '', ''),
+    mk('d', '[Viapaly SE] (13/12) 11:30 Studio: Viaplay Vinter', '', ''),
+  ];
+  const ep = { map: new Map([['viaplaysport.se', [[D(11, 0), D(13, 0), 'FIS Längdåkning: Världscupen', 'Masstart 5 km.']]]]) };
+  const m = sport.recToday('lulea', true, ch2, ep, { now: D(11, 5) }).find(x => x.state === 'live');
+  assert.ok(m, 'the race is found');
+  const ids = m.chans.map(c => c.id);
+  assert.ok(!ids.includes('a'), 'Nordisk kombination is not the längd race');
+  assert.deepStrictEqual(ids.slice(0, 3), ['b', 'c', '5']); // 11:30 begins too late to be the race's channel
+});

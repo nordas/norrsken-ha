@@ -330,6 +330,27 @@ test('pause: a new pause ends the previous recording (one provider connection), 
   assert.equal((await post('/api/pause/start?profile=p2', { id: '108' })).status, 403);
 });
 
+/* 13 Dec: an iPhone spun "buffrar vid 0 s" for minutes on a channel the provider refused; now it is told why at once */
+test('live via the server (iPhone): answers with the first piece, or with the provider\'s reason – never an endless wait', async () => {
+  const ok = await post('/api/pause/start?profile=p1', { id: '108', live: true });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.ok(ok.json.relay);
+  // the answer came when the channel had a picture: the playlist is there at once
+  const pl = await get(ok.json.url);
+  assert.equal(pl.status, 200);
+  assert.match(pl.text, /#EXTINF/);
+  await post('/api/pause/' + ok.json.id + '/stop');
+  for (const [code, re] of [[458, /kontot redan används/], [404, /sänder inte just nu/]]) {
+    mock.deny.set('109', code);
+    const t0 = Date.now();
+    const r = await post('/api/pause/start?profile=p1', { id: '109', live: true });
+    mock.deny.delete('109');
+    assert.equal(r.status, 502, JSON.stringify(r.json));
+    assert.match(r.json.error, re);
+    assert.ok(Date.now() - t0 < (code === 404 ? 8000 : 25000), 'answered at once when the channel is off, within the retries when busy');
+  }
+});
+
 /* ------------------------------------------------------------------ streaming services */
 
 test('services: off without a key; the key is never sent back', async () => {
