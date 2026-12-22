@@ -37,6 +37,9 @@ pip install -r requirements.txt && APP_KEY=din-egen-kod DATA_DIR=./data python a
 Öppna http://datorns-adress:8420. Uppdatera med `git pull` och samma kommando igen. Vill du ha notiser och entiteter i Home Assistant även då: sätt `HA_URL` (t.ex. `http://homeassistant.local:8123`) och `HA_TOKEN` (långlivad åtkomsttoken).
 Kör inte tillägget och den fristående appen samtidigt med samma Lynk-konto, de loggar ut varandra.
 
+## Öppna inne i Home Assistant (från 0.6.1)
+Slå på "Visa i sidofältet" på appens sida i Home Assistant. En knapp på en instrumentpanel kan öppna appen med `navigation_path: /app/0bca20ea_minlynk`. Appkoden anges en gång per enhet, eftersom appen kan låsa upp bilen.
+
 ## Lynks två tjänster
 - Den nya tjänsten (`lynk/api.py`) ger batteri, bränsle, klimat, dörrar, lås och position.
 - Den äldre (`lynk/legacy.py`) byggdes för 01 före 2025 och ger däcktryck, 12 V, service, vätskor, lampor och utetemperatur, samt motorstart. Samma inloggning används. Svarar den inte visas orsaken under Bil, Allt bilen lämnar, och den provas igen efter en timme. Resten av appen påverkas inte.

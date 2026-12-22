@@ -155,7 +155,7 @@ let asking=null;
 function key(){if(mem)return mem;return asking??=new Promise(ok=>{$('ki').value='';$('kd').showModal();$('kf').onsubmit=e=>{e.preventDefault();mem=$('ki').value;put('k',mem);asking=null;$('kd').close();ok(mem)}})}
 $('kd').oncancel=e=>e.preventDefault();
 async function api(path,method='GET',body){
- const r=await fetch('/api/'+path,{method,headers:{'X-App-Key':await key(),'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ const r=await fetch('api/'+path,{method,headers:{'X-App-Key':await key(),'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
  if(r.status===401){mem='';put('k','');return api(path,method,body)}
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 const run=f=>async e=>{try{say('Arbetar…');await f(e);if($('msg').textContent==='Arbetar…')say('')}catch(x){say(x.message,6000)}};
@@ -304,7 +304,7 @@ $('sa').onclick=()=>$('sa').setAttribute('aria-checked',$('sa').getAttribute('ar
 const saveSet=()=>api('settings','PUT',{notify:$('sn').value,poll:+$('sp').value,alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
 $('ss').onclick=run(async()=>{await saveSet();await settings();say('Sparat',2500)});
 $('stest').onclick=run(async()=>{await saveSet();await api('notify','POST',{});say('Testnotis skickad',3000)});
-$('csv').onclick=run(async()=>{const r=await fetch('/api/trips.csv',{headers:{'X-App-Key':await key()}});if(!r.ok)throw new Error('Kunde inte hämta körjournalen');const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download='korjournal.csv';a.click()});
+$('csv').onclick=run(async()=>{const r=await fetch('api/trips.csv',{headers:{'X-App-Key':await key()}});if(!r.ok)throw new Error('Kunde inte hämta körjournalen');const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download='korjournal.csv';a.click()});
 // allt
 const kv=(a,b,old)=>{const d=el('div',null,'kv');d.append(el('span',a),el('span',b+(old?' °':'')));return d};
 async function all(retry){const a=await api('all'+(retry?'?old=1':''));
@@ -319,9 +319,9 @@ $('allr').onclick=run(async()=>{await all(true);S=await api('status?cached=1');d
 $('reload').onclick=run(async()=>{await status();await jobs()});
 $('lim').oninput=()=>$('limv').textContent=$('lim').value+' %';
 $('setlim').onclick=run(async()=>{$('limr').textContent='Skickar och kontrollerar, cirka 30 s…';const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %':'Inte bekräftat. Bilen visar '+(r.value??'ingen gräns')+'.';await jobs()});
-async function photo(){const r=await fetch('/api/photo',{headers:{'X-App-Key':await key()}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
+async function photo(){const r=await fetch('api/photo',{headers:{'X-App-Key':await key()}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
 $('pf').onchange=run(async()=>{const img=await createImageBitmap($('pf').files[0]),k=Math.min(1,1400/img.width),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
- const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('/api/photo',{method:'POST',headers:{'X-App-Key':await key()},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});
+ const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('api/photo',{method:'POST',headers:{'X-App-Key':await key()},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});
 $('rawb').onclick=run(async()=>{$('raw').textContent=JSON.stringify(await api('raw'),null,1)});
 $('ls').onclick=run(async()=>{const r=await api('login/start','POST',{});$('lu').href=r.url;$('lu').textContent='Öppna Lynks inloggning'});
 $('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status()});
