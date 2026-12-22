@@ -13,7 +13,7 @@ button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px 
 input,select{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
 header{display:flex;align-items:center;padding:8px 16px;min-height:64px;gap:2px}header>div{flex:1;text-align:center;min-width:0}header b{font-size:17px}header .mut{font-size:14px}
 .ic{width:34px;height:34px;padding:0;border:0;background:none;display:grid;place-items:center;flex:none}
-header b.logo{font-size:23px;letter-spacing:.17em;font-weight:600;margin-left:.17em}
+header .logo{height:22px;display:block}:root[data-theme=dark] header .logo{filter:invert(1)}
 .lined{border-bottom:1px solid var(--line)}
 .tab{display:none;padding:0 12px}.tab.on{display:block}
 #home{padding:0 17px}
@@ -195,7 +195,7 @@ $('lay').onclick=()=>$('map').classList.toggle('light');$('zin').onclick=()=>map
 const T={home:['LYNK&CO',''],heat:['Klimat & Schema','Lynk & Co 01 • Plug-in Hybrid'],map:['Karta','Lynk & Co 01'],info:['Bil & Status','Lynk & Co 01 • Plug-in Hybrid'],set:['Profil','']};
 let cur='home';
 function btn(e,n,label,fn){e.hidden=!n;if(!n)return;setIcon(e,n);e.setAttribute('aria-label',label);e.onclick=fn}
-function head(id){cur=id;const h=id==='home',town=S.location?.vehicleLocation?.longAddress?.split(',').pop().trim();$('title').textContent=T[id][0];$('title').className=h?'logo':'';
+function head(id){cur=id;const h=id==='home',town=S.location?.vehicleLocation?.longAddress?.split(',').pop().trim();if(h){$('title').innerHTML='<img src="img/logo.png" class="logo" alt="Lynk &amp; Co">';$('title').className=''}else{$('title').textContent=T[id][0];$('title').className=''}
  $('subtitle').textContent=id==='map'&&town?'Lynk & Co 01 • '+town:T[id][1];
  document.querySelector('header').classList.toggle('lined',id==='heat'||id==='map');
  btn($('left'),h?'user':'back',h?'Profil':'Tillbaka',()=>go(h?'set':'home'));
