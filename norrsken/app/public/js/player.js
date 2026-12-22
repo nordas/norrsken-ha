@@ -201,6 +201,8 @@
     on('seeking', function () { if (self.kind === 'remux' && !self.live && self.rxGone(v.currentTime)) self.rxRestart(self.cur()); });
     on('error', function () {
       if (self.kind === 'hls' && self.hls) return; // hls.js reports its own errors
+      var rts = self.live && self.kind === 'native' && self.tshift;
+      if (rts && rts.url && !rts.match) { self.recLost(v.error && v.error.code === 4 ? 'Formatet stöds inte av den här skärmen' : ''); return; }
       var cs = self.sources && self.sources[self.si];
       var err = v.error;
       if (cs && cs.direct && !self.played && cs.kind === 'file' && err && err.code === 2) NS.directBad.file = true;
@@ -477,7 +479,7 @@
    * nothing is recorded. To the viewer it is plain live TV – no "spelas in", no timeline. A pause starts a real pause
    * recording, as on every other screen.
    */
-  Player.prototype.relay = function () { var ts = this.tshift; return !!(ts && ts.ios && !ts.match); };
+  Player.prototype.relay = function () { return this.relayOf(this.tshift); };
 
   /**
    * A live channel that stops again and again while playing straight from the provider (their sport channels send in
@@ -1087,6 +1089,7 @@
   };
 
   Player.prototype.onEnded = function () {
+    if (this.live && this.relay()) { this.recLost(); return; }
     if (this.live && this.tshift) { this.goLive(); return; }
     if (this.live) { this.startSource(0); return; }
     if (this.item.t === 'catchup') { this.cuEnded(); return; }
@@ -1732,7 +1735,7 @@
       if (self.tshift !== ts) { NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
       ts.id = r.id; ts.url = r.url; ts.max = r.max || ts.max;
       ts.aliveT = setInterval(function () {
-        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function () { /* gone: the next play goes live */ ts.lost = true; });
+        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function (e) { if (e && e.status === 404) ts.lost = true; /* gone: the next play goes live */ });
       }, 30000);
       if (ts.resume) { ts.resume = false; self.liveResume(); }
     }).catch(function (err) {
@@ -1772,7 +1775,7 @@
       ts.id = r.id; ts.url = r.url; ts.max = r.max; ts.edge = true;
       if (r.match) ts.match = true; // the channel's match is being recorded: this is that recording (never stopped by us)
       ts.aliveT = setInterval(function () {
-        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function () { ts.lost = true; });
+        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function (e) { if (e && e.status === 404) ts.lost = true; });
       }, 30000);
       self.startRec(0);
     }).catch(function (e) {
@@ -1786,9 +1789,51 @@
       self.startSource(0);
     });
   };
+  /**
+   * What the server sent (live passed through it, or a pause recording) stopped. Ask why before doing anything: another
+   * device took the provider's one connection → say so and stay off it (taking it back would throw them out, and they
+   * us, over and over); otherwise start again, a few times with a longer wait each time, never in a tight loop.
+   */
+  Player.prototype.recLost = function (why) {
+    var self = this, ts = this.tshift;
+    if (!ts || ts.asking) return;
+    ts.asking = true;
+    this.teardown();
+    this.buffering(true);
+    var here = function () { return self.tshift === ts && !self.suspended && !self.dead; };
+    var drop = function () { clearInterval(ts.aliveT); self.tshift = null; };
+    var again = function (fresh) {
+      if (!self.relayOf(ts)) { ts.asking = false; if (here()) { ts.lost = false; self.goLive(); } return; }
+      var now = Date.now();
+      self.relayTries = (self.relayTries || []).filter(function (t) { return now - t < 120000; });
+      var n = self.relayTries.length;
+      if (n >= 4) { ts.asking = false; if (here()) self.fail(why || 'Kanalen slutade svara'); return; }
+      self.relayTries.push(now);
+      setTimeout(function () {
+        ts.asking = false;
+        if (!here()) return;
+        if (fresh) { drop(); self.startSource(0); return; }
+        ts.edge = true; ts.playing = true;
+        self.startRec(0);
+      }, [0, 1500, 4000, 8000][n]);
+    };
+    NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { again(!!a.done); }).catch(function (e) {
+      if (e && e.data && e.data.taken && here()) {
+        NS.diag('live: en annan enhet tog över anslutningen');
+        drop();
+        self.livePausedAt = 0;
+        self.taken = true;
+        self.buffering(false); // (not fail(): that would try the channel's next address and take the connection back)
+        self.showError('En annan enhet började spela, och leverantören skickar bara en ström åt gången');
+        return;
+      }
+      again(!!(e && e.status === 404));
+    });
+  };
+  Player.prototype.relayOf = function (ts) { return !!(ts && ts.ios && !ts.match); };
   Player.prototype.startRec = function (at) {
     var self = this, v = this.video, ts = this.tshift;
-    if (ts.lost) { this.goLive(); return; }
+    if (ts.lost) { this.recLost(); return; }
     this.teardown();
     this.kind = 'hls';
     this.played = false;
@@ -1829,7 +1874,7 @@
         if (Date.now() - (ts.errAt || 0) > 60000) ts.errN = 0;
         ts.errAt = Date.now();
         if (ts.match && (ts.errN = (ts.errN || 0) + 1) <= 4) { var at2 = (v.currentTime || at || 0) + 2; self.startRec(at2); return; }
-        self.goLive();
+        if (ts.match) self.goLive(); else self.recLost();
       });
       hls.on(window.Hls.Events.MANIFEST_PARSED, function () { self.playPromise(); });
       hls.on(window.Hls.Events.MEDIA_ATTACHED, function () { if (self.hls === hls) self.addAirSource(); });
@@ -2447,16 +2492,18 @@
       this.errBtns = [b3, b1, b2]; b3.classList.add('focus'); b1.classList.remove('focus');
     }
     this.errEl.appendChild(h('div', { class: 'box' }, [
-      h('h2', { text: this.live ? 'Kanalen går inte att spela just nu' : 'Det går inte att spela upp' }),
-      h('p', { text: (why || 'Okänt fel') + (this.recBlock ? '' : '. Leverantören kan ha tillfälliga problem, eller så används alla tillåtna anslutningar på kontot.') }),
+      h('h2', { text: this.taken ? 'Spelas på en annan enhet' : this.live ? 'Kanalen går inte att spela just nu' : 'Det går inte att spela upp' }),
+      h('p', { text: (why || 'Okänt fel') + (this.taken ? '. Tryck Försök igen för att titta här i stället.' : this.recBlock ? '' : '. Leverantören kan ha tillfälliga problem, eller så används alla tillåtna anslutningar på kontot.') }),
       this.media ? h('p', { style: 'opacity:.6;font-size:.8em', text: 'Fil: ' + [this.media.v, this.media.h ? this.media.h + 'p' : '', this.media.a ? 'ljud ' + this.media.a + (this.media.ch ? ' ' + this.media.ch + 'ch' : '') : ''].filter(Boolean).join(', ') + ' · skärmen klarar: ' + (NS.caps || 'grundformat') + (this.safeMode ? ' · full konvertering provad' : '') }) : null,
       h('div', { class: 'btns' }, this.errBtns)
     ]));
     this.errEl.classList.add('on');
   };
-  Player.prototype.hideError = function () { this.errShown = false; this.errEl.classList.remove('on'); };
+  Player.prototype.hideError = function () { this.errShown = false; this.taken = false; this.errEl.classList.remove('on'); };
   Player.prototype.retry = function () {
     this.hideError();
+    this.relayTries = [];
+    if (this.relay()) this.endTshift(); // live through the server: from the beginning, not the stream that failed
     if (this.item.t === 'catchup') { this.play(this.item, this.cur()); return; }
     this.si = 0;
     if (!this.sources) return this.play(this.item, this.start);

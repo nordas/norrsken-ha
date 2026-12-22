@@ -1682,8 +1682,10 @@ function dueMatch(chId, now = Date.now(), aheadMs = 0) {
     if (now - (matchFailAt.get(key) || 0) < 60e3) continue; // it could not start a moment ago (disk, channel)
     // watching the match on another country's channel (VGTV): the recording is made from TV4 all the same
     const swe = sweChans(m);
-    if (swe.length && !swe.some(c => String(c.id) === String(ch.id))) return { m, key, had, ch: swe[0] };
+    // (when it can't be recorded now – the Time Capsule away – the channel plays as it is, nobody is asked to restart it)
+    if (swe.length && !swe.some(c => String(c.id) === String(ch.id))) { if (startMatchPreflight(swe[0])) continue; return { m, key, had, ch: swe[0] }; }
     if (!swe.length && now < matchStart(m)) continue; // only a foreign broadcast so far: wait for TV4 (matchRecTick)
+    if (startMatchPreflight(ch)) continue;
     return { m, key, had, ch };
   }
   return null;
@@ -1706,7 +1708,13 @@ function dueAny(now = Date.now()) {
   for (const m of list) {
     const key = m.team.id + '|' + m.s;
     if (m.team.id !== MATCH_TEAM) continue; // only Luleå's match moves a viewer over to it
-    if (matchStopped.has(key) || now < m.s - MATCH_LEAD_MS || now > m.e + MATCH_TAIL_MS) continue;
+    // (the same rules as matchRecTick: nobody is moved from a film to a match that is over, already recorded or that
+    // can't be recorded now)
+    if (matchStopped.has(key) || now < matchStart(m) - MATCH_LEAD_MS || now > matchEnd(m) + MATCH_TAIL_MS) continue;
+    const had = matchRecs.get(key);
+    if (had) { const hs = tsbuf.get(had.sessId); if (!hs || hs.full || !hs.done) continue; }
+    if (!had && m.foreign && now < matchStart(m)) continue;
+    if (now - (matchFailAt.get(key) || 0) < 60e3 || startMatchPreflight(m.ch)) continue;
     return { m, key };
   }
   return null;
@@ -1757,19 +1765,7 @@ function stopAllMatchRecs() {
   saveMatchRecs();
   return n;
 }
-route('POST', '/api/matchrec/stop', (req, res) => {
-  let n = 0;
-  for (const [k, r] of matchRecs) {
-    matchStopped.set(k, Date.now());
-    for (const id of [r.sessId].concat(r.parts || [])) { // a recording that was restarted has earlier parts too
-      const s = tsbuf.get(id);
-      if (s && !s.dead) { tsbuf.stop(s, 'borttagen av användaren'); n++; }
-    }
-    matchRecs.delete(k);
-  }
-  saveMatchRecs();
-  ok(res, { ok: true, stopped: n });
-});
+route('POST', '/api/matchrec/stop', (req, res) => ok(res, { ok: true, stopped: stopAllMatchRecs() }));
 
 /* ------------------------------------------------------------------ pause live TV (record to disk) */
 route('POST', '/api/pause/start', async (req, res, q) => {
@@ -1816,7 +1812,7 @@ route('POST', '/api/pause/start', async (req, res, q) => {
 route('POST', '/api/pause/:id/alive', (req, res, q, p) => {
   const s = tsbuf.get(p.id);
   if (s && !s.match) lastStreamAt = Date.now(); // someone is paused on a channel: still watching
-  if (!s) return bad(res, 'slut', 404);
+  if (!s) return send(res, 404, { error: 'slut', taken: tsbuf.taken(p.id) });
   ok(res, { ok: true, sec: tsbuf.length(s), full: s.full, done: s.done });
 });
 route('POST', '/api/pause/:id/stop', (req, res, q, p) => {

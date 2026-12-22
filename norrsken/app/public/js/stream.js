@@ -125,9 +125,9 @@
     this.load(this.page);
   }
 
-  /** TV: the whole layout a little bigger, sized to the screen (it is seen from the sofa). */
+  /** The whole layout bigger: on a TV sized to the screen (seen from the sofa), on a big computer screen (iMac) some. */
   Stream.prototype.applyScale = function () {
-    var z = this.tv ? Math.max(1, Math.min(2.2, window.innerWidth / 1280)) : 1;
+    var z = this.tv ? Math.max(1, Math.min(2.2, window.innerWidth / 1280)) : NS.touch ? 1 : Math.max(1, Math.min(1.5, window.innerWidth / 1700));
     this.el.style.zoom = z === 1 ? '' : String(z);
     // vh/vw inside a zoomed box would be zoomed too: the stylesheet uses these instead
     this.el.style.setProperty('--vw', (window.innerWidth / z / 100) + 'px');
@@ -293,6 +293,7 @@
   Stream.prototype.toggleSearch = function (on) {
     if (on === undefined) on = !this.searchBox.classList.contains('open');
     this.searchBox.classList.toggle('open', on);
+    this.header.classList.toggle('searching', on); // a tablet: the box needs the room the menu has
     if (on) { var i = this.searchInput; setTimeout(function () { try { i.focus(); } catch (e) { /* ignore */ } }, 30); }
   };
 
@@ -361,7 +362,10 @@
     var content = h('div', { class: 'hero-content' });
     sec.appendChild(bg); sec.appendChild(h('div', { class: 'hero-vignette-left' })); sec.appendChild(h('div', { class: 'hero-vignette-bottom' }));
     sec.appendChild(content); sec.appendChild(card);
+    var shown = it;
+    card.addEventListener('click', function () { self.openDetail(shown); }); // once: paint() runs again when the text comes
     var paint = function (d) {
+      shown = d;
       var art = d.bd || d.img || '';
       bg.style.backgroundImage = art ? 'url("' + String(art).replace(/"/g, '%22') + '")' : '';
       var cardArt = d.img || d.bd;
@@ -382,7 +386,6 @@
         btn('btn-info', [svgIcon('info'), 'Mer info'], function () { self.openDetail(d); })
       ]));
       card.innerHTML = '';
-      card.addEventListener('click', function () { self.openDetail(d); });
       card.appendChild(h('div', { class: 'hero-badge' }, [h('span', { class: 'n-mark', text: 'N' }), kind]));
       card.appendChild(h('h1', { class: 'hero-title', text: d.n }));
       card.appendChild(meta());
@@ -418,7 +421,7 @@
       ]));
     };
     var title = function () {
-      if (m.home && m.away && sides.length === 2) return h('h1', { class: 'hero-title hero-teams' }, [teamBall(sides[0]), h('span', { text: m.home }), h('span', { class: 'vs', text: '–' }), teamBall(sides[1]), h('span', { text: m.away })]);
+      if (m.home && m.away && sides.length === 2) return h('h1', { class: 'hero-title hero-teams' }, [h('span', { class: 'team' }, [teamBall(sides[0]), h('span', { text: m.home })]), h('span', { class: 'vs', text: '–' }), h('span', { class: 'team' }, [teamBall(sides[1]), h('span', { text: m.away })])]);
       return h('h1', { class: 'hero-title', text: m.title });
     };
     var meta = function () {
@@ -595,7 +598,7 @@
       h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, [btn('btn-info', [svgIcon('guide'), 'Tv-guide'], function () { NS.router.push(new NS.Guide({ cat: cur && cur.cat })); })])
     ]));
     sec.appendChild(pills);
-    if (matchRow) { var mr = this.row(matchRow); mr.style.margin = '18px -4% 0'; sec.appendChild(mr); }
+    if (matchRow) { var mr = this.row(matchRow); mr.className += ' in-sec'; sec.appendChild(mr); }
     var grid = h('div', { class: 'epg-grid', style: 'margin-top:18px' });
     var items = cur ? cur.items : [];
     var all = cur && cur.total > items.length;
@@ -848,16 +851,21 @@
   /* ---------------------------------------------------------------- profile */
   Stream.prototype.profileMenu = function () {
     var self = this;
+    var kids = !!(NS.profile && NS.profile.kids);
     var items = [
       { label: 'Byt profil', icon: 'user', value: 'profiles' },
+      kids ? null : { label: 'Favoritlag', icon: 'live', value: 'team' },
       { label: 'Tv-guide', icon: 'guide', value: 'guide' },
+      NS.openDownloads ? { label: 'Nedladdningar', icon: 'download', value: 'downloads' } : null,
+      kids ? null : { label: 'Inställningar', icon: 'settings', value: 'settings' },
       { label: 'Klassisk design', icon: 'refresh', value: 'classic' }
-    ];
-    if (NS.Downloads) items.splice(2, 0, { label: 'Nedladdningar', icon: 'download', value: 'downloads' });
+    ].filter(Boolean);
     NS.menu((NS.profile && NS.profile.name) || 'Profil', items).then(function (v) {
       if (v === 'profiles') NS.router.push(new NS.Profiles(NS.status.profiles, true));
       else if (v === 'guide') NS.router.push(new NS.Guide());
-      else if (v === 'downloads') NS.router.push(new NS.Downloads());
+      else if (v === 'downloads') NS.openDownloads();
+      else if (v === 'settings') NS.router.push(NS.touch && NS.MMe ? new NS.MMe() : new NS.Settings());
+      else if (v === 'team') NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; self.load(self.page); } });
       else if (v === 'classic') { NS.store.set('ui', 'classic'); location.reload(); }
     }).catch(function () {});
   };
@@ -891,30 +899,41 @@
   };
   /** Bring the focused card into view: along its row, and the row a third of the way down the screen. */
   Stream.prototype.reveal = function (e) {
+    if (this.side.contains(e)) return;
+    // The TV layout is zoomed. Newer browsers measure in pixels on the screen, older ones (the Philips TV) inside the
+    // zoom, while scrolling always counts inside it: k turns a measured distance into a scrolled one on both.
+    var k = this.main.offsetWidth ? this.main.getBoundingClientRect().width / this.main.offsetWidth : 1;
+    if (!(k > 0.2)) k = 1;
     var sc = e.closest ? e.closest('.row-scroller, .epg-pills') : null;
+    var er = e.getBoundingClientRect();
     if (sc) {
-      var r = e.getBoundingClientRect(), s = sc.getBoundingClientRect();
-      var pad = s.width * 0.04 + 8;
-      if (r.left < s.left + pad) sc.scrollLeft -= (s.left + pad - r.left);
-      else if (r.right > s.right - pad) sc.scrollLeft += (r.right - (s.right - pad));
+      var s = sc.getBoundingClientRect(), pad = s.width * 0.04 + 8 * k;
+      if (er.left < s.left + pad) sc.scrollLeft -= (s.left + pad - er.left) / k;
+      else if (er.right > s.right - pad) sc.scrollLeft += (er.right - (s.right - pad)) / k;
     }
     var box = this.modalBg.contains(e) ? this.modal : this.main;
-    if (this.side.contains(e)) return;
-    var er = e.getBoundingClientRect(), br = box.getBoundingClientRect();
-    var z = parseFloat(this.el.style.zoom) || 1;
-    var top = (er.top - br.top) / (e.getBoundingClientRect === undefined ? 1 : 1);
     if (box === this.main && e.closest && e.closest('.hero')) { this.main.scrollTop = 0; return; }
-    var want = br.height * 0.3;
-    var bottomLimit = br.height - er.height - 20;
-    if (top < 70 || top > bottomLimit) box.scrollTop += (top - (box === this.main ? want : 60)) / (z > 1 && !CSS_ZOOM_SCALES_RECT ? z : 1);
+    if (box === this.main && this.header.contains(e)) return;
+    var br = box.getBoundingClientRect();
+    var H = br.height / k, top = (er.top - br.top) / k, bottom = (er.bottom - br.top) / k;
+    if (box !== this.main) { if (top < 70 || bottom > H - 20) box.scrollTop += top - 60; return; }
+    // under the header (it lies over the list), with the row's own title in view
+    var row = e.closest ? e.closest('.content-row') : null;
+    var head = row ? (row.getBoundingClientRect().top - br.top) / k : top - 16;
+    var min = this.header.offsetHeight + 6;
+    if (head >= min && bottom <= H - 20) return;
+    box.scrollTop += Math.max(Math.min(top - H * 0.3, head - min), bottom - (H - 20));
   };
-  var CSS_ZOOM_SCALES_RECT = true;
 
   /** The nearest focusable in the direction pressed. */
   Stream.prototype.move = function (dir) {
     var list = this.focusables();
     var cur = this._focus && list.indexOf(this._focus) >= 0 ? this._focus : null;
-    if (!cur) { var f0 = list.filter(function (e) { return !e.closest('.tv-sidebar'); })[0] || list[0]; this.focusEl(f0); return true; }
+    if (!cur) { // nothing chosen yet: the page itself first, not the menus around it
+      var view = this.view;
+      var f0 = list.filter(function (e) { return view.contains(e); })[0] || list.filter(function (e) { return !e.closest('.tv-sidebar'); })[0] || list[0];
+      this.focusEl(f0); return true;
+    }
     var a = cur.getBoundingClientRect();
     var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     var best = null, bestD = Infinity;

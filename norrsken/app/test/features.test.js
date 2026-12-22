@@ -8,6 +8,19 @@ const path = require('path');
 const http = require('http');
 const { spawnSync } = require('child_process');
 
+/*
+ * The mock guide's matches lie around "now", and the billboard shows one calendar day: run near midnight, a match
+ * would fall on another day. These tests always run in the middle of a Swedish day, whatever the clock says.
+ */
+{
+  const real = Date.now, hour = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Stockholm', hour: '2-digit', hourCycle: 'h23' }).format(real());
+  const shift = hour >= 8 && hour < 18 ? 0 : (hour < 8 ? 8 - hour : 17 - hour) * 3600e3;
+  if (shift) {
+    const RealDate = Date;
+    global.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(real() + shift); } static now() { return real() + shift; } };
+  }
+}
+
 const MEDIA = path.join(__dirname, 'media');
 const mock = require('./mock-provider').create({ mediaDir: MEDIA });
 let base = '';
@@ -534,6 +547,10 @@ test('match: when its recording cannot start (disk full, no channel) nobody watc
   const real = tsbuf.preflight;
   tsbuf.preflight = () => 'för lite ledigt diskutrymme';
   try {
+    // nor is anyone asked to switch to the match, or to restart its channel, for a recording that can't start
+    const m = (await get('/api/page/home?profile=p1')).json.sport;
+    assert.equal((await post('/api/watching', { ch: '108' })).json.matchOn, null);
+    assert.equal((await post('/api/watching', { ch: m.ch.id })).json.recNow, false);
     app._matchRecTick();
     assert.equal((await get('/api/matchrec')).json.recs.length, 0, 'nothing recorded');
     assert.equal((await get(pz.url)).status, 200, 'the paused channel goes on');
@@ -545,6 +562,36 @@ test('match: when its recording cannot start (disk full, no channel) nobody watc
   } finally { tsbuf.preflight = real; }
   await post('/api/pause/' + pz.id + '/stop');
   app._matchReset();
+});
+
+test('match: a recording that is finished moves nobody from what they watch', async () => {
+  const tsbuf = require('../lib/tsbuf');
+  app._matchReset();
+  app._streamIdle();
+  assert.ok((await post('/api/watching', { ch: '108' })).json.matchOn, 'due, not recorded: switch');
+  app._matchRecTick();
+  const s = tsbuf.matchSession();
+  assert.ok(s, 'it records');
+  tsbuf.giveUp(s, 'matchen är slut'); s.full = true; // as matchRecTick does when the match is over
+  assert.equal(tsbuf.matchSession(), null);
+  assert.equal((await post('/api/watching', { ch: '108' })).json.matchOn, null, 'the film goes on');
+  app._matchReset();
+});
+
+test('live through the server: a player whose stream another device ended is told so; its own stop is not that', async () => {
+  app._matchReset();
+  app._streamIdle();
+  const a = (await post('/api/pause/start?profile=p1', { id: '108', live: true })).json;
+  assert.ok(a.id);
+  const b = (await post('/api/pause/start?profile=p1', { id: '112', live: true })).json; // another device
+  let r = await post('/api/pause/' + a.id + '/alive');
+  assert.equal(r.status, 404);
+  assert.equal(r.json.taken, true, JSON.stringify(r.json));
+  await post('/api/pause/' + b.id + '/stop');
+  r = await post('/api/pause/' + b.id + '/alive');
+  assert.equal(r.status, 404);
+  assert.equal(r.json.taken, false, 'stopped by its own viewer');
+  assert.equal((await post('/api/pause/finnsinte/alive')).json.taken, false);
 });
 
 test('one connection: a paused channel blocks the speed test, a new stream ends it; a finished match recording survives a new pause', async () => {

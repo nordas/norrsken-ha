@@ -153,7 +153,7 @@
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           clearTimeout(t);
-          if (!r.ok) { var e = new Error(j.error || ('Fel ' + r.status)); e.status = r.status; reject(e); } else resolve(j);
+          if (!r.ok) { var e = new Error(j.error || ('Fel ' + r.status)); e.status = r.status; e.data = j; reject(e); } else resolve(j);
         });
       }).catch(function (e) { clearTimeout(t); reject(e.name === 'AbortError' ? new Error('Servern svarar inte') : e); });
     });

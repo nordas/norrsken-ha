@@ -545,7 +545,8 @@ html.m .player .tap-play { width: 84px; height: 84px; margin: -42px 0 0 -42px; f
 .menu-head { display: flex; align-items: center; gap: 2rem; }
 .menu-thumb { width: 9rem; height: 13.5rem; object-fit: cover; border-radius: .8rem; flex: none; }
 .grid-page { bottom: 0; overflow: hidden; padding-top: 1rem; }
-.gd-ruler span.day { color: var(--white); font-weight: 800; text-transform: capitalize; }
+.gd-ruler span.day { color: var(--white); font-weight: 800; }
+.gd-ruler span.day::first-letter { text-transform: uppercase; }
 .gd-info .tag svg { width: 1.8rem; height: 1.8rem; vertical-align: -.25em; }
 .gd-info .tag.off { opacity: .6; }
 .detail .ep-hint { position: absolute; z-index: 30; right: var(--x); bottom: 3rem; font-size: 2rem; color: var(--text-2); opacity: 0; transition: opacity 200ms; }
