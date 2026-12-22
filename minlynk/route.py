@@ -1,6 +1,7 @@
 """Rutt med tank- och laddställen. Öppna OpenStreetMap-tjänster, ingen nyckel.
 Start och mål skickas till dessa tjänster (inte bilens identitet eller ditt konto)."""
 import math
+import re
 import aiohttp
 
 GEO = "https://nominatim.openstreetmap.org/search"
@@ -52,6 +53,14 @@ async def geocode(s, text):
         raise LookupError(f"Hittar inte platsen: {text}")
     return (float(hits[0]["lat"]), float(hits[0]["lon"])), hits[0]["display_name"]
 
+def power(tags):
+    """Högsta effekt i kW som OpenStreetMap anger, annars None."""
+    found = []
+    for k, v in tags.items():
+        if k.endswith("output"):
+            found += [float(x.replace(",", ".")) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*kW", v, re.I)]
+    return round(max(found)) if found else None
+
 async def pois(s, amenity, points, radius):
     coords = ",".join(f"{a:.4f},{b:.4f}" for a, b in points)
     q = f'[out:json][timeout:30];nwr["amenity"="{amenity}"](around:{radius},{coords});out center 60;'
@@ -60,7 +69,7 @@ async def pois(s, amenity, points, radius):
     for e in data.get("elements", []):
         c = e.get("center", e)
         t = e.get("tags", {})
-        out.append({"name": t.get("name") or t.get("brand") or t.get("operator") or "Okänd", "lat": c["lat"], "lon": c["lon"]})
+        out.append({"name": t.get("name") or t.get("brand") or t.get("operator") or "Okänd", "lat": c["lat"], "lon": c["lon"], "kw": power(t)})
     return out
 
 async def plan(s, start, dest_text, now_km, full_km):
