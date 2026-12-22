@@ -15,12 +15,20 @@ VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml")
 class UserError(ValueError):
     """Fel som ska visas ordagrant för användaren."""
 
+SUPERVISOR = "172.30.32.2"  # avsändaren när appen öppnas inne i Home Assistant
+
+def ha_admin(request):
+    """Sant när Home Assistant intygar en inloggad administratör. Supervisor sätter rubriken själv och rensar bort klientens."""
+    return (request.remote == request.app["supervisor"]
+            and "system-admin" in request.headers.get("X-Remote-User-Groups", "").split(","))
+
 @web.middleware
 async def auth(request, handler):
-    if request.path.startswith("/api/"):
+    if request.path.startswith("/api/") and not ha_admin(request):
         given = request.headers.get("X-App-Key", "")
         if not hmac.compare_digest(given.encode(), request.app["key"].encode()):
-            await asyncio.sleep(1)
+            if given:
+                await asyncio.sleep(1)
             return web.json_response({"error": "fel appkod"}, status=401)
     try:
         return await handler(request)
@@ -271,7 +279,8 @@ async def login_start(r):
     return web.json_response({"url": url})
 
 async def login_finish(r):
-    code = LynkCoAPI.extract_code_from_url(str((await r.json())["url"]).strip())
+    pasted = re.split(r"['\"]?\s+because ", str((await r.json())["url"]))[0]  # hela felraden från webbläsarens konsol duger
+    code = LynkCoAPI.extract_code_from_url(pasted.strip().rstrip("'\""))
     verifier = r.app["login"].get("verifier")
     if not code or not verifier:
         return web.json_response({"error": "Hämta länken först och klistra in hela msauth-adressen."}, status=400)
@@ -364,7 +373,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"], app["login"] = key, set(), {}
-    app["verify"] = 8
+    app["verify"], app["supervisor"] = 8, SUPERVISOR
     if car:
         app["car"] = car
     if ha:

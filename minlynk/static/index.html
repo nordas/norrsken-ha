@@ -6,12 +6,12 @@
 <style>
 :root{--bg:#f6f4f2;--card:#fefefe;--line:#e6e4e1;--fg:#14181F;--mut:#6b6f76;--acc:#1c3a3b;--on:#fff;--el:#1c3a3b;--nav:#f8f7f5;--ok:#2f9e63;color-scheme:light}
 :root[data-theme=dark]{--bg:#111317;--card:#1a1d23;--line:#292d35;--fg:#F3F4F6;--mut:#8f949d;--acc:#02defa;--on:#06141a;--el:#02defa;--nav:#14161b;--ok:#4fd08c;color-scheme:dark}
-*{box-sizing:border-box}body{margin:0 auto;max-width:430px;padding:env(safe-area-inset-top) 0 92px;background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}html{overflow-x:clip}body{overflow-x:clip;margin:0 auto;max-width:430px;padding:env(safe-area-inset-top) 0 92px;background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}.mut{color:var(--mut);font-size:13px}i{font-style:normal}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 i svg.i{width:17px;height:17px;vertical-align:-3px}
 button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px 14px}
-input,select{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
+input,select{font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:10px}
 header{display:flex;align-items:center;padding:8px 16px;min-height:64px;gap:2px}header>div{flex:1;text-align:center;min-width:0}header b{font-size:17px}header .mut{font-size:14px}
 .ic{width:34px;height:34px;padding:0;border:0;background:none;display:grid;place-items:center;flex:none}
 header .logo{height:24px;display:block;margin:0 auto}:root[data-theme=dark] header .logo{filter:invert(1)}
@@ -123,10 +123,10 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row ha"><label for="sm" style="flex:1">Elmätare för laddning</label><input id="sm" placeholder="sensor.…" autocapitalize="off" style="flex:1;min-width:0"></div>
 <div class="row"><button class="p" id="ss">Spara</button><button id="stest" class="ha">Skicka testnotis</button></div></section>
 <section class="box"><b>Bild på bilen</b><div class="mut">Valfritt. Sparas bara i din Home Assistant.</div><div class="row"><input type="file" id="pf" accept="image/*"></div></section>
-<section class="box"><b>Inloggning hos Lynk</b><div class="mut">Görs en gång i datorns webbläsare. Hämta länken och kopiera den. Öppna en tom flik, tryck ⌥⌘I, välj Console, klistra in länken och logga in. Kopiera adressen som börjar med msauth:// och klistra in den här.</div>
-<div class="row"><button id="ls">Hämta länk</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></section>
+<section class="box"><b>Inloggning hos Lynk</b><div class="mut">Görs på en dator med Chrome. Sedan fungerar appen i mobilen också.</div><div class="mut" id="lphone" hidden style="color:#c9702b">Öppna den här sidan på en dator. På iPhone hamnar svaret från Lynk i en annan app, till exempel Authenticator, och når inte hit.</div><ol class="mut" style="padding-left:20px;margin:10px 0"><li>Hämta länken och kopiera den.</li><li>Öppna en tom flik och tryck ⌥⌘I (Windows: F12). Välj Network och kryssa i Preserve log.</li><li>Klistra in länken i flikens adressfält och logga in. Efter SMS-koden ser det ut som att inget händer.</li><li>Klicka på sista raden i Network. Kopiera värdet vid Location, som börjar med msauth://.</li><li>Klistra in det här och tryck på Logga in.</li></ol>
+<div class="row"><button id="ls">Hämta länk</button><button id="lc" hidden>Kopiera</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></section>
 <section class="box"><b>Felsökning</b><div class="row"><button id="rawb">Visa rådata</button></div><pre id="raw" style="overflow:auto;font-size:11px"></pre></section></main>
-<dialog id="kd"><form id="kf"><b>Appkod</b><div class="mut">Koden du valde som app_key i tilläggets konfiguration.</div><div class="row"><input type="password" id="ki" autocomplete="current-password" required style="flex:1"><button class="p">Öppna</button></div></form></dialog>
+<dialog id="kd"><form id="kf"><b>Appkod</b><div class="mut">Står som app_key på fliken Konfiguration för Min Lynk i Home Assistant.</div><div class="row"><input type="password" id="ki" autocomplete="current-password" required style="flex:1"><button class="p">Öppna</button></div></form></dialog>
 <dialog id="dlg"><b id="jh">Ny tid</b>
 <div class="row">Avresa <input type="time" id="jt" value="07:30"></div>
 <div class="row"><label for="ja">Börja värma</label><select id="ja"><option value="auto">Automatiskt efter kylan</option><option value="fix">Bestämd tid</option></select><span id="jlr" hidden><input type="number" id="jl" value="20" min="5" max="60" aria-label="Minuter före avresa" style="width:70px"> min före</span></div><div class="mut" id="jan"></div>
@@ -155,8 +155,8 @@ let asking=null;
 function key(){if(mem)return mem;return asking??=new Promise(ok=>{$('ki').value='';$('kd').showModal();$('kf').onsubmit=e=>{e.preventDefault();mem=$('ki').value;put('k',mem);asking=null;$('kd').close();ok(mem)}})}
 $('kd').oncancel=e=>e.preventDefault();
 async function api(path,method='GET',body){
- const r=await fetch('api/'+path,{method,headers:{'X-App-Key':await key(),'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
- if(r.status===401){mem='';put('k','');return api(path,method,body)}
+ const used=mem,r=await fetch('api/'+path,{method,headers:{'X-App-Key':used,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ if(r.status===401){if(mem===used){mem='';put('k','')}await key();return api(path,method,body)}
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 const run=f=>async e=>{try{say('Arbetar…');await f(e);if($('msg').textContent==='Arbetar…')say('')}catch(x){say(x.message,6000)}};
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
@@ -304,7 +304,7 @@ $('sa').onclick=()=>$('sa').setAttribute('aria-checked',$('sa').getAttribute('ar
 const saveSet=()=>api('settings','PUT',{notify:$('sn').value,poll:+$('sp').value,alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
 $('ss').onclick=run(async()=>{await saveSet();await settings();say('Sparat',2500)});
 $('stest').onclick=run(async()=>{await saveSet();await api('notify','POST',{});say('Testnotis skickad',3000)});
-$('csv').onclick=run(async()=>{const r=await fetch('api/trips.csv',{headers:{'X-App-Key':await key()}});if(!r.ok)throw new Error('Kunde inte hämta körjournalen');const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download='korjournal.csv';a.click()});
+$('csv').onclick=run(async()=>{const r=await fetch('api/trips.csv',{headers:{'X-App-Key':mem}});if(!r.ok)throw new Error('Kunde inte hämta körjournalen');const a=el('a');a.href=URL.createObjectURL(await r.blob());a.download='korjournal.csv';a.click()});
 // allt
 const kv=(a,b,old)=>{const d=el('div',null,'kv');d.append(el('span',a),el('span',b+(old?' °':'')));return d};
 async function all(retry){const a=await api('all'+(retry?'?old=1':''));
@@ -319,12 +319,14 @@ $('allr').onclick=run(async()=>{await all(true);S=await api('status?cached=1');d
 $('reload').onclick=run(async()=>{await status();await jobs()});
 $('lim').oninput=()=>$('limv').textContent=$('lim').value+' %';
 $('setlim').onclick=run(async()=>{$('limr').textContent='Skickar och kontrollerar, cirka 30 s…';const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %':'Inte bekräftat. Bilen visar '+(r.value??'ingen gräns')+'.';await jobs()});
-async function photo(){const r=await fetch('api/photo',{headers:{'X-App-Key':await key()}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
+async function photo(){const r=await fetch('api/photo',{headers:{'X-App-Key':mem}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
 $('pf').onchange=run(async()=>{const img=await createImageBitmap($('pf').files[0]),k=Math.min(1,1400/img.width),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
- const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('api/photo',{method:'POST',headers:{'X-App-Key':await key()},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});
+ const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('api/photo',{method:'POST',headers:{'X-App-Key':mem},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});
 $('rawb').onclick=run(async()=>{$('raw').textContent=JSON.stringify(await api('raw'),null,1)});
-$('ls').onclick=run(async()=>{const r=await api('login/start','POST',{});$('lu').href=r.url;$('lu').textContent='Öppna Lynks inloggning'});
-$('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status()});
+$('ls').onclick=run(async()=>{const r=await api('login/start','POST',{});$('lu').href=r.url;$('lu').textContent='Lynks inloggning';$('lc').hidden=false});
+$('lphone').hidden=!(/iPhone|iPad|Android/.test(navigator.userAgent)||navigator.maxTouchPoints>1);
+$('lc').onclick=run(async()=>{const t=el('textarea',$('lu').href);$('set').append(t);t.select();const ok=document.execCommand('copy');t.remove();say(ok?'Kopierad':'Högerklicka på länken och kopiera den',3000)});
+$('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status();say('Inloggad hos Lynk',3000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S._at&&Date.now()-Date.parse(S._at)>3e5)run(status)()});
 run(async()=>{const last=await api('status?cached=1');if(last._at){S={...last,_stale:true};draw()}
  await Promise.all([jobs(),photo(),settings(),software()]);await status()})();

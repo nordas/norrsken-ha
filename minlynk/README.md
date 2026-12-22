@@ -38,7 +38,7 @@ pip install -r requirements.txt && APP_KEY=din-egen-kod DATA_DIR=./data python a
 Kör inte tillägget och den fristående appen samtidigt med samma Lynk-konto, de loggar ut varandra.
 
 ## Öppna inne i Home Assistant (från 0.6.1)
-Slå på "Visa i sidofältet" på appens sida i Home Assistant. En knapp på en instrumentpanel kan öppna appen med `navigation_path: /app/0bca20ea_minlynk`. Appkoden anges en gång per enhet, eftersom appen kan låsa upp bilen.
+Slå på "Visa i sidofältet" på appens sida i Home Assistant. En knapp på en instrumentpanel kan öppna appen med `navigation_path: /app/0bca20ea_minlynk`. En inloggad administratör slipper appkoden där. Andra konton, till exempel för en väggskärm, och den direkta adressen kräver den, eftersom appen kan låsa upp bilen.
 
 ## Lynks två tjänster
 - Den nya tjänsten (`lynk/api.py`) ger batteri, bränsle, klimat, dörrar, lås och position.

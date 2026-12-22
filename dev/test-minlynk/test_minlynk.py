@@ -257,3 +257,27 @@ def test_standalone_without_home_assistant():
 def test_addon_config():
     text = (Path(minlynk.__file__).parent / "config.yaml").read_text()
     assert re.search(r'^version: "\d+\.\d+\.\d+"$', text, re.M) and "homeassistant_api: true" in text
+
+def test_no_code_for_admin_inside_home_assistant():
+    async def t(c, api, posts):
+        async def get(supervisor, groups):
+            c.app["supervisor"] = supervisor
+            return (await c.get("/api/jobs", headers={"X-App-Key": "", "X-Remote-User-Groups": groups})).status
+        assert await get("127.0.0.1", "system-users,system-admin") == 200
+        assert await get("127.0.0.1", "system-users") == 401  # väggskärm utan adminrätt
+        assert await get("127.0.0.1", "") == 401
+        assert await get("172.30.32.2", "system-admin") == 401  # direkt adress med påhittad rubrik
+    with_app(t)
+
+def test_login_accepts_address_and_console_line(monkeypatch):
+    seen = []
+    async def exchange(session, code, verifier):
+        seen.append(code)
+    monkeypatch.setattr(minlynk.LynkCoAPI, "exchange_code", staticmethod(exchange))
+    async def t(c, api, posts):
+        await c.post("/api/login/start", json={})
+        for text in ("msauth://a/b%3D?code=abc.-_1", "Failed to launch 'msauth://a/b%3D?code=abc.-_1' because the scheme does not have a registered handler.",
+                     "Location: msauth://a/b%3D?code=abc.-_1&state=x"):
+            await c.post("/api/login/finish", json={"url": text})
+        assert seen == ["abc.-_1"] * 3
+    with_app(t)
