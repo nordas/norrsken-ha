@@ -356,6 +356,9 @@ async def del_job(r):
 async def manifest(r):
     return web.FileResponse(STATIC / "manifest.webmanifest", headers={"Content-Type": "application/manifest+json"})
 
+async def login_script(r):
+    return web.FileResponse(STATIC / "lynk-login.js", headers={"Cache-Control": "no-cache"})
+
 async def index(r):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
@@ -387,7 +390,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
-                    web.get("/manifest.webmanifest", manifest),
+                    web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
                     web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
