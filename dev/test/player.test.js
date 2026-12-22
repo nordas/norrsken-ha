@@ -114,3 +114,33 @@ test('a live stream made for AirPlay: taken by another device it says so; leavin
   p.deactivate();
   assert.deepEqual(posts, ['api/pause/a2/stop']);
 });
+
+test('behind an error nothing starts a stream, whichever way it comes; "Försök igen" does', async () => {
+  const P = NS.Player.prototype;
+  const p = player();
+  Object.assign(p, { tshift: { mode: 'rec', ios: true, id: 'z', url: 'u' }, video: { paused: true }, livePausedAt: 1 });
+  p.showError('fel');
+  posts.length = 0;
+  let began = 0;
+  p.iosLive = () => { began++; };
+  P.startSource.call(p, 0);
+  P.startRec.call(p, 0);
+  p.recLost();
+  p.freezeLive();
+  p.onEnded();
+  await settle();
+  assert.equal(began + p.recs, 0);
+  assert.deepEqual(posts, []);
+  delete p.startSource; // the real one
+  p.retry();
+  assert.equal(p.errShown, false);
+  assert.equal(began, 1);
+});
+
+test('another channel during AirPlay ends the stream that was made for the TV', () => {
+  const p = player();
+  Object.assign(p, { tshift: null, airNative: true, airPause: 'a9', iosLiveOff: true, video: { canPlayType: () => '', play() {} }, next() {} });
+  NS.Player.prototype.startSource.call(p, 0);
+  assert.deepEqual(posts, ['api/pause/a9/stop']);
+  assert.equal(p.airPause, '');
+});

@@ -167,7 +167,7 @@
     on('playing', function () {
       // how long it took from choosing the channel/film to the picture (the log: what a slow start waited for)
       if (self.playT0) { var cs0 = self.sources && self.sources[self.si]; NS.diag('igång efter ' + ((Date.now() - self.playT0) / 1000).toFixed(1) + ' s: ' + (self.item && self.item.n || '') + ', ' + (self.tshift && self.tshift.ios ? 'via servern' : cs0 ? cs0.kind + (cs0.direct ? ' direkt' : ' via servern') : self.kind) + (self.si ? ', källa ' + (self.si + 1) : '')); self.playT0 = 0; }
-      self.buffering(false); self.errShown = false; self.played = true; self.lastMove = Date.now(); self.maybeBadge();
+      self.buffering(false); if (self.errShown) self.hideError(); self.played = true; self.lastMove = Date.now(); self.maybeBadge();
     });
     on('waiting', function () {
       self.buffering(true);
@@ -504,7 +504,8 @@
 
   Player.prototype.startSource = function (at) {
     var self = this;
-    if (this.suspended) return;
+    // an error on the screen: nothing starts behind it, whoever asks ("Försök igen", another channel: hideError first)
+    if (this.suspended || this.errShown) return;
     // iPhone/iPad and a live channel sent as MPEG-TS: play the server's HLS of it in Safari's own player from the
     // start, so AirPlay to a TV gets the picture without switching source (which ends AirPlay on those TVs)
     if (this.live && !this.tshift && this.item.t !== 'catchup' && !this.iosLiveOff && (NS.iosNative(this.video) || NS.steadyLive(this.item))) {
@@ -536,7 +537,7 @@
     }
     var src = this.sources[this.si];
     var v = this.video;
-    this.airNative = false;
+    this.airEnd(); // (also its stream on the server: this one takes over)
     this.airUrl = ''; // a converted film sets its own below; a live channel uses the add-on's address of the channel
     clearTimeout(this.airT);
     this.teardown();
@@ -1739,7 +1740,7 @@
   /** Still paused after a few seconds: keep the picture on screen, stop the stream, get ready to continue. */
   Player.prototype.freezeLive = function () {
     var self = this, v = this.video;
-    if (!this.live || !this.livePausedAt || !this.video.paused || (this.tshift && !this.relay()) || this.airNative) return;
+    if (!this.live || this.errShown || !this.livePausedAt || !this.video.paused || (this.tshift && !this.relay()) || this.airNative) return;
     var st = (NS.status && NS.status.pause) || { mode: 'auto', rec: true, max: 60 };
     if (st.mode === 'off') return;
     var e = NS.epgFor(this.item.id);
@@ -1825,11 +1826,11 @@
    */
   Player.prototype.recLost = function (why) {
     var self = this, ts = this.tshift;
-    if (!ts || ts.asking) return;
+    if (!ts || ts.asking || this.errShown) return;
     ts.asking = true;
     this.teardown();
     this.buffering(true);
-    var here = function () { return self.tshift === ts && !self.suspended && !self.dead; };
+    var here = function () { return self.tshift === ts && !self.suspended && !self.dead && !self.errShown; };
     var drop = function () { clearInterval(ts.aliveT); self.tshift = null; };
     var again = function (fresh) {
       if (!self.relayOf(ts)) { ts.asking = false; if (here()) { ts.lost = false; self.goLive(); } return; }
@@ -1861,6 +1862,7 @@
   Player.prototype.relayOf = function (ts) { return !!(ts && ts.ios && !ts.match); };
   Player.prototype.startRec = function (at) {
     var self = this, v = this.video, ts = this.tshift;
+    if (this.errShown) return;
     if (ts.lost) { this.recLost(); return; }
     this.teardown();
     this.kind = 'hls';
@@ -2510,6 +2512,8 @@
     var self = this;
     this.errShown = true;
     this.airEnd();
+    clearTimeout(this.lpT);
+    if (this.live && !(this.tshift && this.tshift.match)) this.teardown(); // live: nothing goes on reading behind the message
     this.errI = 0;
     this.errEl.innerHTML = '';
     var b1 = h('div', { class: 'btn focus', onclick: function () { self.retry(); } }, [NS.icon('refresh'), 'Försök igen']);
