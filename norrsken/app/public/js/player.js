@@ -521,7 +521,7 @@
         this.startRec(ts.playing ? this.video.currentTime || ts.pos || 0 : ts.pos || 0);
         return;
       }
-      var at0 = ts.playing ? this.video.currentTime || 0 : ts.pos || 0;
+      var at0 = (ts.playing && this.video.currentTime) || ts.pos || 0;
       ts.playing = true;
       this.startRec(at0); return;
     }
@@ -1727,8 +1727,7 @@
       if (!ts.url) { this.buffering(true); ts.resume = true; return; } // the recording hasn't answered yet: go on when it does
       ts.playing = true;
       this.livePausedAt = 0;
-      this.startRec(ts.pos || 0);
-      ts.pos = 0;
+      this.startRec(ts.pos || 0); // (pos stays until the picture is there: an error before that goes on from it)
       this.paintTshift();
       return;
     }
