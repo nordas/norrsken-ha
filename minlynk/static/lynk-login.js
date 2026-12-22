@@ -26,8 +26,9 @@ try {
     got = r.url
     return false
   }
-  await web.loadURL(start.url)
-  await web.present(true)
+  // är du redan inloggad kommer svaret direkt, och då avbryts laddningen
+  try { await web.loadURL(start.url) } catch (e) { if (!got) throw e }
+  if (!got) await web.present(true)
   if (!got) throw new Error("Inloggningen blev inte klar.")
   const end = await call("/api/login/finish", { url: got })
   await say(end.ok ? "Klart! Du är inloggad. Öppna Min Lynk." : end.error)
