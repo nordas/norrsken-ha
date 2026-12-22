@@ -26,5 +26,19 @@ rest_command:
     payload: '{"temp": 21}'
 ```
 
+## Fristående, utan Home Assistant
+Appen är en vanlig webbsida på port 8420 och kan köras på valfri dator hemma:
+```sh
+cd minlynk
+APP_KEY=din-egen-kod docker compose up -d --build     # med Docker
+# eller utan Docker (Python 3.11+):
+pip install -r requirements.txt && APP_KEY=din-egen-kod DATA_DIR=./data python app.py
+```
+Öppna http://datorns-adress:8420. Uppdatera med `git pull` och samma kommando igen. Vill du ha notiser och entiteter i Home Assistant även då: sätt `HA_URL` (t.ex. `http://homeassistant.local:8123`) och `HA_TOKEN` (långlivad åtkomsttoken).
+Kör inte tillägget och den fristående appen samtidigt med samma Lynk-konto, de loggar ut varandra.
+
+## Mjukvara
+Bilens version visas under Bil när bilen rapporterar den, och varje byte sparas med datum. Lynks tjänst har inget kommando för att starta en uppdatering av bilen. Själva appen kan uppdateras under Profil när den körs som tillägg.
+
 ## Utveckling
 `pip install aiohttp pkce tzdata pytest`, kör `pytest` i `dev/test-minlynk`. `python dev/test-minlynk/fake.py` startar appen med en simulerad bil på port 8420 (appkod `testkod1234`).

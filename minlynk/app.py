@@ -9,6 +9,7 @@ from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 import monitor, route, scheduler, store
 
 STATIC = Path(__file__).parent / "static"
+VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
 
 class UserError(ValueError):
     """Fel som ska visas ordagrant för användaren."""
@@ -61,6 +62,12 @@ def observer(ha):
             store.save("trips.json", [row, *rows][:TRIPS])
         now = monitor.summary(s)
         found = monitor.events(store.load("seen.json", {}), now, time.time())
+        versions = store.load("software.json", [])
+        new = monitor.software_change(versions, s, date.today().isoformat())
+        if new:
+            store.save("software.json", [new, *versions])
+            if versions:
+                found.append(f"Bilens mjukvara är uppdaterad från {versions[0]['version']} till {new['version']}.")
         store.save("seen.json", now)
         for text in found:
             scheduler.note(text)
@@ -96,6 +103,19 @@ async def trips_csv(r):
 async def stats(r):
     ym = datetime.now(scheduler.TZ).strftime("%Y-%m")
     return web.json_response({**monitor.month(store.load("trips.json", []), ym), "meter": await r.app["ha"].meter()})
+
+async def software(r):
+    """Bilens mjukvara (bara läsning: Lynks tjänst har inget kommando för att starta en uppdatering) och appens egen."""
+    return web.json_response({"car": store.load("software.json", []), "app": VERSION, "update": await r.app["ha"].app_update()})
+
+async def update_app(r):
+    ha = r.app["ha"]
+    u = await ha.app_update()
+    if not u or not u["available"]:
+        raise UserError("Ingen ny version av appen finns i Home Assistant.")
+    scheduler.note(f"Uppdaterar appen till {u['latest']}")
+    scheduler.spawn(ha.tasks, ha.install_update(u["entity"]))
+    return web.json_response({"ok": True, "version": u["latest"]})
 
 async def get_settings(r):
     ha = r.app["ha"]
@@ -311,6 +331,7 @@ def make_app(key, car=None, ha=None):
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
+                    web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest),
                     web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])

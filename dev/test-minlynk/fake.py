@@ -15,7 +15,7 @@ def payload():
             "fuel": {"fuelState": {"percentageOfRemainingFuel": .75, "remainingRange": 410}},
             "doors": {"doorFrontLeftStatus": "CLOSED", "trunkStatus": "CLOSED", "windowFrontLeftStatus": "CLOSED"},
             "vehicle": {"centralLock": {"status": "LOCKED"}, "driveModeEnabled": False},
-            "meta": {"vehicle": {"odometer": 61234}, "fuelInfo": {"tankCapacity": 42}},
+            "meta": {"vehicle": {"odometer": 61234, "softwareVersion": "1.2.3"}, "fuelInfo": {"tankCapacity": 42}},
             "location": {"vehicleLocation": {"longAddress": "Exempelgatan 1, 982 31 Gällivare",
                                               "coordinates": {"latitude": 67.1342, "longitude": 20.6598}}}}
 
@@ -52,7 +52,8 @@ def fake_car():
     car.api = FakeAPI()
     return car
 
-STATES = {"weather.hem": ("cloudy", {"temperature": -12}), "sensor.ute": ("-3.5", {}),
+STATES = {"update.min_lynk_uppdatering": ("on", {"title": "Min Lynk", "installed_version": "0.6.0", "latest_version": "0.6.1", "in_progress": False}),
+          "weather.hem": ("cloudy", {"temperature": -12}), "sensor.ute": ("-3.5", {}),
           "sensor.apparat_bil_effekt": ("3150", {}), "sensor.apparat_bil_energi_manad": ("234.4", {}),
           "sensor.apparat_bil_kostnad_manad": ("411.9", {})}
 

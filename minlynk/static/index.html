@@ -93,21 +93,24 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <img class="side" src="img/side.png" alt=""><div class="mut center" id="conn">Hämtar…</div>
 <div id="cards"></div>
 <details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
+<section class="box"><b>Bilens mjukvara</b><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
+<div class="mut" style="margin-top:8px">Lynk & Co avgör när en uppdatering skickas till bilen. Den går inte att starta härifrån: tjänsten har inget sådant kommando. Finns en uppdatering visas den på bilens skärm, och en auktoriserad verkstad kan installera den mot betalning.</div></section>
 <section class="box"><b>Denna månad</b><div id="month" class="mut">–</div><div class="row"><button id="csv">Ladda ner körjournal</button></div></section>
 <section class="box"><b>Laddningsgräns</b><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Obekräftat på 2022 års modell.</div>
 <div class="row"><button data-cmd="charge_start">Starta laddning</button><button data-cmd="charge_stop">Stoppa</button></div></section></main>
 <main class="tab" id="set">
 <section class="box"><b>Utseende</b><div class="row"><select id="mode"><option value="auto">Auto</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></div></section>
 <section class="box"><b>Hemadress</b><div class="mut">Står bilen på den här gatan visas ”Hemma”.</div><div class="row"><input id="homeaddr" placeholder="Gatuadress" style="flex:1"></div></section>
-<section class="box" id="hab" hidden><b>Home Assistant</b><div class="mut">Bilen finns som sensor.min_lynk_… i Home Assistant och uppdateras vid varje avläsning.</div>
-<div class="row"><label for="sn" style="flex:1">Notiser till</label><select id="sn" style="max-width:60%"></select></div>
+<section class="box"><b>Appen</b><div class="mut" id="swapp">–</div><div class="row"><button class="p" id="swup" hidden>Uppdatera appen</button></div></section>
+<section class="box" id="hab"><b id="habt">Home Assistant</b><div class="mut ha">Bilen finns som sensor.min_lynk_… i Home Assistant och uppdateras vid varje avläsning.</div>
+<div class="row ha"><label for="sn" style="flex:1">Notiser till</label><select id="sn" style="max-width:60%"></select></div>
 <div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp"><option value="0">Bara när appen öppnas</option><option value="15">Var 15:e minut</option><option value="30">Var 30:e minut</option><option value="60">Varje timme</option><option value="120">Varannan timme</option></select></div>
 <div class="mut">Avläsning i bakgrunden ger full körjournal och larm, men loggar ut den officiella appen om båda använder samma konto. Bjud in ett andra konto under Extra förare i den officiella appen, så fungerar båda.</div>
 <div class="row"><span style="flex:1">Larma om bilen står olåst eller öppen, är färdigladdad eller har lite bensin</span><button class="sw" id="sa" role="switch" aria-label="Larm"></button></div>
-<div class="row"><label for="st" style="flex:1">Påminn om laddkabeln</label><input type="time" id="st"></div><div class="mut">Tomt = av. Läser av bilen den tiden varje dag.</div>
-<div class="row"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut" id="son"></div>
-<div class="row"><label for="sm" style="flex:1">Elmätare för laddning</label><input id="sm" placeholder="sensor.…" autocapitalize="off" style="flex:1;min-width:0"></div>
-<div class="row"><button class="p" id="ss">Spara</button><button id="stest">Skicka testnotis</button></div></section>
+<div class="row ha"><label for="st" style="flex:1">Påminn om laddkabeln</label><input type="time" id="st"></div><div class="mut ha">Tomt = av. Läser av bilen den tiden varje dag.</div>
+<div class="row ha"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut ha" id="son"></div>
+<div class="row ha"><label for="sm" style="flex:1">Elmätare för laddning</label><input id="sm" placeholder="sensor.…" autocapitalize="off" style="flex:1;min-width:0"></div>
+<div class="row"><button class="p" id="ss">Spara</button><button id="stest" class="ha">Skicka testnotis</button></div></section>
 <section class="box"><b>Bild på bilen</b><div class="mut">Valfritt. Sparas bara i din Home Assistant.</div><div class="row"><input type="file" id="pf" accept="image/*"></div></section>
 <section class="box"><b>Inloggning hos Lynk</b><div class="mut">Görs en gång i datorns webbläsare. Hämta länken och kopiera den. Öppna en tom flik, tryck ⌥⌘I, välj Console, klistra in länken och logga in. Kopiera adressen som börjar med msauth:// och klistra in den här.</div>
 <div class="row"><button id="ls">Hämta länk</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></section>
@@ -183,7 +186,7 @@ function draw(){
 async function status(){
  try{S=await api('status')}
  catch(x){S={...S,_stale:true};draw();if(!S._at)$('sub').textContent=x.message.startsWith('Inte inloggad')?'Inte inloggad hos Lynk. Öppna Profil.':'Kunde inte hämta status';throw x}
- draw();await trips();await month()}
+ draw();await trips();await month();await software()}
 async function month(){const m=await api('stats'),e=m.meter,n=v=>Math.round(v).toLocaleString('sv-SE');
  $('month').textContent=[m.km+' km körda'+(m.since?' sedan '+m.since:''),m.liters!=null?m.liters.toLocaleString('sv-SE')+' L bensin':null,e?.kwh!=null?n(e.kwh)+' kWh laddat hemma'+(e.kr!=null?' ('+n(e.kr)+' kr)':''):null,e?.w>50?'laddar nu med '+(e.w/1000).toLocaleString('sv-SE',{maximumFractionDigits:1})+' kW':null].filter(Boolean).join(' • ')}
 async function trips(){const t=await api('trips'),o=$('trips');
@@ -269,10 +272,16 @@ $('add').onclick=run(async()=>{const heaters=[...($('hw').checked?['steering_whe
  try{await api(id?'jobs/'+id:'jobs',id?'PUT':'POST',{time:$('jt').value,lead:$('ja').value==='auto'?'auto':+$('jl').value,temp:+$('jtemp').value,heaters,date:$('jd').value,days:$('jd').value?[]:[...document.querySelectorAll('#days input:checked')].map(c=>+c.value)})}catch(x){$('dlg').showModal();$('jan').hidden=false;$('jan').textContent=x.message;throw x}await jobs()});
 // Home Assistant
 let H={};
-async function settings(){H=await api('settings');$('hab').hidden=!H.ha;const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
+async function settings(){H=await api('settings');document.querySelectorAll('.ha').forEach(e=>e.hidden=!H.ha);$('habt').textContent=H.ha?'Home Assistant':'Avläsning och larm (visas i loggen)';const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
  const names=[...new Set([...H.notifiers,...(H.notify?[H.notify]:[])])];
  $('sn').replaceChildren(o('','Home Assistants notislista'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('sp').value=H.poll;$('sa').setAttribute('aria-checked',H.alerts);$('st').value=H.plug_time;$('so').value=H.outdoor;$('sm').value=H.meter;
  $('son').textContent=H.outdoor_now!=null?'Just nu '+H.outdoor_now.toLocaleString('sv-SE')+'°. Styr automatisk förvärmning.':'Ingen temperatur hittad.'}
+async function software(){const w=await api('software'),c=w.car,u=w.update,now=S.meta?.vehicle?.softwareVersion;
+ $('swcar').textContent=c.length?'Version '+c[0].version+(now?'':' (inte rapporterad vid senaste avläsningen)'):S._at?'Bilen rapporterar ingen version till Lynk & Co. Se den i bilens inställningar.':'Ingen avläsning än';
+ $('swlog').replaceChildren(...(c.length>1?c:[]).map(x=>el('div',x.version+' · sedd första gången '+x.date)));
+ $('swapp').textContent='Version '+w.app+(u?.busy?' • uppdaterar…':u?.available?' • '+u.latest+' finns':u?' • senaste versionen':'');$('swup').hidden=!u?.available||u.busy}
+$('swcheck').onclick=run(async()=>{await status();say('Avläst från Lynk & Co',2500)});
+$('swup').onclick=run(async()=>{if(!confirm('Uppdatera appen? Den startar om och är borta någon minut.'))return;const r=await api('update','POST',{});$('swup').hidden=true;say('Uppdaterar till '+r.version+'. Ladda om om en stund.',8000)});
 $('sa').onclick=()=>$('sa').setAttribute('aria-checked',$('sa').getAttribute('aria-checked')!=='true');
 const saveSet=()=>api('settings','PUT',{notify:$('sn').value,poll:+$('sp').value,alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
 $('ss').onclick=run(async()=>{await saveSet();await settings();say('Sparat',2500)});
@@ -290,5 +299,5 @@ $('ls').onclick=run(async()=>{const r=await api('login/start','POST',{});$('lu')
 $('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S._at&&Date.now()-Date.parse(S._at)>3e5)run(status)()});
 run(async()=>{const last=await api('status?cached=1');if(last._at){S={...last,_stale:true};draw()}
- await Promise.all([jobs(),photo(),settings()]);await status()})();
+ await Promise.all([jobs(),photo(),settings(),software()]);await status()})();
 </script></body></html>

@@ -215,6 +215,44 @@ def test_plug_reminder():
         assert notices(posts) == ["Bilen är inte inkopplad (64 % i batteriet)."]
     with_app(t)
 
+def test_car_software_history():
+    async def t(c, api, posts):
+        async def seen(): return [x["version"] for x in (await (await c.get("/api/software")).json())["car"]]
+        vehicle = api.data["meta"]["vehicle"]
+        await c.get("/api/status"); await c.get("/api/status"); await settle()
+        assert await seen() == ["1.2.3"] and notices(posts) == []
+        vehicle["softwareVersion"] = "1.2.4"
+        await c.get("/api/status"); await settle()
+        assert await seen() == ["1.2.4", "1.2.3"] and "från 1.2.3 till 1.2.4" in notices(posts)[0]
+        del vehicle["softwareVersion"]
+        await c.get("/api/status")
+        assert await seen() == ["1.2.4", "1.2.3"]
+    with_app(t)
+
+def test_app_update():
+    async def t(c, api, posts):
+        assert (await (await c.get("/api/software")).json())["update"]["latest"] == "0.6.1"
+        assert (await c.post("/api/update", json={})).status == 200; await settle()
+        assert ("services/update/install", {"entity_id": "update.min_lynk_uppdatering"}) in posts
+    with_app(t)
+
+def test_ha_connection():
+    assert hass.connection({}) == ("", hass.BASE)
+    assert hass.connection({"SUPERVISOR_TOKEN": "a", "HA_URL": "x", "HA_TOKEN": "b"}) == ("a", hass.BASE)
+    assert hass.connection({"HA_URL": "http://ha:8123/", "HA_TOKEN": "b"}) == ("b", "http://ha:8123/api")
+
+def test_standalone_without_home_assistant():
+    async def go():
+        async with aiohttp.ClientSession() as s:
+            app = minlynk.make_app(fake.KEY, fake.fake_car(), hass.HA(s, ""))
+            async with TestClient(TestServer(app), headers={"X-App-Key": fake.KEY}) as c:
+                for path in ("status", "settings", "stats", "software", "jobs", "trips"):
+                    assert (await c.get("/api/" + path)).status == 200, path
+                assert (await (await c.get("/api/settings")).json())["ha"] is False
+                assert (await c.post("/api/update", json={})).status == 400
+                assert (await c.post("/api/notify", json={})).status == 400
+    asyncio.run(go())
+
 def test_addon_config():
     text = (Path(minlynk.__file__).parent / "config.yaml").read_text()
     assert re.search(r'^version: "\d+\.\d+\.\d+"$', text, re.M) and "homeassistant_api: true" in text

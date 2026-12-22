@@ -28,6 +28,15 @@ def liters(s):
     cap, p = dig(s, "meta", "fuelInfo", "tankCapacity"), dig(s, "fuel", "fuelState", "percentageOfRemainingFuel")
     return None if cap is None or p is None else round(cap * pct(p) / 100, 1)
 
+def software(s):
+    v = dig(s, "meta", "vehicle", "softwareVersion")
+    return str(v).strip() or None if v is not None else None
+
+def software_change(log, s, day):
+    """Ny rad till mjukvaruhistoriken (nyast först) när bilen rapporterar en annan version än sist."""
+    v = software(s)
+    return {"version": v, "date": day} if v and (not log or log[0]["version"] != v) else None
+
 def summary(s):
     """Det lilla som behövs för att jämföra två avläsningar."""
     problem = []
@@ -64,6 +73,7 @@ def entities(s):
             ("sensor.min_lynk_matarstallning", dig(s, "meta", "vehicle", "odometer"), "Mätarställning", "km", "distance", "total_increasing"),
             ("sensor.min_lynk_kupetemperatur", dig(s, "climate", "interiorTemperature"), "Kupétemperatur", "°C", "temperature", "measurement"),
             ("sensor.min_lynk_laddstatus", b.get("status"), "Laddstatus", None, None, None),
+            ("sensor.min_lynk_mjukvara", software(s), "Mjukvara", None, None, None),
             ("sensor.min_lynk_klimat", dig(s, "climate", "status"), "Klimat", None, None, None)]
     out = []
     for entity, value, name, unit, cls, kind in rows:

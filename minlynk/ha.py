@@ -1,5 +1,5 @@
 """Kopplingen till Home Assistant: notiser, utetemperatur, laddmätare och bilens entiteter.
-Fungerar bara som tillägg (homeassistant_api). Utan HA är alla anrop tysta."""
+Som tillägg sköts kopplingen av Supervisor. Fristående anges HA_URL och HA_TOKEN. Utan HA är alla anrop tysta."""
 import logging, os, re, time
 import aiohttp
 import monitor, store
@@ -10,6 +10,14 @@ log = logging.getLogger("ha")
 
 DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil"}
 POLLS = (0, 15, 30, 60, 120)
+
+def connection(env=os.environ):
+    """(token, basadress). Tom token betyder att appen körs utan Home Assistant."""
+    if env.get("SUPERVISOR_TOKEN"):
+        return env["SUPERVISOR_TOKEN"], BASE
+    if env.get("HA_URL") and env.get("HA_TOKEN"):
+        return env["HA_TOKEN"], env["HA_URL"].rstrip("/") + "/api"
+    return "", BASE
 
 def settings():
     return {**DEFAULTS, **store.load("settings.json", {})}
@@ -35,8 +43,8 @@ def number(state):
 
 class HA:
     def __init__(self, session, token=None, base=BASE):
-        self.session, self.base = session, base
-        self.token = token if token is not None else os.environ.get("SUPERVISOR_TOKEN", "")
+        self.session = session
+        self.token, self.base = connection() if token is None else (token, base)
         self.tasks = set()
         self.forget()
 
@@ -103,6 +111,19 @@ class HA:
         out = {k: number(await self.state(f"{prefix}_{name}"))
                for k, name in (("w", "effekt"), ("kwh", "energi_manad"), ("kr", "kostnad_manad"))}
         return out if any(v is not None for v in out.values()) else None
+
+    async def app_update(self):
+        """Tilläggets uppdateringsentitet, eller None när appen inte är installerad som tillägg."""
+        for s in await self._call("GET", "states") or []:
+            a = s.get("attributes") or {}
+            if s.get("entity_id", "").startswith("update.") and a.get("title") == "Min Lynk":
+                return {"entity": s["entity_id"], "installed": a.get("installed_version"), "latest": a.get("latest_version"),
+                        "available": s.get("state") == "on", "busy": bool(a.get("in_progress"))}
+        return None
+
+    async def install_update(self, entity):
+        """HA svarar först när uppdateringen är klar, och då har den här processen redan bytts ut."""
+        await self._call("POST", "services/update/install", {"entity_id": entity})
 
     async def publish(self, s):
         if not self.token or not s:
