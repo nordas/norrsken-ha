@@ -9,12 +9,12 @@
   NS.touch = !!touch;
   if (!NS.touch) return;
   document.documentElement.classList.add('m');
-  // Buttons start from nothing on a touch screen, except in the new design (stream.css styles its own). The rule stands
-  // before mobile.css and is no more specific than that file's own (.m-btn, .m-tab …), so those always win over it.
+  // Buttons start from nothing on a touch screen. The weakest rule there is (one element), before every stylesheet, so
+  // any class in them wins over it: with more weight it took the padding and colours from .m-btn, .m-set and others.
   (function () {
     var st = document.createElement('style');
-    st.textContent = 'html button:not(.ns2 *) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }';
-    var ln = document.querySelector('link[href^="css/mobile.css"]');
+    st.textContent = 'button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }';
+    var ln = document.querySelector('link[rel="stylesheet"]');
     if (ln) ln.parentNode.insertBefore(st, ln); else document.head.insertBefore(st, document.head.firstChild);
   })();
 

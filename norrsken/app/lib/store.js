@@ -89,15 +89,20 @@ class Store {
     let at = 0;
     try { at = fs.statSync(f + '.bak').mtimeMs; } catch (_) { /* no copy yet */ }
     // the copy has the same content as the file (never an older config: it could hold the account unencrypted)
-    if (Math.abs(Date.now() - at) >= every) try { this.put(f + '.bak', text, true); } catch (e) { console.error('[lagring] säkerhetskopian:', e.message); }
+    if (Math.abs(Date.now() - at) >= every) try { this.put(f + '.bak', text, true); } catch (e) {
+      console.error('[lagring] säkerhetskopian:', e.message);
+      if (!every) try { fs.rmSync(f + '.bak', { force: true }); } catch (_) { /* nothing more to do */ }
+    }
   }
 
   /** The whole file or none of it: written beside, on the disk (sync) before it takes the old one's place. */
   put(f, text, sync) {
     const tmp = f + '.' + process.pid + '.tmp';
-    const fd = fs.openSync(tmp, 'w');
-    try { fs.writeFileSync(fd, text); if (sync) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-    fs.renameSync(tmp, f);
+    try {
+      const fd = fs.openSync(tmp, 'w');
+      try { fs.writeFileSync(fd, text); if (sync) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      fs.renameSync(tmp, f);
+    } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } // (a full disk: no half-written file left behind)
   }
 
   saveConfig() {

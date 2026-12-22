@@ -1712,7 +1712,10 @@ function dueAny(now = Date.now()) {
     // can't be recorded now)
     if (matchStopped.has(key) || now < matchStart(m) - MATCH_LEAD_MS || now > matchEnd(m) + MATCH_TAIL_MS) continue;
     const had = matchRecs.get(key);
-    if (had) { const hs = tsbuf.get(had.sessId); if (!hs || hs.full || !hs.done) continue; }
+    if (had) {
+      const hs = tsbuf.get(had.sessId);
+      if (!hs || hs.full || !hs.done || now - (had.restartAt || 0) < matchBackoff(had.tries)) continue;
+    }
     if (!had && m.foreign && now < matchStart(m)) continue;
     if (now - (matchFailAt.get(key) || 0) < 60e3 || startMatchPreflight(m.ch)) continue;
     return { m, key };

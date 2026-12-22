@@ -266,7 +266,7 @@
     // watching the channel the favourite's match is about to start on: the server records it, and this player
     // switches to the recording's live edge (same picture, but "from the start" works and only one connection is used)
     if (this.live) this.every(15000, function () {
-      if (!self.played || self.suspended || (self.tshift && !self.tshift.ios) || self.item.t === 'catchup' || self.airNative) return;
+      if (!self.played || self.suspended || self.errShown || (self.tshift && !self.tshift.ios) || self.item.t === 'catchup' || self.airNative) return;
       NS.api.post('api/watching', { ch: self.item.id }).then(function (r) { self.onWatching(r); }).catch(function () {});
     });
     if (this.live) this.every(30000, function () { NS.needEpg([self.item.id]); });
@@ -277,7 +277,7 @@
    * or Luleå's match starts while something else plays (one provider connection: switch to the match).
    */
   Player.prototype.onWatching = function (r) {
-    if (!r || this.suspended || this.dead) return;
+    if (!r || this.suspended || this.dead || this.errShown) return; // an error on screen: this device is quiet until someone presses
     if (r.recNow && this.live && (!this.tshift || this.tshift.ios) && !this.airNative) {
       if (this._recNowAt && Date.now() - this._recNowAt < 120000) return; // once: never a loop of restarts
       this._recNowAt = Date.now();
@@ -305,6 +305,7 @@
     this.airNative = false;
     if (!this.suspended) this.resumeAt = this.live ? 0 : this.sources ? this.cur() : this.start;
     if (this.sources) this.saveProgress();
+    if (this.relay()) this.endTshift(); // only live passed on: nothing to come back to, it starts again at the live end
     if (this.live && this.tshift) {
       // the recording goes on while the guide is open; remember where we were in it and keep the picture
       clearTimeout(this.lpT);
@@ -1807,7 +1808,11 @@
       var now = Date.now();
       self.relayTries = (self.relayTries || []).filter(function (t) { return now - t < 120000; });
       var n = self.relayTries.length;
-      if (n >= 4) { ts.asking = false; if (here()) self.fail(why || 'Kanalen slutade svara'); return; }
+      if (n >= 4) { // give up: the server's connection for this screen ends too, or it would go on behind the message
+        ts.asking = false;
+        if (here()) { self.endTshift(); self.buffering(false); self.showError(why || 'Kanalen slutade svara'); }
+        return;
+      }
       self.relayTries.push(now);
       setTimeout(function () {
         ts.asking = false;

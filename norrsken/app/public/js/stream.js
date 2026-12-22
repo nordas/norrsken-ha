@@ -164,13 +164,18 @@
     TABS.forEach(function (t) { self.nav.appendChild(btn('nav-link', t.label, function () { self.navTo(t.id); }, { 'data-tab': t.id })); });
     this.searchBox = h('div', { class: 'search-box' });
     this.searchInput = h('input', { type: 'search', placeholder: 'Titlar, kanaler, skådespelare…', 'aria-label': 'Sök', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', 'data-f': '' });
-    var sBtn = btn('s-btn', svgIcon('search'), function () { self.toggleSearch(); }, { 'aria-label': 'Sök' });
+    var sBtn = btn('s-btn', svgIcon('search'), function () {
+      if (!self.searchBox.classList.contains('open')) { self.toggleSearch(true); return; }
+      closeSearch();
+    }, { 'aria-label': 'Sök' });
+    // closing the box also leaves its results, back to the page it was opened on
+    var closeSearch = function () { self.searchInput.value = ''; self.toggleSearch(false); self.load(self.page === 'search' ? 'home' : self.page); };
     this.searchBox.appendChild(sBtn);
     this.searchBox.appendChild(this.searchInput);
     var doSearch = NS.debounce(function () { self.search(self.searchInput.value); }, 280);
     this.searchInput.addEventListener('input', doSearch);
     this.searchInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { self.searchInput.value = ''; self.toggleSearch(false); self.load(self.page); }
+      if (e.key === 'Escape') closeSearch();
       if (e.key === 'ArrowDown') { e.preventDefault(); self.searchInput.blur(); self.move('down'); }
     });
     this.airBtn = btn('icon-btn', svgIcon('airplay'), function () { self.airplay(); }, { id: 'airplay-btn', title: 'AirPlay och Cast', 'aria-label': 'AirPlay' });
@@ -854,10 +859,10 @@
     var kids = !!(NS.profile && NS.profile.kids);
     var items = [
       { label: 'Byt profil', icon: 'user', value: 'profiles' },
-      kids ? null : { label: 'Favoritlag', icon: 'live', value: 'team' },
+      kids ? null : { label: 'Favoritlag', icon: 'star', value: 'team' },
       { label: 'Tv-guide', icon: 'guide', value: 'guide' },
       NS.openDownloads ? { label: 'Nedladdningar', icon: 'download', value: 'downloads' } : null,
-      kids ? null : { label: 'Inställningar', icon: 'settings', value: 'settings' },
+      kids ? null : { label: NS.touch ? 'Min sida och inställningar' : 'Inställningar', icon: 'settings', value: 'settings' },
       { label: 'Klassisk design', icon: 'refresh', value: 'classic' }
     ].filter(Boolean);
     NS.menu((NS.profile && NS.profile.name) || 'Profil', items).then(function (v) {
@@ -938,6 +943,9 @@
     var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     var best = null, bestD = Infinity;
     var inSide = this.side.contains(cur);
+    // up from a row: the row above first, though it is scrolled out of sight and the header (always on the screen) is
+    // nearer; the header only from the top row
+    var noHead = dir === 'up' && this.view.contains(cur) ? this.header : null, headBest = null, headD = Infinity;
     for (var i = 0; i < list.length; i++) {
       var e = list[i];
       if (e === cur) continue;
@@ -955,8 +963,10 @@
       if (!inSide && this.side.contains(e) && dir !== 'left') continue;
       // up/down: the next row first (its nearest card), not something far to the side in a row further away
       var d = (dir === 'up' || dir === 'down') ? main * 1 + cross * 0.35 : main + cross * 2;
+      if (noHead && noHead.contains(e)) { if (d < headD) { headD = d; headBest = e; } continue; }
       if (d < bestD) { bestD = d; best = e; }
     }
+    if (!best) best = headBest;
     if (best && !inSide && this.side.contains(best)) best = this.side.querySelector('.tv-nav-item.active') || best;
     if (best) {
       // down/up into a row: the card that is in view at the left, as the TV apps do
