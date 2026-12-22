@@ -272,12 +272,21 @@ def test_no_code_for_admin_inside_home_assistant():
 def test_login_accepts_address_and_console_line(monkeypatch):
     seen = []
     async def exchange(session, code, verifier):
-        seen.append(code)
+        seen.append((code, verifier))
     monkeypatch.setattr(minlynk.LynkCoAPI, "exchange_code", staticmethod(exchange))
     async def t(c, api, posts):
-        await c.post("/api/login/start", json={})
-        for text in ("msauth://a/b%3D?code=abc.-_1", "Failed to launch 'msauth://a/b%3D?code=abc.-_1' because the scheme does not have a registered handler.",
-                     "Location: msauth://a/b%3D?code=abc.-_1&state=x"):
-            await c.post("/api/login/finish", json={"url": text})
-        assert seen == ["abc.-_1"] * 3
+        async def finish(text): return await c.post("/api/login/finish", json={"url": text})
+        assert "gammal" in (await (await finish("msauth://a?code=x")).json())["error"]
+        url = (await (await c.post("/api/login/start", json={})).json())["url"]
+        state = url.rsplit("state=", 1)[1]
+        first = store.load("login.json", [])[0]["verifier"]
+        await c.post("/api/login/start", json={})  # en extra tryckning på Hämta länk
+        latest = store.load("login.json", [])[0]["verifier"]
+        address = f"msauth://a/b%3D?state={state}&code=abc.-_1"
+        for text in (address, f"Failed to launch '{address}' because the scheme does not have a registered handler.", f"Location: {address}&client_info=x"):
+            assert (await finish(text)).status == 400
+        await finish("msauth://a?code=y")
+        assert seen == [("abc.-_1", first)] * 3 + [("y", latest)]
+        assert "gammal" in (await (await finish("msauth://a?state=abc123&code=x")).json())["error"]
+        assert (await finish("https://login.lynkco.com/x")).status == 400
     with_app(t)

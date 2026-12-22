@@ -273,25 +273,36 @@ async def limit(r):
     scheduler.note(f"Laddgräns {percent} %: " + ("bekräftad av bilen" if ok else f"EJ bekräftad (bilen visar {got})"))
     return web.json_response({"ok": ok, "value": got})
 
+LOGIN_VALID = 3600  # sekunder en hämtad länk går att använda
+
 async def login_start(r):
+    """Varje länk får ett eget state, så att svaret hittar rätt verifier även om fler länkar hämtats eller appen startat om."""
     url, verifier, _ = LynkCoAPI.generate_auth_url()
-    r.app["login"]["verifier"] = verifier
-    return web.json_response({"url": url})
+    state = uuid.uuid4().hex
+    kept = [x for x in store.load("login.json", []) if time.time() - x["at"] < LOGIN_VALID]
+    store.save("login.json", [{"state": state, "verifier": verifier, "at": time.time()}, *kept][:10])
+    return web.json_response({"url": f"{url}&state={state}"})
 
 async def login_finish(r):
     pasted = re.split(r"['\"]?\s+because ", str((await r.json())["url"]))[0]  # hela felraden från webbläsarens konsol duger
     code = LynkCoAPI.extract_code_from_url(pasted.strip().rstrip("'\""))
-    verifier = r.app["login"].get("verifier")
-    if not code or not verifier:
-        return web.json_response({"error": "Hämta länken först och klistra in hela msauth-adressen."}, status=400)
+    if not code:
+        raise UserError("Klistra in hela adressen som börjar med msauth://.")
+    links = [x for x in store.load("login.json", []) if time.time() - x["at"] < LOGIN_VALID]
+    state = re.search(r"[?&]state=([0-9a-f]+)", pasted)
+    link = next((x for x in links if state and x["state"] == state[1]), None if state else next(iter(links), None))
+    if not link:
+        raise UserError("Länken är för gammal. Hämta en ny och logga in igen.")
+    verifier = link["verifier"]
     t = await LynkCoAPI.exchange_code(r.app["http"], code, verifier)
     if not t:
-        return web.json_response({"error": "Inloggningen misslyckades, börja om."}, status=400)
+        return web.json_response({"error": "Lynk godkände inte koden. Den gäller en kort stund och bara en gång. Hämta en ny länk och logga in igen."}, status=400)
     device = str(uuid.uuid4())
     api = LynkCoAPI(r.app["http"], t["access_token"], t["refresh_token"], device)
     if not await api.validate_session():
         return web.json_response({"error": "Sessionen godkändes inte."}, status=400)
     store.save("tokens.json", {"access": api.access_token, "refresh": api.refresh_token, "device": device})
+    store.save("login.json", [])
     r.app["car"].load()
     return web.json_response({"ok": True})
 
@@ -375,7 +386,7 @@ async def lifecycle(app):
 
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
-    app["key"], app["tasks"], app["login"] = key, set(), {}
+    app["key"], app["tasks"] = key, set()
     app["verify"], app["supervisor"] = 8, SUPERVISOR
     if car:
         app["car"] = car
