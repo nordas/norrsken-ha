@@ -1,14 +1,17 @@
-import asyncio, hmac, logging, os, re, uuid
-from datetime import date
+import asyncio, csv, hmac, io, logging, os, re, time, uuid
+from datetime import date, datetime
 from pathlib import Path
 import aiohttp
 from aiohttp import web
 from car import Car, NotLoggedIn
-from lynk.api import LynkCoAPI, redact
-import route
-import scheduler, store
+from ha import HA, check_settings, settings
+from lynk.api import LynkCoAPI, LynkCoAuthError, redact
+import monitor, route, scheduler, store
 
 STATIC = Path(__file__).parent / "static"
+
+class UserError(ValueError):
+    """Fel som ska visas ordagrant för användaren."""
 
 @web.middleware
 async def auth(request, handler):
@@ -23,6 +26,10 @@ async def auth(request, handler):
         raise
     except NotLoggedIn:
         return web.json_response({"error": "Inte inloggad hos Lynk. Tryck på kugghjulet."}, status=409)
+    except LynkCoAuthError:
+        return web.json_response({"error": "Inte inloggad hos Lynk längre. Logga in igen under Profil."}, status=409)
+    except UserError as e:
+        return web.json_response({"error": str(e)}, status=400)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "ogiltig förfrågan"}, status=400)
     except Exception as e:
@@ -43,34 +50,80 @@ def heaters_of(body):
         raise ValueError
     return h
 
-def record_trip(s):
-    """Sparar en avläsning när mätarställningen ändrats. Ingen bakgrundspollning."""
-    odo = (((s.get("meta") or {}).get("vehicle")) or {}).get("odometer")
-    if odo is None:
-        return
-    log = store.load("trips.json", [])
-    if log and log[0]["odo"] == odo:
-        return
-    log.insert(0, {"date": date.today().isoformat(), "odo": odo,
-                   "fuel": (((s.get("fuel") or {}).get("fuelState")) or {}).get("percentageOfRemainingFuel"),
-                   "soc": (((s.get("charge") or {}).get("batteryState")) or {}).get("stateOfCharge")})
-    store.save("trips.json", log[:100])
+TRIPS = 3000
+
+def observer(ha):
+    """Körs efter varje lyckad avläsning: journal, larm och entiteter i Home Assistant."""
+    async def on_status(s):
+        rows = store.load("trips.json", [])
+        row = monitor.trip(rows, s, datetime.now(scheduler.TZ))
+        if row:
+            store.save("trips.json", [row, *rows][:TRIPS])
+        now = monitor.summary(s)
+        found = monitor.events(store.load("seen.json", {}), now, time.time())
+        store.save("seen.json", now)
+        for text in found:
+            scheduler.note(text)
+        scheduler.spawn(ha.tasks, tell(ha, found if settings()["alerts"] else [], s))
+    return on_status
+
+async def tell(ha, texts, s):
+    if texts:
+        await ha.notify(" ".join(texts))
+    await ha.publish(s)
 
 async def status(r):
-    s = await r.app["car"].status()
-    record_trip(s)
-    return web.json_response(s)
+    if "cached" in r.query:
+        return web.json_response(store.load("last.json", {}))
+    return web.json_response(await r.app["car"].status())
 
 async def trips(r):
     return web.json_response(store.load("trips.json", []))
 
-COMMANDS = {"lock": "lock_door", "unlock": "unlock_door", "flash": "flash_lights",
+async def trips_csv(r):
+    """Körjournal för Excel (semikolon och BOM som svensk Excel väntar sig)."""
+    rows = list(reversed(store.load("trips.json", [])))
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=";")
+    w.writerow(["Datum", "Tid", "Från", "Till", "Mätare start", "Mätare slut", "Km"])
+    safe = lambda v: "'" + v if v[:1] in ("=", "+", "-", "@") else v
+    for a, b in zip(rows, rows[1:]):
+        w.writerow([b["date"], b.get("time") or "", safe(a.get("addr") or ""), safe(b.get("addr") or ""),
+                    a["odo"], b["odo"], b["odo"] - a["odo"]])
+    return web.Response(body=("\ufeff" + out.getvalue()).encode(), content_type="text/csv", charset="utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="korjournal.csv"'})
+
+async def stats(r):
+    ym = datetime.now(scheduler.TZ).strftime("%Y-%m")
+    return web.json_response({**monitor.month(store.load("trips.json", []), ym), "meter": await r.app["ha"].meter()})
+
+async def get_settings(r):
+    ha = r.app["ha"]
+    outdoor = await ha.outdoor()
+    return web.json_response({**settings(), "ha": bool(ha.token), "notifiers": await ha.notifiers(),
+                              "outdoor_now": outdoor, "auto_lead": scheduler.auto_lead(outdoor)})
+
+async def put_settings(r):
+    store.save("settings.json", check_settings(await r.json()))
+    r.app["ha"].forget()
+    return web.json_response({"ok": True})
+
+async def test_notify(r):
+    if not await r.app["ha"].notify("Testnotis. Så här ser det ut när bilen behöver din uppmärksamhet."):
+        raise UserError("Home Assistant tog inte emot notisen.")
+    return web.json_response({"ok": True})
+
+COMMANDS = {"lock": "lock_door", "unlock": "unlock_door", "flash": "flash_lights", "honk": "honk_horn",
             "charge_start": "start_charging", "charge_stop": "stop_charging"}
+
+NAMES = {"lock": "Lås", "unlock": "Lås upp", "flash": "Blinka", "honk": "Tuta", "find": "Tuta och blinka",
+         "charge_start": "Starta laddning", "charge_stop": "Stoppa laddning"}
 
 async def cmd(r):
     action = (await r.json())["action"]
     car = r.app["car"]
-    await car.command(COMMANDS[action])
+    for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
+        await car.command(name)
     result = {"ok": True, "confirmed": False}
     if action in ("lock", "unlock"):
         want = "LOCKED" if action == "lock" else "UNLOCKED"
@@ -80,7 +133,7 @@ async def cmd(r):
             if got == want:
                 result["confirmed"] = True
                 break
-    scheduler.note(f"{action}: " + ("bekräftad" if result["confirmed"] else "skickad, inte bekräftad"))
+    scheduler.note(f"{NAMES[action]}: " + ("bekräftad" if result["confirmed"] else "skickad, inte bekräftad"))
     return web.json_response(result)
 
 async def chargers(r):
@@ -94,17 +147,22 @@ async def chargers(r):
         c["km"] = round(route.km(here, (c["lat"], c["lon"])), 1)
     return web.json_response(sorted(found, key=lambda c: c["km"])[:15])
 
+def cancel_preheat(app):
+    """Avbryter pågående förvärmning, även schemalagd, så att ett omförsök inte startar värmen igen."""
+    for t in list(app["tasks"]):
+        t.cancel()
+
 async def start(r):
-    temp = temp_of(await r.json())
-    heaters = heaters_of(await r.json())
-    task = asyncio.create_task(scheduler.preheat(r.app["car"], temp, heaters=heaters))
-    r.app["tasks"].add(task); task.add_done_callback(r.app["tasks"].discard)
+    b = await r.json()
+    temp, heaters = temp_of(b), heaters_of(b)
+    cancel_preheat(r.app)
+    scheduler.spawn(r.app["tasks"], scheduler.preheat(r.app["car"], temp, heaters=heaters, notify=r.app["ha"].notify))
     return web.json_response({"ok": True})
 
 async def stop(r):
+    cancel_preheat(r.app)
     await r.app["car"].stop()
-    for t in list(r.app["tasks"]):
-        t.cancel()
+    scheduler.note("Förvärmningen stoppad")
     return web.json_response({"ok": True})
 
 async def locate(r):
@@ -125,7 +183,7 @@ async def plan(r):
     if not pos.get("latitude") or not pct or not rng:
         return web.json_response({"error": "bilen lämnar inte position och bränsleräckvidd"}, status=409)
     now_km = (float(rng) + float(batt.get("remainingRange") or 0)) * factor
-    full_km = float(rng) / float(pct) * factor
+    full_km = float(rng) / (monitor.pct(pct) / 100) * factor if monitor.pct(pct) else 0
     try:
         result = await route.plan(r.app["http"], (pos["latitude"], pos["longitude"]), str(b["to"]), now_km, full_km)
     except LookupError as e:
@@ -177,19 +235,34 @@ async def put_photo(r):
 async def jobs(r):
     return web.json_response({"jobs": store.load("jobs.json", []), "log": store.load("log.json", [])})
 
-async def add_job(r):
-    b = await r.json()
+def job_of(b):
     if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", b["time"]):
-        raise ValueError
+        raise UserError("Ange avresetid.")
     days = sorted({int(d) for d in b.get("days", []) if 0 <= int(d) <= 6})
     when = date.fromisoformat(b["date"]).isoformat() if b.get("date") else None
-    lead = int(b.get("lead", 20))
-    if not 5 <= lead <= 60 or not (days or when):
-        raise ValueError
+    if not (days or when):
+        raise UserError("Välj minst en dag eller ett datum.")
+    if when and datetime.fromisoformat(f"{when}T{b['time']}").replace(tzinfo=scheduler.TZ) <= datetime.now(scheduler.TZ):
+        raise UserError("Avresetiden har redan passerat.")
+    lead = b.get("lead", "auto")
+    if lead != "auto":
+        lead = int(lead)
+        if not 5 <= lead <= 60:
+            raise UserError("Starttiden ska vara 5–60 minuter före avresa.")
+    return {"time": b["time"], "days": [] if when else days, "date": when, "lead": lead,
+            "temp": temp_of(b), "heaters": heaters_of(b)}
+
+async def add_job(r):
+    job = job_of(await r.json())
     items = store.load("jobs.json", [])
-    items.append({"id": uuid.uuid4().hex[:8], "time": b["time"], "days": days, "date": when,
-                  "lead": lead, "temp": temp_of(b), "heaters": heaters_of(b), "enabled": True})
+    items.append({"id": uuid.uuid4().hex[:8], **job, "enabled": True})
     store.save("jobs.json", items)
+    return web.json_response({"ok": True})
+
+async def edit_job(r):
+    job = job_of(await r.json())
+    items = store.load("jobs.json", [])
+    store.save("jobs.json", [{"id": j["id"], **job, "enabled": True} if j["id"] == r.match_info["id"] else j for j in items])
     return web.json_response({"ok": True})
 
 async def toggle_job(r):
@@ -205,29 +278,40 @@ async def del_job(r):
     store.save("jobs.json", [j for j in store.load("jobs.json", []) if j["id"] != r.match_info["id"]])
     return web.json_response({"ok": True})
 
+async def manifest(r):
+    return web.FileResponse(STATIC / "manifest.webmanifest", headers={"Content-Type": "application/manifest+json"})
+
 async def index(r):
-    return web.FileResponse(STATIC / "index.html")
+    return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 async def lifecycle(app):
     async with aiohttp.ClientSession() as session:
         app["http"] = session
+        app["ha"] = app.get("ha") or HA(session)
         app["car"] = app.get("car") or Car(session)
-        loop = asyncio.create_task(scheduler.run(app["car"]))
+        app["car"].on_status = observer(app["ha"])
+        loop = asyncio.create_task(scheduler.run(app["car"], app["ha"], app["tasks"]))
         yield
         loop.cancel()
+        cancel_preheat(app)
 
-def make_app(key, car=None):
-    app = web.Application(middlewares=[auth])
+def make_app(key, car=None, ha=None):
+    app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"], app["login"] = key, set(), {}
     app["verify"] = 8
     if car:
         app["car"] = car
+    if ha:
+        app["ha"] = ha
     app.cleanup_ctx.append(lifecycle)
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
                     web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
                     web.post("/api/route", plan), web.get("/api/raw", raw), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
-                    web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job),
+                    web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
+                    web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
+                    web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
+                    web.get("/manifest.webmanifest", manifest),
                     web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app

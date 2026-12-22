@@ -1,0 +1,96 @@
+"""Simulerad bil och simulerat Home Assistant. Kör direkt för att prova appen: python fake.py (appkod: testkod1234)."""
+import asyncio, os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "minlynk"))
+os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
+from car import Car
+
+KEY = "testkod1234"
+
+def payload():
+    at = "2026-12-22T20:00:00Z"
+    return {"charge": {"batteryState": {"stateOfCharge": .64, "remainingRange": 38, "status": "CHARGING", "updatedAt": at,
+                                         "chargingSpeed": {"kW": 3.2}, "remainingChargingTime": 95}},
+            "climate": {"status": "INACTIVE", "interiorTemperature": -4.5, "isEngineStartedWhenActive": False},
+            "fuel": {"fuelState": {"percentageOfRemainingFuel": .75, "remainingRange": 410}},
+            "doors": {"doorFrontLeftStatus": "CLOSED", "trunkStatus": "CLOSED", "windowFrontLeftStatus": "CLOSED"},
+            "vehicle": {"centralLock": {"status": "LOCKED"}, "driveModeEnabled": False},
+            "meta": {"vehicle": {"odometer": 61234}, "fuelInfo": {"tankCapacity": 42}},
+            "location": {"vehicleLocation": {"longAddress": "Exempelgatan 1, 982 31 Gällivare",
+                                              "coordinates": {"latitude": 67.1342, "longitude": 20.6598}}}}
+
+class FakeAPI:
+    def __init__(self):
+        self.data, self.calls, self.down, self.heats = payload(), [], False, True
+    async def validate_session(self):
+        if self.down:
+            raise ConnectionError
+        return True
+    async def refresh_tokens(self):
+        if self.down:
+            raise ConnectionError
+    async def get_vehicles(self):
+        return [{"vin": "TEST"}]
+    def __getattr__(self, name):
+        part = {"get_charge_state": "charge", "get_climate_state": "climate", "get_fuel_state": "fuel",
+                "get_doors_windows": "doors", "get_vehicle_data": "vehicle", "get_vehicle_metadata": "meta",
+                "get_location": "location"}.get(name)
+        async def call(vin, *args):
+            if part:
+                if self.data[part] is None:
+                    raise ConnectionError
+                return self.data[part]
+            self.calls.append((name, *args))
+            if name == "lock_door": self.data["vehicle"]["centralLock"]["status"] = "LOCKED"
+            if name == "unlock_door": self.data["vehicle"]["centralLock"]["status"] = "UNLOCKED"
+            if name == "start_conditioning" and self.heats: self.data["climate"]["status"] = "ACTIVE_HEATING"
+            if name == "stop_conditioning": self.data["climate"]["status"] = "INACTIVE"
+        return call
+
+def fake_car():
+    car = Car(None)
+    car.api = FakeAPI()
+    return car
+
+STATES = {"weather.hem": ("cloudy", {"temperature": -12}), "sensor.ute": ("-3.5", {}),
+          "sensor.apparat_bil_effekt": ("3150", {}), "sensor.apparat_bil_energi_manad": ("234.4", {}),
+          "sensor.apparat_bil_kostnad_manad": ("411.9", {})}
+
+async def fake_ha():
+    """Startar en liten HA-server. Returnerar (runner, basadress, posts)."""
+    from aiohttp import web
+    posts = []
+    def row(k): return {"entity_id": k, "state": STATES[k][0], "attributes": STATES[k][1]}
+    async def get(r):
+        path = r.match_info["p"]
+        if r.headers.get("Authorization") != "Bearer t": raise web.HTTPUnauthorized
+        if path == "states": return web.json_response([row(k) for k in STATES])
+        if path == "services": return web.json_response([{"domain": "notify", "services": {"mobile_app_iphone": {}, "send_message": {}}}])
+        k = path.removeprefix("states/")
+        if k not in STATES: raise web.HTTPNotFound
+        return web.json_response(row(k))
+    async def post(r):
+        posts.append((r.match_info["p"], await r.json()))
+        return web.json_response([])
+    app = web.Application()
+    app.add_routes([web.get("/api/{p:.+}", get), web.post("/api/{p:.+}", post)])
+    runner = web.AppRunner(app); await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0); await site.start()
+    return runner, f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/api", posts
+
+async def main():
+    import aiohttp
+    from aiohttp import web
+    import app as minlynk, store
+    from ha import HA
+    store.save("trips.json", [{"date": "2026-12-21", "time": "16:40", "odo": 61200, "fuel": .8, "liters": 33.6, "soc": .3, "addr": "Jobbgatan 2, Gällivare"},
+                              {"date": "2026-12-20", "odo": 61150, "fuel": .85, "liters": 35.7, "soc": .9}])
+    _, base, _ = await fake_ha()
+    async with aiohttp.ClientSession() as s:
+        app = minlynk.make_app(KEY, fake_car(), HA(s, "t", base)); app["verify"] = 0
+        runner = web.AppRunner(app); await runner.setup()
+        await web.TCPSite(runner, "127.0.0.1", 8420).start()
+        await asyncio.Event().wait()
+
+if __name__ == "__main__":
+    asyncio.run(main())

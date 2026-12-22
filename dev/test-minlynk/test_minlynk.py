@@ -1,0 +1,220 @@
+import asyncio, re
+from datetime import datetime, timedelta
+from pathlib import Path
+import aiohttp, pytest
+from aiohttp.test_utils import TestClient, TestServer
+import fake
+import app as minlynk, ha as hass, monitor, scheduler, store
+from scheduler import TZ, UTC, due
+
+@pytest.fixture(autouse=True)
+def data(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DATA", tmp_path)
+    monkeypatch.setattr(scheduler, "VERIFY_WAIT", 0)
+
+def with_app(test):
+    """Kör testet mot appen med simulerad bil och simulerat HA."""
+    async def go():
+        runner, base, posts = await fake.fake_ha()
+        async with aiohttp.ClientSession() as s:
+            car = fake.fake_car()
+            app = minlynk.make_app(fake.KEY, car, hass.HA(s, "t", base)); app["verify"] = 0
+            async with TestClient(TestServer(app), headers={"X-App-Key": fake.KEY}) as c:
+                await test(c, car.api, posts)
+        await runner.cleanup()
+    asyncio.run(go())
+
+async def settle():
+    await asyncio.sleep(.2)
+
+def notices(posts):
+    return [b["message"] for p, b in posts if p.startswith("services/")]
+
+def local(y, mo, d, h, mi):
+    return datetime(y, mo, d, h, mi, tzinfo=TZ).astimezone(UTC)
+
+# schema
+def test_fixed_lead():
+    j = {"time": "07:30", "days": [1], "date": None, "lead": 20}  # tisdag
+    assert due(j, local(2026, 12, 22, 7, 10)) == "2026-12-22"
+    assert due(j, local(2026, 12, 22, 7, 9)) is None
+    assert due(j, local(2026, 12, 22, 7, 16)) is None
+    assert due({**j, "fired": "2026-12-22"}, local(2026, 12, 22, 7, 11)) is None
+
+def test_auto_lead_follows_temperature():
+    j = {"time": "07:30", "days": [1], "date": None, "lead": "auto"}
+    assert due(j, local(2026, 12, 22, 7, 4), -30) == "2026-12-22"
+    assert due(j, local(2026, 12, 22, 7, 4), 3) is None
+    assert due(j, local(2026, 12, 22, 7, 16), 3) == "2026-12-22"
+    assert due(j, local(2026, 12, 22, 7, 22), -30) == "2026-12-22"  # kylan slog till sent: starta ändå
+    assert due(j, local(2026, 12, 22, 7, 28), -30) is None
+
+def test_departure_after_midnight():
+    j = {"time": "00:10", "days": [2], "date": None, "lead": 20}  # onsdag
+    assert due(j, local(2026, 12, 22, 23, 51)) == "2026-12-23"
+    assert due(j, local(2026, 12, 23, 23, 51)) is None
+
+def test_dst():
+    j = {"time": "03:30", "days": [6], "date": None, "lead": 60}  # klockan ställs fram 28 mars 2027
+    assert due(j, datetime(2027, 3, 28, 0, 30, tzinfo=UTC)) == "2027-03-28"
+
+# tolkning
+def test_events():
+    s = fake.payload()
+    base = monitor.summary(s)
+    s["vehicle"]["centralLock"]["status"] = "UNLOCKED"
+    a = monitor.summary(s); assert monitor.events(base, a, 1000) == []
+    b = monitor.summary(s); assert monitor.events(a, b, 1100) == []
+    c = monitor.summary(s); assert "olåst" in monitor.events(b, c, 1700)[0]
+    d = monitor.summary(s); assert monitor.events(c, d, 3000) == []
+    s["vehicle"]["driveModeEnabled"] = True
+    assert monitor.summary(s)["problem"] == []
+    s = fake.payload(); s["charge"]["batteryState"].update(status="FULLY_CHARGED", stateOfCharge=1)
+    assert monitor.events(base, monitor.summary(s), 0) == ["Laddningen är klar (100 %)."]
+    s["fuel"]["fuelState"]["percentageOfRemainingFuel"] = .1
+    assert any("bensin" in e for e in monitor.events({**base, "charge": None}, monitor.summary(s), 0))
+
+def test_month():
+    log = [{"date": "2026-12-20", "odo": 180, "liters": 38}, {"date": "2026-12-10", "odo": 150, "liters": 20},
+           {"date": "2026-11-30", "odo": 100, "liters": 30}]
+    assert monitor.month(log, "2026-12") == {"km": 80, "liters": 10, "since": None}
+    assert monitor.month(log[:2], "2026-12")["since"] == "2026-12-10"
+    assert monitor.month([], "2026-12")["km"] == 0
+
+def test_missing_data_is_not_published():
+    names = [e[0] for e in monitor.entities({"_at": "x", "charge": None})]
+    assert names == []
+
+# appen
+def test_auth_and_cached_status():
+    async def t(c, api, posts):
+        assert (await c.get("/api/status", headers={"X-App-Key": "fel"})).status == 401
+        assert await (await c.get("/api/status?cached=1")).json() == {}
+        s = await (await c.get("/api/status")).json()
+        assert s["_missing"] == [] and s["_at"]
+        api.down = True
+        assert (await c.get("/api/status")).status == 502
+        assert (await (await c.get("/api/status?cached=1")).json())["_at"] == s["_at"]
+        assert (await c.get("/")).status == 200
+        assert (await c.get("/manifest.webmanifest")).content_type == "application/manifest+json"
+    with_app(t)
+
+def test_partial_failure():
+    async def t(c, api, posts):
+        api.data["fuel"] = None
+        s = await (await c.get("/api/status")).json()
+        assert s["fuel"] is None and s["_missing"] == ["fuel"] and s["charge"]
+    with_app(t)
+
+def test_published_to_home_assistant():
+    async def t(c, api, posts):
+        await c.get("/api/status"); await settle()
+        got = {p.removeprefix("states/"): b for p, b in posts}
+        assert got["sensor.min_lynk_batteri"]["state"] == 64
+        assert got["binary_sensor.min_lynk_las"]["state"] == "off"
+        assert got["sensor.min_lynk_position"]["attributes"]["latitude"] == 67.1342
+    with_app(t)
+
+def test_commands():
+    async def t(c, api, posts):
+        r = await (await c.post("/api/cmd", json={"action": "unlock"})).json()
+        assert r == {"ok": True, "confirmed": True}
+        await c.post("/api/cmd", json={"action": "find"})
+        assert api.calls == [("unlock_door",), ("flash_lights",), ("honk_horn",)]
+        assert (await c.post("/api/cmd", json={"action": "nej"})).status == 400
+    with_app(t)
+
+def test_preheat_failure_notifies_chosen_phone():
+    async def t(c, api, posts):
+        assert (await c.put("/api/settings", json={"notify": "mobile_app_iphone"})).status == 200
+        api.heats = False
+        await c.post("/api/start", json={"temp": 21}); await settle()
+        assert [x[0] for x in api.calls] == ["start_conditioning"] * 2
+        assert posts[-1][0] == "services/notify/mobile_app_iphone" and "startade inte" in posts[-1][1]["message"]
+    with_app(t)
+
+def test_stop_cancels_scheduled_retry(monkeypatch):
+    monkeypatch.setattr(scheduler, "VERIFY_WAIT", .3)
+    async def t(c, api, posts):
+        api.heats = False
+        scheduler.spawn(c.app["tasks"], scheduler.preheat(c.app["car"], 21))
+        await asyncio.sleep(.1)
+        await c.post("/api/stop", json={}); await asyncio.sleep(.5)
+        assert [x[0] for x in api.calls] == ["start_conditioning", "stop_conditioning"]
+    with_app(t)
+
+def test_due_job_runs_once():
+    async def t(c, api, posts):
+        at = datetime.now(TZ) + timedelta(minutes=10)
+        store.save("jobs.json", [{"id": "a", "time": at.strftime("%H:%M"), "days": list(range(7)), "date": None,
+                                   "lead": "auto", "temp": 22, "heaters": [], "enabled": True}])
+        for _ in range(2):
+            await scheduler.run_jobs(c.app["car"], c.app["ha"], c.app["tasks"]); await settle()
+        assert api.calls == [("start_conditioning", 22)]
+    with_app(t)
+
+def test_jobs_validation_and_edit():
+    async def t(c, api, posts):
+        job = {"time": "07:30", "days": [0], "temp": 21}
+        for bad in ({"time": "25:00"}, {"days": []}, {"date": "2020-01-01"}, {"lead": 90}, {"temp": 40}, {"heaters": ["x"]}):
+            assert (await c.post("/api/jobs", json={**job, **bad})).status == 400, bad
+        await c.post("/api/jobs", json=job)
+        j = (await (await c.get("/api/jobs")).json())["jobs"][0]
+        assert j["lead"] == "auto"
+        await c.put("/api/jobs/" + j["id"], json={**job, "time": "08:00", "lead": 15})
+        k = (await (await c.get("/api/jobs")).json())["jobs"]
+        assert len(k) == 1 and k[0]["id"] == j["id"] and k[0]["time"] == "08:00" and k[0]["lead"] == 15
+    with_app(t)
+
+def test_trips_stats_csv():
+    async def t(c, api, posts):
+        await c.get("/api/status"); await c.get("/api/status")
+        api.data["meta"]["vehicle"]["odometer"] += 25
+        api.data["location"]["vehicleLocation"]["longAddress"] = "=1+1"
+        await c.get("/api/status")
+        assert [x["odo"] for x in await (await c.get("/api/trips")).json()] == [61259, 61234]
+        m = await (await c.get("/api/stats")).json()
+        assert m["km"] == 25 and m["meter"] == {"w": 3150, "kwh": 234.4, "kr": 411.9}
+        text = await (await c.get("/api/trips.csv")).text()
+        assert ";25" in text and "'=1+1" in text
+    with_app(t)
+
+def test_old_trip_log_still_works():
+    async def t(c, api, posts):
+        store.save("trips.json", [{"date": "2026-12-20", "odo": 61000, "fuel": .5, "soc": .5}])
+        assert (await c.get("/api/status")).status == 200
+        assert (await c.get("/api/stats")).status == 200 and (await c.get("/api/trips.csv")).status == 200
+    with_app(t)
+
+def test_settings():
+    async def t(c, api, posts):
+        s = await (await c.get("/api/settings")).json()
+        assert s["poll"] == 0 and s["outdoor_now"] == -12 and s["auto_lead"] == 25 and s["notifiers"] == ["mobile_app_iphone"]
+        for bad in ({"poll": 1}, {"notify": "../x"}, {"outdoor": "x/y"}, {"plug_time": "24:00"}, {"alerts": 1}, {"meter": None}):
+            assert (await c.put("/api/settings", json=bad)).status == 400, bad
+        await c.put("/api/settings", json={"outdoor": "sensor.ute"})
+        assert (await (await c.get("/api/settings")).json())["outdoor_now"] == -3.5
+    with_app(t)
+
+def test_background_error_is_noted_once():
+    async def t(c, api, posts):
+        api.down = True
+        for _ in range(3): await scheduler.read(c.app["car"], c.app["ha"])
+        api.down = False
+        await scheduler.read(c.app["car"], c.app["ha"])
+        texts = [x["text"] for x in store.load("log.json", [])]
+        assert len([x for x in texts if "misslyckades" in x]) == 1 and "tillbaka" in texts[0]
+    with_app(t)
+
+def test_plug_reminder():
+    async def t(c, api, posts):
+        store.save("settings.json", {"plug_time": "20:00"})
+        now = local(2026, 12, 22, 20, 1)
+        api.data["charge"]["batteryState"]["status"] = "DISCONNECTED"
+        for _ in range(2): await scheduler.plug_reminder(c.app["car"], c.app["ha"], now)
+        assert notices(posts) == ["Bilen är inte inkopplad (64 % i batteriet)."]
+    with_app(t)
+
+def test_addon_config():
+    text = (Path(minlynk.__file__).parent / "config.yaml").read_text()
+    assert re.search(r'^version: "\d+\.\d+\.\d+"$', text, re.M) and "homeassistant_api: true" in text

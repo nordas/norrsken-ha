@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime, timezone
 from lynk.api import LynkCoAPI
 import store
 
@@ -6,10 +7,11 @@ class NotLoggedIn(Exception):
     pass
 
 class Car:
-    """Ingen bakgrundspollning: kontot har bara en session, så vi tar den först när den behövs."""
+    """Kontot har bara en session. Vi tar den först när den behövs; bakgrundsavläsning är avstängd som standard."""
 
-    def __init__(self, session):
+    def __init__(self, session, on_status=None):
         self.session = session
+        self.on_status = on_status  # anropas efter varje lyckad avläsning
         self.lock = asyncio.Lock()
         self.load()
 
@@ -48,7 +50,15 @@ class Car:
                      "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
                      "location": self.api.get_location}
             res = await asyncio.gather(*(f(self.vin) for f in calls.values()), return_exceptions=True)
-            return {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
+        if all(isinstance(v, Exception) for v in res):
+            raise res[0]
+        s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
+        s["_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        s["_missing"] = [k for k, v in zip(calls, res) if isinstance(v, Exception)]
+        store.save("last.json", s)
+        if self.on_status:
+            await self.on_status(s)
+        return s
 
     async def locate(self):
         async with self.lock:
@@ -93,3 +103,6 @@ class Car:
 
 def is_active(climate):
     return str((climate or {}).get("status") or "").upper().startswith("ACTIVE")
+
+def is_driving(climate):
+    return str((climate or {}).get("status") or "").upper().startswith("DRIVE")
