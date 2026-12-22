@@ -521,7 +521,9 @@
         this.startRec(ts.playing ? this.video.currentTime || ts.pos || 0 : ts.pos || 0);
         return;
       }
-      this.startRec(this.tshift.playing ? this.video.currentTime || 0 : 0); return;
+      var at0 = ts.playing ? this.video.currentTime || 0 : ts.pos || 0;
+      ts.playing = true;
+      this.startRec(at0); return;
     }
     if (this.item.t === 'catchup') {
       // the archive URL is fixed to its start time: a retry/reload asks for a new one at the current position
@@ -2513,7 +2515,12 @@
     this.errShown = true;
     this.airEnd();
     clearTimeout(this.lpT);
-    if (this.live && !(this.tshift && this.tshift.match)) this.teardown(); // live: nothing goes on reading behind the message
+    if (this.live && !(this.tshift && this.tshift.match)) { // live: nothing goes on reading behind the message, here or on the server
+      if (this.relay()) this.endTshift();
+      var ts = this.tshift;
+      if (ts && ts.playing) { ts.pos = this.video.currentTime || ts.pos || 0; ts.playing = false; } // a pause recording: "Försök igen" goes on from here
+      this.teardown();
+    }
     this.errI = 0;
     this.errEl.innerHTML = '';
     var b1 = h('div', { class: 'btn focus', onclick: function () { self.retry(); } }, [NS.icon('refresh'), 'Försök igen']);

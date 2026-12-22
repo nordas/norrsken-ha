@@ -144,3 +144,19 @@ test('another channel during AirPlay ends the stream that was made for the TV', 
   assert.deepEqual(posts, ['api/pause/a9/stop']);
   assert.equal(p.airPause, '');
 });
+
+test('an error while watching a pause recording: "Försök igen" goes on from the same place; live passed on lets go of the server', () => {
+  const p = player();
+  Object.assign(p, { tshift: { mode: 'rec', id: 'r', url: 'u', playing: true }, video: { currentTime: 600 }, at: -1,
+    teardown() { this.video.currentTime = 0; }, startRec(t) { this.at = t; } }); // (as a real video: emptied, it is at 0)
+  delete p.startSource;
+  p.showError('fel');
+  assert.equal(stops(), 0, 'the recording goes on');
+  p.retry();
+  assert.equal(p.at, 600);
+  assert.equal(p.tshift.playing, true);
+  const q = player();
+  q.showError('fel');
+  assert.equal(q.tshift, null);
+  assert.deepEqual(posts, ['api/pause/x/stop']);
+});
