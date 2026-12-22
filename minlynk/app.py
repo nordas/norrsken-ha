@@ -40,7 +40,10 @@ async def auth(request, handler):
         return web.json_response({"error": "Inte inloggad hos Lynk längre. Logga in igen under Profil."}, status=409)
     except (UserError, LegacyError) as e:
         return web.json_response({"error": str(e)}, status=400)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError) as e:
+        if request.method == "GET":  # inget fel i det användaren skrev
+            logging.exception("fel")
+            return web.json_response({"error": f"Min Lynk kunde inte tolka svaret från Lynk & Co ({type(e).__name__}: {e})"[:200]}, status=502)
         return web.json_response({"error": "ogiltig förfrågan"}, status=400)
     except Exception as e:
         logging.exception("fel")

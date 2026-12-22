@@ -32,7 +32,7 @@ class FakeAPI:
         if self.down:
             raise ConnectionError
     async def get_vehicles(self):
-        return [{"vin": "TEST"}]
+        return [{"vehicle": {"vin": "TEST", "model": "CX11_A1"}}]  # samma form som Lynks svar
     def __getattr__(self, name):
         part = {"get_charge_state": "charge", "get_climate_state": "climate", "get_fuel_state": "fuel",
                 "get_doors_windows": "doors", "get_vehicle_data": "vehicle", "get_vehicle_metadata": "meta",

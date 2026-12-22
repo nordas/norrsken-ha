@@ -290,3 +290,16 @@ def test_login_accepts_address_and_console_line(monkeypatch):
         assert "gammal" in (await (await finish("msauth://a?state=abc123&code=x")).json())["error"]
         assert (await finish("https://login.lynkco.com/x")).status == 400
     with_app(t)
+
+def test_vehicle_list_shape():
+    async def t(c, api, posts):
+        assert (await c.get("/api/status")).status == 200 and c.app_car.vin == "TEST"
+    with_app(t)
+
+def test_strange_values_do_not_stop_status():
+    async def t(c, api, posts):
+        api.data["charge"]["batteryState"]["stateOfCharge"] = "okänd"
+        assert (await c.get("/api/status")).status == 200
+        store.save("last.json", {})
+        assert (await c.get("/api/status?cached=1")).status == 200
+    with_app(t)

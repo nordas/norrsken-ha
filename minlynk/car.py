@@ -1,4 +1,4 @@
-import asyncio
+import asyncio, logging
 from datetime import datetime, timezone
 from lynk.api import LynkCoAPI
 from lynk.legacy import Legacy
@@ -42,7 +42,10 @@ class Car:
             cars = await self.api.get_vehicles()
             if not cars:
                 raise RuntimeError("Inga bilar på kontot")
-            self.vin = cars[0]["vin"]
+            # Lynk lägger uppgifterna under "vehicle"
+            self.vin = next((v for c in cars if (v := (c.get("vehicle") or c).get("vin"))), None)
+            if not self.vin:
+                raise RuntimeError("Lynk & Co lämnade inget chassinummer")
 
     async def status(self, force_old=False):
         async with self.lock:
@@ -61,7 +64,10 @@ class Car:
         s["_missing"] = [k for k, v in zip(calls, res) if isinstance(v, Exception)]
         store.save("last.json", s)
         if self.on_status:
-            await self.on_status(s)
+            try:
+                await self.on_status(s)
+            except Exception:  # journal och larm får inte stoppa visningen
+                logging.getLogger("bil").exception("tolkning av status")
         return s
 
     async def _old(self, force):
