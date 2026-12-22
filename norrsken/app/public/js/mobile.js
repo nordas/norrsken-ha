@@ -881,7 +881,7 @@
     NS.dl.refresh().then(paintDlV);
     var paintSet = function () { teamV.textContent = NS.teamNames(); subV.textContent = NS.pref('sub') ? NS.langName(NS.pref('sub')) : 'Av'; };
     body.appendChild(h('div', { class: 'm-sets' }, [
-      h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('live'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
+      h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('star'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickSubLang().then(function (ch) { if (ch) paintSet(); }); } }, [NS.icon('sub'), h('span', { text: 'Undertexter' }), subV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.router.push(new MDownloads()); } }, [NS.icon('download'), h('span', { text: 'Nedladdningar' }), dlV, NS.icon('right')])
     ]));

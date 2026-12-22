@@ -169,7 +169,7 @@
       closeSearch();
     }, { 'aria-label': 'Sök' });
     // closing the box also leaves its results, back to the page it was opened on
-    var closeSearch = function () { self.searchInput.value = ''; self.toggleSearch(false); self.load(self.page === 'search' ? 'home' : self.page); };
+    var closeSearch = function () { self.searchInput.value = ''; self.toggleSearch(false); self.load(self.page === 'search' ? self.fromPage || 'home' : self.page); };
     this.searchBox.appendChild(sBtn);
     this.searchBox.appendChild(this.searchInput);
     var doSearch = NS.debounce(function () { self.search(self.searchInput.value); }, 280);
@@ -639,7 +639,7 @@
   Stream.prototype.search = function (q) {
     var self = this;
     q = String(q || '').trim();
-    if (this.page !== 'search') { this.page = 'search'; this.markTab('search'); }
+    if (this.page !== 'search') { this.fromPage = this.page; this.page = 'search'; this.markTab('search'); }
     if (q.length < 2) { this.renderSearch(null, q); return; }
     var tok = this._stok = {};
     NS.api.search(q).then(function (r) { if (tok === self._stok) self.renderSearch(r, q); }).catch(function () { self.renderSearch({}, q); });

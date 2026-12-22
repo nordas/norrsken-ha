@@ -24,7 +24,12 @@ function player() {
   const p = Object.create(NS.Player.prototype);
   Object.assign(p, { live: true, item: { id: '108', t: 'live' }, sources: [{}, {}], si: 0, played: true, plays: [], starts: 0, recs: 0, tshift: { ios: true, mode: 'rec', id: 'x', url: 'u' },
     teardown() {}, buffering() {}, showOsd() {}, paintTshift() {}, saveProgress() {}, snapFrame() {},
-    showError(w) { this.errShown = true; this.err = w; }, play(i) { this.plays.push(i.id); }, startSource() { this.starts++; }, startRec() { this.recs++; } });
+ play(i) { this.plays.push(i.id); }, startSource() { this.starts++; }, startRec() { this.recs++; } });
+  // the real showError, with only its drawing left out
+  p.errEl = { appendChild() {}, classList: { add() {}, remove() {} } };
+  Object.defineProperty(p, 'err', { get() { return p.why; } });
+  const real = p.showError;
+  p.showError = function (w) { this.why = w; real.call(this, w); };
   return p;
 }
 
@@ -75,4 +80,37 @@ test('something opened on top of live that passes through the server: its connec
   q.deactivate();
   assert.equal(q.tshift.pos, 5);
   assert.equal(stops(), 0);
+});
+
+test('during AirPlay too: once the error is on the screen nothing starts or holds a stream by itself', async () => {
+  for (const [name, answer] of [['another device', gone(true)], ['gave up', () => Promise.resolve({ done: false })]]) {
+    const p = player();
+    p.airNative = true;
+    p.startRec = function () { this.recs++; this.airNative = true; setImmediate(() => this.recLost()); };
+    alive = answer;
+    p.recLost();
+    await settle();
+    assert.equal(p.errShown, true, name);
+    posts.length = 0;
+    const starts = p.starts;
+    p.airBack(); // the TV let go, or nobody picked one
+    p.airLiveHls();
+    await settle();
+    assert.equal(p.starts, starts, name);
+    assert.deepEqual(posts, [], name);
+  }
+});
+
+test('a live stream made for AirPlay: taken by another device it says so; leaving the player ends it', async () => {
+  let p = player();
+  Object.assign(p, { tshift: null, airNative: true, airPause: 'a1' });
+  alive = gone(true);
+  p.airLost();
+  await settle();
+  assert.equal(p.taken, true);
+  assert.equal(p.starts, 0);
+  p = player();
+  Object.assign(p, { tshift: null, airNative: true, airPause: 'a2', video: {}, cur: () => 0 });
+  p.deactivate();
+  assert.deepEqual(posts, ['api/pause/a2/stop']);
 });
