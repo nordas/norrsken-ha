@@ -12,14 +12,15 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DATA", tmp_path)
     monkeypatch.setattr(scheduler, "VERIFY_WAIT", 0)
 
-def with_app(test):
+def with_app(test, old=False):
     """Kör testet mot appen med simulerad bil och simulerat HA."""
     async def go():
         runner, base, posts = await fake.fake_ha()
         async with aiohttp.ClientSession() as s:
-            car = fake.fake_car()
+            car = fake.fake_car(old)
             app = minlynk.make_app(fake.KEY, car, hass.HA(s, "t", base)); app["verify"] = 0
             async with TestClient(TestServer(app), headers={"X-App-Key": fake.KEY}) as c:
+                c.app_car = car
                 await test(c, car.api, posts)
         await runner.cleanup()
     asyncio.run(go())

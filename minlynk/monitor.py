@@ -4,7 +4,7 @@ OPENINGS = {"doorFrontLeftStatus": "dörr vänster fram", "doorFrontRightStatus"
             "doorRearLeftStatus": "dörr vänster bak", "doorRearRightStatus": "dörr höger bak",
             "windowFrontLeftStatus": "ruta vänster fram", "windowFrontRightStatus": "ruta höger fram",
             "windowRearLeftStatus": "ruta vänster bak", "windowRearRightStatus": "ruta höger bak",
-            "sunroofStatus": "taklucka", "hoodStatus": "huv", "trunkStatus": "baklucka"}
+            "sunroofStatus": "taklucka", "hoodStatus": "huv", "trunkStatus": "baklucka", "tankFlapStatus": "tanklock"}
 
 def dig(d, *path):
     for k in path:
@@ -74,7 +74,17 @@ def entities(s):
             ("sensor.min_lynk_kupetemperatur", dig(s, "climate", "interiorTemperature"), "Kupétemperatur", "°C", "temperature", "measurement"),
             ("sensor.min_lynk_laddstatus", b.get("status"), "Laddstatus", None, None, None),
             ("sensor.min_lynk_mjukvara", software(s), "Mjukvara", None, None, None),
-            ("sensor.min_lynk_klimat", dig(s, "climate", "status"), "Klimat", None, None, None)]
+            ("sensor.min_lynk_klimat", dig(s, "climate", "status"), "Klimat", None, None, None),
+            ("sensor.min_lynk_elforbrukning", b.get("powerAverageConsumption"), "Elförbrukning", "kWh/100 km", None, "measurement"),
+            ("sensor.min_lynk_bensinforbrukning", f.get("averageConsumption"), "Bensinförbrukning", "L/100 km", None, "measurement")]
+    old = lambda *path: dig(s, "old", *path)
+    rows += [("sensor.min_lynk_utetemperatur", old("record", "climate", "exteriorTemp", "temp"), "Utetemperatur", "°C", "temperature", "measurement"),
+             ("sensor.min_lynk_12v", old("record", "battery", "voltage"), "12 V", "V", "voltage", "measurement"),
+             ("sensor.min_lynk_service_km", old("record", "maintenanceStatus", "distanceToService"), "Service om", "km", "distance", "measurement"),
+             ("sensor.min_lynk_service_dagar", old("record", "maintenanceStatus", "daysToService"), "Service om dagar", "d", "duration", "measurement")]
+    rows += [(f"sensor.min_lynk_dack_{key}", old("shadow", "vrs", "vehicleTyresStatus", tyre, "pressure"), "Däck " + name, "kPa", "pressure", "measurement")
+             for key, tyre, name in (("forare_fram", "driverFrontTyre", "förarsidan fram"), ("passagerare_fram", "passengerFrontTyre", "passagerarsidan fram"),
+                                     ("forare_bak", "driverRearTyre", "förarsidan bak"), ("passagerare_bak", "passengerRearTyre", "passagerarsidan bak"))]
     out = []
     for entity, value, name, unit, cls, kind in rows:
         if value is None:

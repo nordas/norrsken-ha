@@ -56,14 +56,19 @@ async def preheat(car, temp, wait=None, heaters=(), notify=None):
     reason = "värmen är inte igång"
     for attempt in (1, 2):
         try:
-            await car.start(temp)
+            # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
+            old = attempt == 2 and car.old is not None and car.old.error is None
+            if old:
+                await car.old_command("climate_start")
+            else:
+                await car.start(temp)
             await asyncio.sleep(wait)
             climate = await car.climate()
             if is_driving(climate):
                 note("Bilen körs redan, ingen förvärmning behövs")
                 return True
             if is_active(climate):
-                note(f"Värmen igång ({temp} °C), försök {attempt}")
+                note(f"Värmen igång ({'via den äldre tjänsten' if old else f'{temp} °C'}), försök {attempt}")
                 if heaters:  # obekräftat på äldre 01
                     try:
                         await car.command("start_heaters", list(heaters))

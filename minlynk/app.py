@@ -1,12 +1,13 @@
 import asyncio, csv, hmac, io, logging, os, re, time, uuid
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 import aiohttp
 from aiohttp import web
 from car import Car, NotLoggedIn
 from ha import HA, check_settings, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
-import monitor, route, scheduler, store
+from lynk.legacy import LegacyError
+import inventory, monitor, route, scheduler, store
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -29,7 +30,7 @@ async def auth(request, handler):
         return web.json_response({"error": "Inte inloggad hos Lynk. Tryck på kugghjulet."}, status=409)
     except LynkCoAuthError:
         return web.json_response({"error": "Inte inloggad hos Lynk längre. Logga in igen under Profil."}, status=409)
-    except UserError as e:
+    except (UserError, LegacyError) as e:
         return web.json_response({"error": str(e)}, status=400)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "ogiltig förfrågan"}, status=400)
@@ -134,16 +135,51 @@ async def test_notify(r):
     return web.json_response({"ok": True})
 
 COMMANDS = {"lock": "lock_door", "unlock": "unlock_door", "flash": "flash_lights", "honk": "honk_horn",
-            "charge_start": "start_charging", "charge_stop": "stop_charging"}
+            "charge_start": "start_charging", "charge_stop": "stop_charging", "sunroof_open": "open_sunroof",
+            "sunroof_close": "close_sunroof", "ventilate": "start_ventilate", "windows_close": "close_windows"}
+# via Lynks äldre tjänst
+OLD_COMMANDS = {"engine_start": "engine_start", "engine_stop": "engine_stop", "climate_old": "climate_start", "climate_old_stop": "climate_stop"}
+ZONES = HEATERS | {"defrost"}
 
 NAMES = {"lock": "Lås", "unlock": "Lås upp", "flash": "Blinka", "honk": "Tuta", "find": "Tuta och blinka",
-         "charge_start": "Starta laddning", "charge_stop": "Stoppa laddning"}
+         "charge_start": "Starta laddning", "charge_stop": "Stoppa laddning", "sunroof_open": "Öppna taklucka",
+         "sunroof_close": "Stäng taklucka", "ventilate": "Vädra", "windows_close": "Stäng rutor", "heaters_on": "Extra värme på",
+         "heaters_off": "Extra värme av", "engine_start": "Starta motorn", "engine_stop": "Stäng av motorn",
+         "climate_old": "Förvärmning via äldre tjänsten", "climate_old_stop": "Stoppa förvärmning via äldre tjänsten"}
+
+# Bilen säger själv ifrån i senaste avläsningen
+BLOCKED = {"flash": (("vehicle", "flashingPermitted"), "Bilen tillåter inte blinkning just nu."),
+           "honk": (("vehicle", "honkingPermitted"), "Bilen tillåter inte tutan just nu."),
+           "ventilate": (("doors", "windowVentilateState", "enabled"), "Bilen tillåter inte vädring just nu.")}
 
 async def cmd(r):
-    action = (await r.json())["action"]
-    car = r.app["car"]
-    for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
-        await car.command(name)
+    b = await r.json()
+    action, car = b["action"], r.app["car"]
+    if action not in NAMES:
+        raise ValueError
+    path, why = BLOCKED.get(action, ((), ""))
+    last = store.load("last.json", {})
+    if path and monitor.dig(last, *path) is False and datetime.now().astimezone() - datetime.fromisoformat(last["_at"]) < timedelta(minutes=15):
+        raise UserError(why)
+    if action in OLD_COMMANDS:
+        args = []
+        if action == "engine_start":
+            args = [int(b.get("minutes", 10))]
+            if not 1 <= args[0] <= 15:
+                raise ValueError
+        elif action == "climate_old":
+            args = [b.get("level", "HIGH"), int(b.get("minutes", 30))]
+            if args[0] not in ("LOW", "MEDIUM", "HIGH") or not 1 <= args[1] <= 30:
+                raise ValueError
+        await car.old_command(OLD_COMMANDS[action], *args)
+    elif action in ("heaters_on", "heaters_off"):
+        zones = b.get("zones")
+        if not isinstance(zones, list) or not zones or not set(zones) <= ZONES:
+            raise UserError("Välj minst en sak att värma.")
+        await car.command("start_heaters" if action == "heaters_on" else "stop_heaters", zones)
+    else:
+        for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
+            await car.command(name)
     result = {"ok": True, "confirmed": False}
     if action in ("lock", "unlock"):
         want = "LOCKED" if action == "lock" else "UNLOCKED"
@@ -181,13 +217,23 @@ async def start(r):
 
 async def stop(r):
     cancel_preheat(r.app)
-    await r.app["car"].stop()
+    car = r.app["car"]
+    try:
+        await car.stop()
+    finally:
+        if car.old and not car.old.error:  # värmen kan ha startats den vägen
+            await asyncio.gather(car.old_command("climate_stop"), return_exceptions=True)
     scheduler.note("Förvärmningen stoppad")
     return web.json_response({"ok": True})
 
 async def locate(r):
     await r.app["car"].locate()
     return web.json_response({"ok": True})
+
+async def everything(r):
+    """Allt bilen lämnar, med namn. ?old=1 provar den äldre tjänsten igen direkt."""
+    s = await r.app["car"].status(force_old=True) if "old" in r.query else store.load("last.json", {})
+    return web.json_response({**inventory.inventory(s), "old": bool(s.get("old")), "old_error": s.get("_old_error"), "at": s.get("_at")})
 
 async def raw(r):
     return web.json_response(redact(await r.app["car"].status()))
@@ -327,7 +373,7 @@ def make_app(key, car=None, ha=None):
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
                     web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
-                    web.post("/api/route", plan), web.get("/api/raw", raw), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
+                    web.post("/api/route", plan), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),

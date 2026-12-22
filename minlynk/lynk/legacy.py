@@ -1,0 +1,118 @@
+"""Lynks äldre fordonstjänst, som 01 före 2025 byggdes för. Den har däcktryck, 12 V, service och lampor, som den nya saknar.
+
+Samma inloggning som i api.py: validate-session lämnar en egen nyckel (cccToken) till den äldre tjänsten.
+Adresser och meddelanden är hämtade från TobiasLaross/Hass-Lynk-Co och Donkie/Hass-Lynk-Co. Till skillnad från dem
+kontrolleras servrarnas certifikat här, eftersom nyckeln kan låsa upp bilen."""
+import asyncio, time, uuid
+import aiohttp
+from .api import _decode_jwt_claims
+from .const import IAM_BASE
+
+DATA = "https://vehicle-data-tls.aion.connectedcar.cloud/api/v1/vds/vehicles"
+CONTROL = "https://remote-vehicle-control-tls.aion.connectedcar.cloud/api/v1/rvc/vehicles"
+DRIVERS = "https://delegated-driver-tls.aion.connectedcar.cloud/delegated-driver/api/delegateddriver/v1/vehicle"
+OLD_IAM = "https://iam-service-prod.westeurope.cloudapp.azure.com/validate-session"
+TIMEOUT = aiohttp.ClientTimeout(total=15)
+PAUSE = 3600  # sekunder innan en tjänst som inte svarat provas igen vid vanlig avläsning
+
+ONCE = {"dayofweek": ["ONCE"], "startTimeOfDay": "00:00", "timerId": "1", "ventilationItems": ["ALL"], "scheduledTime": 10}
+
+class LegacyError(Exception):
+    """Felet är skrivet för att visas för användaren."""
+
+def explain(e):
+    if isinstance(e, LegacyError):
+        return str(e)
+    if isinstance(e, aiohttp.ClientConnectorCertificateError):
+        return "Den äldre tjänstens certifikat kunde inte verifieras."
+    if isinstance(e, aiohttp.ClientResponseError):
+        return f"Den äldre tjänsten nekade ({e.status})."
+    return f"Den äldre tjänsten svarar inte ({type(e).__name__})."
+
+class Legacy:
+    def __init__(self, session, api):
+        self.session, self.api = session, api
+        self.token, self.user, self.failed, self.error = None, None, 0, None
+
+    async def _call(self, method, url, headers, body=None):
+        async with self.session.request(method, url, headers=headers, json=body, timeout=TIMEOUT) as r:
+            r.raise_for_status()
+            try:
+                return await r.json(content_type=None)
+            except ValueError:
+                return None
+
+    async def _key(self):
+        if self.token:
+            try:
+                if _decode_jwt_claims(self.token).get("exp", 0) > time.time() + 60:
+                    return self.token
+            except Exception:
+                pass  # går inte att läsa: hämta en ny
+        body = {"deviceUuid": self.api.device_id, "isLogin": True}
+        got, error = None, None
+        url = f"{IAM_BASE}/validate-session"
+        for u, h in ((url, self.api._build_headers(url)),
+                     (OLD_IAM, {"X-Auth-Token": self.api.access_token, "api-version": "1", "Accept": "application/json"})):
+            try:
+                got = (await self._call("POST", u, h, body) or {}).get("cccToken")
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                error = e
+            if got:
+                self.token = got
+                return got
+        if error:
+            raise error
+        raise LegacyError("Lynk & Co lämnade ingen nyckel till den äldre tjänsten.")
+
+    async def _auth(self, method, url, body=None, extra=None):
+        for attempt in (1, 2):
+            headers = {"Authorization": f"Bearer {await self._key()}", "Accept": "application/json", **(extra or {})}
+            try:
+                return await self._call(method, url, headers, body)
+            except aiohttp.ClientResponseError as e:
+                if e.status != 401 or attempt == 2:
+                    raise
+                self.token = None
+
+    async def read(self, vin, force=False):
+        """{"record", "shadow"} eller None. Kastar aldrig: orsaken finns i self.error."""
+        if self.error and not force and time.monotonic() - self.failed < PAUSE:
+            return None
+        try:
+            await self._key()
+            res = await asyncio.gather(*(self._auth("GET", f"{DATA}/{vin}/data/{k}") for k in ("record", "shadow")),
+                                       return_exceptions=True)
+            out = {k: v for k, v in zip(("record", "shadow"), res) if isinstance(v, dict) and v}
+            if not out:
+                raise next((e for e in res if isinstance(e, Exception)), LegacyError("Den äldre tjänsten har inga uppgifter om bilen."))
+        except Exception as e:
+            self.error, self.failed = explain(e), time.monotonic()
+            return None
+        self.error = None
+        return out
+
+    async def _command(self, vin, what, body):
+        try:
+            if not self.user:
+                drivers = (await self._auth("GET", f"{DRIVERS}/{vin}/drivers") or {}).get("drivers") or []
+                if not drivers:
+                    raise LegacyError("Den äldre tjänsten hittar ingen förare för bilen.")
+                self.user = drivers[0]["userId"]
+            await self._auth("POST", f"{CONTROL}/{vin}/remotecontrol/{what}", body,
+                             {"userId": self.user, "X-B3-TraceId": uuid.uuid4().hex})
+        except Exception as e:
+            raise LegacyError(explain(e)) from e
+
+    async def climate_start(self, vin, level="HIGH", minutes=30):
+        await self._command(vin, "climate", {**ONCE, "command": "START", "climateLevel": level, "heatItems": ["ALL"],
+                                             "durationInSeconds": minutes * 60})
+
+    async def climate_stop(self, vin):
+        await self._command(vin, "climate", {**ONCE, "command": "STOP", "durationInSeconds": 1})
+
+    async def engine_start(self, vin, minutes=10):
+        await self._command(vin, "engine", {"command": "START", "durationInSeconds": minutes * 60})
+
+    async def engine_stop(self, vin):
+        await self._command(vin, "engine", {"command": "STOP", "durationInSeconds": 1800})

@@ -11,7 +11,9 @@ def payload():
     at = "2026-12-22T20:00:00Z"
     return {"charge": {"batteryState": {"stateOfCharge": .64, "remainingRange": 38, "status": "CHARGING", "updatedAt": at,
                                          "chargingSpeed": {"kW": 3.2}, "remainingChargingTime": 95}},
-            "climate": {"status": "INACTIVE", "interiorTemperature": -4.5, "isEngineStartedWhenActive": False},
+            "climate": {"status": "INACTIVE", "interiorTemperature": -4.5, "isEngineStartedWhenActive": False, "targetTemperature": 21,
+                        "isTargetTemperatureConfigurable": False, "isUsageLimited": True, "engineStatus": "OFF",
+                        "heaters": {"frontLeftSeat": {"status": "INACTIVE"}}, "nyttFalt": {"vin": "HEMLIGT", "varde": 7}},
             "fuel": {"fuelState": {"percentageOfRemainingFuel": .75, "remainingRange": 410}},
             "doors": {"doorFrontLeftStatus": "CLOSED", "trunkStatus": "CLOSED", "windowFrontLeftStatus": "CLOSED"},
             "vehicle": {"centralLock": {"status": "LOCKED"}, "driveModeEnabled": False},
@@ -47,9 +49,32 @@ class FakeAPI:
             if name == "stop_conditioning": self.data["climate"]["status"] = "INACTIVE"
         return call
 
-def fake_car():
+def old_payload():
+    return {"record": {"battery": {"voltage": 12.62, "chargeLevel": 88}, "climate": {"exteriorTemp": {"temp": -11.5}},
+                       "maintenanceStatus": {"distanceToService": 8200, "daysToService": 143, "washerFluidLevelStatus": "NORMAL",
+                                             "vehicleUpdatedAt": "2026-12-22T19:55:00Z"},
+                       "fuel": {"level": 99, "averageConsumptionLatestDrivingCycle": 5.4}, "position": {"latitude": 67.1, "altitude": 365}},
+            "shadow": {"vrs": {"vehicleTyresStatus": {"driverFrontTyre": {"pressure": 247}, "passengerFrontTyre": {"pressure": 244},
+                                                       "driverRearTyre": {"pressure": 251}, "passengerRearTyre": {"pressure": 238}}},
+                       "vms": {"bulbStatus": {"lowBeamLeft": "OK"}}}}
+
+class FakeOld:
+    """Den äldre tjänsten. Värmen startar den här vägen om api.heats_old är satt."""
+    def __init__(self, api):
+        self.api, self.data, self.error = api, old_payload(), None
+        api.heats_old = False
+    async def read(self, vin, force=False):
+        return None if self.error else self.data
+    def __getattr__(self, name):
+        async def call(vin, *args):
+            self.api.calls.append(("old_" + name, *args))
+            if name == "climate_start" and self.api.heats_old: self.api.data["climate"]["status"] = "ACTIVE_HEATING"
+        return call
+
+def fake_car(old=False):
     car = Car(None)
     car.api = FakeAPI()
+    car.old = FakeOld(car.api) if old else None
     return car
 
 STATES = {"update.min_lynk_uppdatering": ("on", {"title": "Min Lynk", "installed_version": "0.6.0", "latest_version": "0.6.1", "in_progress": False}),
@@ -88,7 +113,7 @@ async def main():
                               {"date": "2026-12-20", "odo": 61150, "fuel": .85, "liters": 35.7, "soc": .9}])
     _, base, _ = await fake_ha()
     async with aiohttp.ClientSession() as s:
-        app = minlynk.make_app(KEY, fake_car(), HA(s, "t", base)); app["verify"] = 0
+        app = minlynk.make_app(KEY, fake_car(old=True), HA(s, "t", base)); app["verify"] = 0
         runner = web.AppRunner(app); await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 8420).start()
         await asyncio.Event().wait()
