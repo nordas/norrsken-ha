@@ -1,0 +1,15 @@
+name: Min Lynk
+version: "0.3.0"
+slug: minlynk
+description: Egen app för Lynk & Co 01
+arch: [amd64, aarch64]
+startup: application
+boot: auto
+webui: "http://[HOST]:[PORT:8420]/"
+init: false
+ports:
+  8420/tcp: 8420
+options:
+  app_key: ""
+schema:
+  app_key: password
