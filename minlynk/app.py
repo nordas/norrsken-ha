@@ -22,7 +22,7 @@ async def auth(request, handler):
     except web.HTTPException:
         raise
     except NotLoggedIn:
-        return web.json_response({"error": "Inte inloggad hos Lynk. Gå till Inloggning längst ner."}, status=409)
+        return web.json_response({"error": "Inte inloggad hos Lynk. Tryck på kugghjulet."}, status=409)
     except (ValueError, KeyError, TypeError):
         return web.json_response({"error": "ogiltig förfrågan"}, status=400)
     except Exception as e:
@@ -229,7 +229,7 @@ def make_app(key, car=None):
                     web.post("/api/route", plan), web.get("/api/raw", raw), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job),
                     web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers),
-                    web.static("/vendor", STATIC / "vendor")])
+                    web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
 if __name__ == "__main__":
