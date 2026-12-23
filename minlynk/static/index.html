@@ -5,8 +5,12 @@
 <link rel="stylesheet" href="vendor/leaflet.css"><script src="vendor/leaflet.js"></script>
 <style>
 :root{--bg:#f6f4f2;--card:#fefefe;--line:#e6e4e1;--fg:#14181F;--mut:#6b6f76;--acc:#1c3a3b;--on:#fff;--el:#1c3a3b;--nav:#f8f7f5;--ok:#2f9e63;color-scheme:light}
-:root[data-theme=dark]{--bg:#111317;--card:#1a1d23;--line:#292d35;--fg:#F3F4F6;--mut:#8f949d;--acc:#02defa;--on:#06141a;--el:#02defa;--nav:#14161b;--ok:#4fd08c;color-scheme:dark}
-*{box-sizing:border-box}html{overflow-x:clip}body{overflow-x:clip;margin:0 auto;max-width:430px;padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 100px);background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
+:root[data-theme=dark]{--bg:#111317;--card:#1a1d23;--line:#292d35;--fg:#F3F4F6;--mut:#8f949d;--acc:#1f5682;--on:#fff;--el:#7fb4da;--nav:#14161b;--ok:#4fd08c;color-scheme:dark}
+:root{--st:env(safe-area-inset-top);--sb:env(safe-area-inset-bottom)}
+/* Inne i Home Assistant är kanterna redan borträknade */
+:root.framed{--st:0px;--sb:0px}
+.dk,:root[data-theme=dark] .lt{display:none!important}:root[data-theme=dark] .dk{display:block!important}
+*{box-sizing:border-box}html{overflow-x:clip}body{overflow-x:clip;margin:0 auto;max-width:430px;padding:var(--st) 0 calc(var(--sb) + 100px);background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}.mut{color:var(--mut);font-size:13px}i{font-style:normal}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 i svg.i{width:17px;height:17px;vertical-align:-3px}
@@ -59,9 +63,9 @@ input{accent-color:var(--acc)}.warn{color:#c9702b}.warn:empty{display:none}
 #find{background:color-mix(in srgb,var(--el) 17%,transparent);border-color:transparent;color:var(--el)}
 .near{margin-top:14px}.near b{display:block;font-size:15px}
 .list a,.list>div{display:block;padding:9px 0;border-bottom:1px solid var(--line);text-decoration:none}a{color:inherit}
-.chip{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-size:11px;white-space:nowrap;width:max-content!important;height:auto!important}.chip b{color:#02a8c4;margin-right:6px}
-.pin span{width:36px;height:36px;border-radius:50% 50% 4px 50%;transform:rotate(45deg);background:#2a8cf4;box-shadow:0 0 0 14px #2a8cf433;display:grid;place-items:center;color:#fff}.pin svg.i{transform:rotate(-45deg)}
-nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;justify-content:center;background:var(--nav);border-top:1px solid var(--line);padding:9px 6px calc(env(safe-area-inset-bottom) + 14px)}
+.chip{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:14px;padding:4px 10px;font-size:11px;white-space:nowrap;width:max-content!important;height:auto!important}.chip b{color:#23608c;margin-right:6px}
+.pin span{width:36px;height:36px;border-radius:50% 50% 4px 50%;transform:rotate(45deg);background:#23608c;box-shadow:0 0 0 14px #23608c40;display:grid;place-items:center;color:#fff}.pin svg.i{transform:rotate(-45deg)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;justify-content:center;background:var(--nav);border-top:1px solid var(--line);padding:9px 6px calc(var(--sb) + 14px)}
 nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font-size:12px;padding:0;display:grid;justify-items:center;gap:5px}nav svg.i{width:25px;height:25px}nav button.on{color:var(--el);font-weight:600}nav button.on svg.i{fill:color-mix(in srgb,var(--el) 28%,transparent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
 .sum{cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between}.sum::-webkit-details-marker{display:none}.sum::after{content:"›";color:var(--mut);font-size:20px;line-height:1}details[open]>.sum::after{transform:rotate(90deg)}
@@ -71,7 +75,7 @@ nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font
 section.box{margin-top:13px}
 dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);padding:20px}dialog::backdrop{background:#0008}
 .days{display:flex;gap:4px;margin-top:12px}.days label{flex:1;text-align:center;font-size:12px}
-#msg{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);z-index:1001;display:flex;gap:9px;align-items:center;background:var(--fg);color:var(--bg);border-radius:18px;padding:9px 16px;font-size:14px;box-shadow:0 4px 16px #0004}#msg:empty{display:none}
+#msg{position:fixed;bottom:calc(var(--sb) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);z-index:1001;display:flex;gap:9px;align-items:center;background:var(--fg);color:var(--bg);border-radius:18px;padding:9px 16px;font-size:14px;box-shadow:0 4px 16px #0004}#msg:empty{display:none}
 #msg.busy::before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
 #log div{padding:8px 0;border-bottom:1px solid var(--line)}#log div:last-child{border:0}
 </style></head><body>
@@ -88,7 +92,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="update" id="reload" role="button" tabindex="0">Senaste uppdatering <span style="color:var(--mut)">• <span id="upd">–</span></span><button class="pill" data-go="map">Planera resa</button></div>
 </main>
 <main class="tab" id="heat">
-<div class="car"><img src="img/top.png" alt=""></div>
+<div class="car"><img class="lt" src="img/top.png" alt=""><img class="dk" src="img/top-dark.png" alt=""></div>
 <div class="temp"><button id="less" aria-label="Kallare">−</button><output id="t">21°</output><button id="more" aria-label="Varmare">+</button></div><div class="mut center" style="margin-top:8px">Inställd temperatur<span id="cabin"></span></div>
 <h2>Schemalagd förvärmning</h2><div class="box"><div class="head"><i data-i="clock"></i>Schemalagd förvärmning</div><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
 <h2>Starta förvärmning nu</h2><button id="start"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
@@ -143,6 +147,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <nav><button class="on" data-go="home" data-i="home">Hem</button><button data-go="heat" data-i="fan">Klimat</button><button data-go="map" data-i="pin">Karta</button><button data-go="info" data-i="car">Bil</button><button data-go="set" data-i="person" id="prof">Profil</button></nav>
 <template id="mapt"></template>
 <script>
+document.documentElement.classList.toggle('framed',self!==top);
 const $=i=>document.getElementById(i),D=['Må','Ti','On','To','Fr','Lö','Sö'];
 const P={bell:'M5 17h14l-2-2.500V10a5 5 0 0 0-10 0v4.500zm5 3h4M12 3v2',person:'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-8 16-8 16 0',sliders:'M4 8h10m4 0h2M4 16h2m4 0h10M16 6v4M8 14v4',target:'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm0 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM12 2v3m0 14v3M2 12h3m14 0h3',layers:'M12 3l9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5',chargeplug:'M7 3v5m6-5v5M4 8h12v3a6 6 0 0 1-12 0zm6 9v4M20 11l-3 5h3l-2 5',back:'M15 5l-7 7 7 7',user:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 18.5c2-4 10-4 12 0',batt:'M3 8h16v8H3zm18 3v2M6 10.5v3m3-3v3m3-3v3',clock:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2',route:'M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7',search:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12 4 4',home:'M4 11l8-7 8 7v9h-5v-6H9v6H4z',fan:'M12 12c0-2-3-3-2.5-6S14 3 14.500 5.500 13 9 12 12zm0 0c2 0 3-3 6-2.5s3 4.500.5 5S15 13 12 12zm0 0c0 2 3 3 2.500 6s-4.500 3-5 .5S11 15 12 12zm0 0c-2 0-3 3-6 2.500s-3-4.500-.5-5S9 11 12 12z',pin:'M12 21s-7-6-7-11a7 7 0 0 1 14 0c0 5-7 11-7 11zm0-8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',car:'M4 17v-5l2-6h12l2 6v5zm0-5h16M7 17v2m10-2v2M7 14.5h1m8 0h1',lock:'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3',unlock:'M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0',light:'M13 6c-3 0-4 3-4 6s1 6 4 6c4 0 7-2 7-6s-3-6-7-6zM6 8H2m4 4H2m4 4H2',plug:'M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0zm6 9v4',gear:'M10.3 3h3.4l.5 2.4 1.5.9 2.3-.8 1.7 3-1.8 1.6v1.8l1.8 1.6-1.7 3-2.3-.8-1.5.9-.5 2.4h-3.4l-.5-2.4-1.5-.9-2.3.8-1.7-3 1.8-1.6v-1.8L4.3 8.500 6 5.500l2.3.8 1.5-.9zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',sun:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0-6v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19',moon:'M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z',auto:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 0v18',door:'M5 20V10l5-6h9v16zm0-9h14m-4 3h2',fuel:'M5 21V4h9v17M3 21h13M5 10h9m0 1h3v6a2 2 0 0 0 3 0V8l-3-3',tyre:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',batt:'M3 7h18v12H3zM7 7V4m10 3V4M6 13h4m4 0h4m-2-2v4',wrench:'M14 7a4 4 0 0 0 5 5l-8 8a2.8 2.8 0 0 1-4-4l8-8z'};
 const icon=n=>`<svg class="i" viewBox="0 0 24 24"><path d="${P[n]}"/></svg>`;
