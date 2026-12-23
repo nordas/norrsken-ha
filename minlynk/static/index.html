@@ -195,7 +195,7 @@ const run=f=>async e=>{try{say('Arbetar…');await f(e);if($('msg').textContent=
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 // status
 let S={},locked=null,starting=false;
-const NAMES={LOCKED:'Låst',UNLOCKED:'Olåst',CHARGING:'Laddar',NOT_CHARGING:'Laddar inte',FULLY_CHARGED:'Fulladdad',DISCONNECTED:'Ej ansluten',CONNECTED:'Ansluten',ACTIVE:'På',DRIVE_MODE_ENABLED:'Körs',INACTIVE:'Av',ACTIVE_HEATING:'Värmer',ACTIVE_COOLING:'Kyler'};
+const NAMES={LOCKED:'Låst',UNLOCKED:'Olåst',CHARGING:'Laddar',NOT_CHARGING:'Laddar inte',FULLY_CHARGED:'Fulladdad',DISCONNECTED:'Ej ansluten',CONNECTED:'Ansluten',ACTIVE:'På',DISABLED_UNLOCKED_CAR:'Av, bilen är olåst',DRIVE_MODE_ENABLED:'Körs',INACTIVE:'Av',ACTIVE_HEATING:'Värmer',ACTIVE_COOLING:'Kyler'};
 const sv=v=>v==null||v==='UNKNOWN'?null:NAMES[v]||String(v).toLowerCase().replace(/_/g,' ');
 const pct=v=>v==null?null:Math.round(v<=1?v*100:v);
 function openings(d){if(!d)return null;const n={doorFrontLeftStatus:'dörr vänster fram',doorFrontRightStatus:'dörr höger fram',doorRearLeftStatus:'dörr vänster bak',doorRearRightStatus:'dörr höger bak',windowFrontLeftStatus:'ruta vänster fram',windowFrontRightStatus:'ruta höger fram',windowRearLeftStatus:'ruta vänster bak',windowRearRightStatus:'ruta höger bak',sunroofStatus:'taklucka',hoodStatus:'huv',trunkStatus:'baklucka',tankFlapStatus:'tanklock'};
@@ -220,7 +220,7 @@ function draw(){
  setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';if(moving){$('lockt').textContent=moving.text;$('sub').textContent=moving.text}$('lockb').disabled=!!moving;$('lockb').classList.toggle('wait',!!moving);$('lockb').setAttribute('aria-label',$('lockt').textContent);
  $('stop').hidden=!isOn(cl)&&!starting;$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° '+(when(cl.updatedAt)||'nu'):'';
   abilities();setTemp(temp);const own=cl.isTargetTemperatureConfigurable===false;$('tnote').textContent=own?'Lynk uppger att din bil inte tar emot temperaturen'+(cl.targetTemperature!=null?', utan använder '+Math.round(cl.targetTemperature)+'° som är inställt i bilen':'')+'. Ditt val skickas ändå, och loggen visar om bilen ändrade sig.':'';
- $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
+ $('engine').textContent=[lock==='UNLOCKED'||cl.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Den värmer bara när den är låst.':'',cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
  const lim=b.chargeLimit?.value;if(lim!=null){$('lim').value=lim;$('limv').textContent=lim+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
  const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+'%')+` bensin (${f.remainingRange??'–'} km)`;
@@ -376,7 +376,7 @@ $('lockb').onclick=run(async()=>{const a=locked===true?'unlock':'lock';if(a==='u
 let temp=+(get('temp')||21);
 function setTemp(v){temp=Math.min(28,Math.max(15,v));put('temp',temp);$('t').textContent=temp+'°';$('startt').textContent='Värmer kupén till '+temp+'°'}setTemp(temp);
 $('less').onclick=()=>setTemp(temp-1);$('more').onclick=()=>setTemp(temp+1);
-$('start').onclick=run(async()=>{await api('start','POST',{temp});starting=true;$('stop').hidden=false;watch(()=>{const on=isOn(S.climate);if(on)starting=false;return on}).finally(()=>{starting=false;draw()});say('Skickat. Resultatet syns i loggen om ett par minuter.',5000)});
+$('start').onclick=run(async()=>{if(locked===false&&!confirm('Bilen är olåst och värmer då inte. Skicka ändå?')){say('');return}await api('start','POST',{temp});starting=true;$('stop').hidden=false;watch(()=>{const on=isOn(S.climate);if(on)starting=false;return on}).finally(()=>{starting=false;draw()});say('Skickat. Resultatet syns i loggen om ett par minuter.',5000)});
 $('stop').onclick=run(async()=>{await api('stop','POST',{});starting=false;turn++;watch(()=>!isOn(S.climate));$('stop').hidden=true;say('Förvärmningen stoppas',4000);await jobs()});
 async function jobs(){const d=await api('jobs');
  $('jobs').replaceChildren(...d.jobs.map(j=>{const row=el('div',null,'job'),info=el('div'),k=(j.days||[]).join('');

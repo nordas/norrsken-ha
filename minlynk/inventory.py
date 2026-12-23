@@ -7,7 +7,7 @@ from scheduler import TZ
 
 VALUES = {"LOCKED": "låst", "UNLOCKED": "olåst", "OPEN": "öppen", "CLOSED": "stängd", "CHARGING": "laddar",
           "NOT_CHARGING": "laddar inte", "FULLY_CHARGED": "fulladdad", "DISCONNECTED": "ej ansluten", "CONNECTED": "ansluten",
-          "ACTIVE": "på", "INACTIVE": "av", "DISABLED": "finns inte", "ACTIVE_HEATING": "värmer", "ACTIVE_COOLING": "kyler",
+          "ACTIVE": "på", "DISABLED_UNLOCKED_CAR": "av, bilen är olåst", "INACTIVE": "av", "DISABLED": "finns inte", "ACTIVE_HEATING": "värmer", "ACTIVE_COOLING": "kyler",
           "RUNNING": "igång", "OFF": "av", "ON": "på", "ENGINE_RUNNING": "igång", "ENGINE_OFF": "av", "NORMAL": "normal",
           "LOW": "låg", "HIGH": "hög", "PETROL": "bensin", "GASOLINE": "bensin", "NO_WARNING": "ingen varning", "NO_FAULT": "inget fel", "FAULT": "fel", "NOT_DEPLOYED": "inte utlösta", "DEPLOYED": "utlösta", "OK": "ok",
           "CHARGER_CONNECTION_DISCONNECTED": "ej ansluten", "CHARGER_CONNECTION_CONNECTED_WITH_POWER": "ansluten med ström",

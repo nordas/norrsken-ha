@@ -664,3 +664,22 @@ def test_old_chargers_are_shown_when_the_map_service_is_down(monkeypatch):
         assert (await (await c.get("/api/chargers")).json())[0]["name"] == "Gammal"
         assert store.load("chargers.json", {})["at"] == 0
     with_app(t)
+
+def test_unlocked_car_does_not_heat_and_says_why():
+    async def t(c, api, posts):
+        api.heats, api.data["climate"]["status"] = False, "DISABLED_UNLOCKED_CAR"
+        assert await scheduler.preheat(c.app_car, 15, wait=0) is False
+        assert [x[0] for x in api.calls].count("start_conditioning") == 1  # inget omförsök hjälper
+        assert "bilen är olåst" in store.load("log.json", [])[0]["text"]
+    with_app(t)
+
+def test_target_temperature_and_last_event_reach_home_assistant():
+    async def t(c, api, posts):
+        api.data["climate"]["targetTemperature"] = 15.0
+        assert await scheduler.preheat(c.app_car, 15, wait=0)
+        assert store.load("log.json", [])[0]["text"] == "Värmen igång, du valde 15 °C och bilen visar 15 °C"
+        await c.get("/api/status"); await settle()
+        got = {p: b for p, b in posts}
+        assert got["states/sensor.min_lynk_maltemperatur"]["state"] == 15.0
+        assert "15 °C" in got["states/sensor.min_lynk_handelse"]["state"]
+    with_app(t)

@@ -76,6 +76,7 @@ def entities(s):
             ("sensor.min_lynk_bensinrackvidd", f.get("remainingRange"), "Bensinräckvidd", "km", "distance", "measurement"),
             ("sensor.min_lynk_matarstallning", dig(s, "meta", "vehicle", "odometer"), "Mätarställning", "km", "distance", "total_increasing"),
             ("sensor.min_lynk_kupetemperatur", cabin(s), "Kupétemperatur", "°C", "temperature", "measurement"),
+            ("sensor.min_lynk_maltemperatur", dig(s, "climate", "targetTemperature"), "Måltemperatur", "°C", "temperature", "measurement"),
             ("sensor.min_lynk_laddstatus", b.get("status"), "Laddstatus", None, None, None),
             ("sensor.min_lynk_mjukvara", software(s), "Mjukvara", None, None, None),
             ("sensor.min_lynk_klimat", dig(s, "climate", "status"), "Klimat", None, None, None),

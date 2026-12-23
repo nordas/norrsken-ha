@@ -181,3 +181,7 @@ class HA:
             return
         for entity, value, attrs in monitor.entities(s):
             await self._call("POST", f"states/{entity}", {"state": value, "attributes": attrs})
+        if log := store.load("log.json", []):
+            await self._call("POST", "states/sensor.min_lynk_handelse", {"state": log[0]["text"][:250], "attributes": {
+                "friendly_name": "Lynk Senaste händelse", "icon": "mdi:history", "tid": log[0]["at"],
+                "tidigare": [f"{x['at']} {x['text']}" for x in log[1:11]]}})

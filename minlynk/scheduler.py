@@ -1,7 +1,7 @@
 import asyncio, logging, time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from car import is_active, is_driving
+from car import is_active, is_driving, is_unlocked
 import ha as hass
 import monitor, store
 
@@ -69,10 +69,12 @@ async def preheat(car, temp, wait=None, heaters=(), notify=None):
                 note("Bilen körs redan, ingen förvärmning behövs")
                 return True
             if is_active(climate):
-                note(f"Värmen igång ({'via den äldre tjänsten' if old else f'{temp} °C'}), försök {attempt}")
                 got = climate.get("targetTemperature")
-                if not old and isinstance(got, (int, float)) and round(got) != temp:
-                    note(f"Bilen tog inte emot {temp} °C. Den använder {round(got)} °C, som är inställt i bilen")
+                got = round(got) if isinstance(got, (int, float)) else None
+                note("Värmen igång" + (" via den äldre tjänsten" if old else f", du valde {temp} °C" + (f" och bilen visar {got} °C" if got is not None else ""))
+                     + (", försök 2" if attempt == 2 else ""))
+                if not old and got is not None and got != temp:
+                    note(f"Bilen tog inte emot {temp} °C. Den använder {got} °C, som är inställt i bilen")
                 if heaters:  # obekräftat på äldre 01
                     try:
                         await car.heat(True, heaters)
@@ -80,11 +82,14 @@ async def preheat(car, temp, wait=None, heaters=(), notify=None):
                     except Exception as e:
                         note(f"Ratt/sätesvärme misslyckades: {type(e).__name__}")
                 return True
+            if is_unlocked(climate):
+                reason = "bilen är olåst, lås den och försök igen"
+                break
             note(f"Försök {attempt}: kommandot skickat men värmen är inte igång")
         except Exception as e:
             reason = "inte inloggad hos Lynk" if type(e).__name__ in ("NotLoggedIn", "LynkCoAuthError") else "Lynk & Co svarar inte"
             note(f"Försök {attempt} misslyckades: {type(e).__name__}")
-    note("VARNING: förvärmningen startade inte")
+    note(f"VARNING: förvärmningen startade inte ({reason})")
     if notify:
         await notify(f"Förvärmningen startade inte ({reason}).")
     return False

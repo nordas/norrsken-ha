@@ -238,5 +238,9 @@ def refused(e):
 def is_active(climate):
     return str((climate or {}).get("status") or "").upper().startswith("ACTIVE")
 
+def is_unlocked(climate):
+    """Bilen värmer inte när den är olåst."""
+    return str((climate or {}).get("status") or "").upper() == "DISABLED_UNLOCKED_CAR"
+
 def is_driving(climate):
     return str((climate or {}).get("status") or "").upper().startswith("DRIVE")
