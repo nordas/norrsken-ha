@@ -122,13 +122,10 @@ GROUPS = [
 # Sådant som ingen av de genomgångna kopplingarna har en väg till.
 UNREACHABLE = [
     ("Starta en mjukvaruuppdatering av bilen", "Lynk & Co skickar ut dem. Installationen godkänns på bilens skärm."),
-    ("Skicka ett resmål till bilens navigator", "Lynks egen app kan det under Ruttplanerare. Kommandot den använder är inte känt här ännu."),
     ("Läsa felkoder (P-, B-, C- och U-koder)", "Lynk & Co skickar dem inte. Varningar som bilen rapporterar visas under Bil. Själva koderna kräver en OBD-läsare i bilen eller en verkstad."),
     ("Byta körläge, bromsåtervinning eller förarstöd", "Ställs in på bilens skärm."),
     ("Se kamerorna", "Ses på bilens skärm."),
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),
-    ("Ställa bilens egen laddtimer", "Lynks egen app kan det på vissa modeller. Kommandot är inte känt här ännu."),
-    ("Förvärma batteriet", "Lynks egen app har det för schemalagda resor på vissa modeller. Kommandot är inte känt här ännu."),
     ("Köra med mobilen som nyckel och dela bilen", "Finns bara i Lynks egen app."),
 ]
 

@@ -209,10 +209,10 @@ class LynkCoAPI:
             "Content-Type": "application/json",
         }
 
-    async def _request(self, method: str, url: str, **kwargs) -> dict:
+    async def _request(self, method: str, url: str, extra: dict | None = None, **kwargs) -> dict:
         token = self._access_token
         path = _extract_path(url)
-        headers = self._build_headers(url)
+        headers = {**self._build_headers(url), **(extra or {})}
         async with self._session.request(
             method, url, headers=headers, timeout=REQUEST_TIMEOUT, **kwargs
         ) as resp:
@@ -233,7 +233,7 @@ class LynkCoAPI:
                 # in flight or while waiting for the lock: then a retry is enough.
                 if self._access_token == token:
                     await self._refresh_tokens_locked()
-        headers = self._build_headers(url)
+        headers = {**self._build_headers(url), **(extra or {})}
         async with self._session.request(
             method, url, headers=headers, timeout=REQUEST_TIMEOUT, **kwargs
         ) as retry:
@@ -488,6 +488,40 @@ class LynkCoAPI:
     async def set_charge_limit(self, vin: str, percent: int) -> dict:
         url = f"{COMMAND_BASE}/vehicle/{vin}/command/set_charge_limit"
         return await self._request("POST", url, params={"percent": percent})
+
+    # Paths and fields below are from https://github.com/b12e/ha_lynkco_2025/issues/16 and unconfirmed on a 2022 01
+
+    async def _schedule(self, vin: str, name: str, **kwargs) -> dict:
+        """The command gateway first; the thread also mentions the same names under love/v1."""
+        try:
+            return await self._request("POST", f"{COMMAND_BASE}/vehicle/{vin}/command/{name}", **kwargs)
+        except aiohttp.ClientResponseError as err:
+            if err.status not in (404, 405):
+                raise
+        return await self._request("POST", f"{LOVE_BASE}/vehicle/{vin}/{name}", **kwargs)
+
+    async def set_navigation(self, vin: str, destination: str) -> dict:
+        return await self._schedule(vin, "set_navigation", json={"destination": destination})
+
+    async def set_climate_schedule(self, vin: str, body: dict, zone: str) -> dict:
+        return await self._schedule(vin, "set_climate_schedule", json=body, extra={"X-Time-Zone": zone})
+
+    async def stop_climate_schedule(self, vin: str) -> dict:
+        return await self._schedule(vin, "stop_climate_schedule")
+
+    async def set_charge_schedule(self, vin: str, body: dict) -> dict:
+        return await self._schedule(vin, "set_charge_schedule", json=body)
+
+    async def stop_charge_schedule(self, vin: str, cycle: bool) -> dict:
+        return await self._schedule(vin, "stop_charge_schedule", params={"cycle": "true" if cycle else "false"})
+
+    async def get_scheduled_travel(self, vin: str) -> dict:
+        return await self._request("GET", f"{LOVE_BASE}/vehicle/{vin}/scheduled_travel")
+
+    async def set_target_temperature(self, vin: str, temp: int) -> dict:
+        return await self._request(
+            "POST", f"{LOVE_BASE}/vehicle/{vin}/user_preferences", json={"targetTemperature": float(temp)}
+        )
 
     async def start_charging(self, vin: str) -> dict:
         return await self._request(

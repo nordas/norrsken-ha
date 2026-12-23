@@ -50,6 +50,7 @@ Slå på "Visa i sidofältet" på appens sida i Home Assistant. En knapp på en 
 - Den äldre (`lynk/legacy.py`) byggdes för 01 före 2025 och ger däcktryck, 12 V, service, vätskor, lampor och utetemperatur, samt motorstart. Samma inloggning används. Svarar den inte visas orsaken under Bil, Allt bilen lämnar, och den provas igen efter en timme. Resten av appen påverkas inte.
 - Startar inte värmen på första försöket görs det andra via den äldre tjänsten.
 - "Allt bilen lämnar" visar även fält som saknar beskrivning i `inventory.py`.
+- Resmål till bilen, schema med batterivärme och laddschema använder kommandon ur https://github.com/b12e/ha_lynkco_2025/issues/16. De är obekräftade på 01 före 2025. En ägare av en 01 uppger att resmålet inte kom fram.
 - Bekräftat av ägare på 01 före 2025: lås, blinka, tuta och förvärmning. Övriga reglage är obekräftade.
 
 ## Mjukvara

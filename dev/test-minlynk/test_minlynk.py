@@ -565,3 +565,65 @@ def test_api_does_not_reclaim_when_hands_off(monkeypatch):
             with pytest.raises(aiohttp.ClientResponseError): await a._request("GET", url)
             assert claims
     asyncio.run(go())
+
+def test_send_to_car():
+    async def t(c, api, posts):
+        async def post(path, **b): return (await c.post("/api/car/" + path, json=b)).status
+        assert await post("route", to=" ") == 400 and await post("route", to="Storgatan 1, Gällivare") == 200
+        assert api.calls[-1] == ("set_navigation", "Storgatan 1, Gällivare")
+        plan = {"time": "07:30", "occurrence": "WEEKDAYS", "cabin": False, "battery": True}
+        for bad in ({"time": "24:00"}, {"occurrence": "X"}, {"battery": False}):
+            assert await post("climate", **{**plan, **bad}) == 400
+        assert await post("climate", **plan) == 200
+        assert api.calls[-1] == ("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": "07:30", "occurrence": "WEEKDAYS"}, "Europe/Stockholm")
+        s = await (await c.get("/api/car/schedules")).json()
+        assert s["climate"]["confirmed"] is False
+        async def travel(vin): return {"schedules": [{"startTime": "07:30"}]}
+        api.get_scheduled_travel = travel
+        assert (await (await c.get("/api/car/schedules")).json())["climate"]["confirmed"] is True
+        assert await post("charge", start="22:00", end="22:00", limit=True, cycle=True) == 400
+        assert await post("charge", start="22:00", end="06:00", limit=True, cycle=False) == 200
+        assert await post("charge", on=False) == 200 and api.calls[-1] == ("stop_charge_schedule", False)
+        assert await post("climate", on=False) == 200 and api.calls[-1][0] == "stop_climate_schedule"
+        assert await (await c.get("/api/car/schedules")).json() == {}
+        async def no(vin, to): raise aiohttp.ClientResponseError(None, (), status=404)
+        api.set_navigation = no
+        assert await post("route", to="Hem") >= 400
+        assert "kod 404" in store.load("log.json", [])[0]["text"]
+    with_app(t)
+
+def test_temperature_is_also_set_on_the_account():
+    async def t(c, api, posts):
+        api.data["climate"]["targetTemperature"] = 22
+        await c.get("/api/status")
+        await c.app_car.start(22)
+        assert [x[0] for x in api.calls] == ["start_conditioning"]
+        await c.app_car.start(18)
+        assert api.calls[1:] == [("set_target_temperature", 18), ("start_conditioning", 18)]
+        async def no(vin, t): raise aiohttp.ClientResponseError(None, (), status=403)
+        api.set_target_temperature = no
+        await c.app_car.start(19)
+        assert api.calls[-1] == ("start_conditioning", 19)  # nekad inställning stoppar inte värmen
+    with_app(t)
+
+def test_schedule_paths_and_headers(monkeypatch):
+    from aiohttp import web
+    from lynk import api as lynk
+    async def go():
+        seen = []
+        async def handler(r):
+            seen.append((r.path, r.headers.get("X-Time-Zone"), r.query_string, await r.json() if r.can_read_body else None))
+            return web.Response(status=404) if "/command/" in r.path and "climate" in r.path else web.json_response({})
+        app = web.Application(); app.router.add_route("*", "/{x:.*}", handler)
+        async with TestServer(app) as srv, aiohttp.ClientSession() as s:
+            root = str(srv.make_url("/")).rstrip("/")
+            monkeypatch.setattr(lynk, "COMMAND_BASE", root + "/kom"); monkeypatch.setattr(lynk, "LOVE_BASE", root + "/love")
+            a = lynk.LynkCoAPI(s, "a.e30.b", "r", "d", None)
+            await a.set_climate_schedule("V", {"a": 1}, "Europe/Stockholm")
+            await a.stop_charge_schedule("V", True)
+            await a.set_navigation("V", "Hem")
+        assert seen == [("/kom/vehicle/V/command/set_climate_schedule", "Europe/Stockholm", "", {"a": 1}),
+                        ("/love/vehicle/V/set_climate_schedule", "Europe/Stockholm", "", {"a": 1}),
+                        ("/kom/vehicle/V/command/stop_charge_schedule", None, "cycle=true", None),
+                        ("/kom/vehicle/V/command/set_navigation", None, "", {"destination": "Hem"})]
+    asyncio.run(go())

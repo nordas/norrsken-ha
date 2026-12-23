@@ -1,4 +1,4 @@
-import asyncio, csv, hmac, io, logging, os, re, time, uuid
+import asyncio, csv, hmac, io, json, logging, os, re, time, uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -249,6 +249,68 @@ async def confirm(app, action, job, sent):
 async def lock_state(r):
     """Hur det går med det senaste låskommandot."""
     return web.json_response({k: v for k, v in r.app["confirm"].items() if k != "task"})
+
+TIME = r"([01]\d|2[0-3]):[0-5]\d"
+OCCURRENCE = {"ONCE": "en gång", "WEEKDAYS": "vardagar", "WEEKEND": "helger", "DAILY": "varje dag"}
+
+async def to_car(r, text, name, *args):
+    """Skickar något till bilen som inte går att läsa tillbaka på ett säkert sätt, och skriver utfallet i loggen."""
+    try:
+        await r.app["car"].command(name, *args)
+    except aiohttp.ClientResponseError as e:
+        scheduler.note(f"{text}: nekades av Lynk & Co (kod {e.status})")
+        raise
+    scheduler.note(f"{text}: Lynk & Co tog emot")
+
+async def car_route(r):
+    to = str((await r.json()).get("to") or "").strip()
+    if not 2 <= len(to) <= 200:
+        raise UserError("Skriv ett resmål först.")
+    await to_car(r, "Resmål till bilen", "set_navigation", to)
+    return web.json_response({"ok": True})
+
+async def car_schedules(r):
+    """Det som senast skickades härifrån. confirmed är sant bara när Lynk själv visar samma tid."""
+    sent = store.load("bilschema.json", {})
+    climate = sent.get("climate")
+    if climate:
+        try:
+            climate["confirmed"] = climate["startTime"] in json.dumps(await r.app["car"].scheduled())
+        except Exception as e:
+            logging.warning("bilens schema: %s", type(e).__name__)
+    return web.json_response(sent)
+
+async def car_climate(r):
+    b, sent = await r.json(), store.load("bilschema.json", {})
+    if b.get("on") is False:
+        await to_car(r, "Schemat för klimat i bilen, borttaget", "stop_climate_schedule")
+        sent.pop("climate", None)
+    else:
+        cabin, battery, when = b["cabin"] is True, b["battery"] is True, b["occurrence"]
+        if not re.fullmatch(TIME, b["time"]) or when not in OCCURRENCE:
+            raise UserError("Ange avresetid.")
+        if not (cabin or battery):
+            raise UserError("Välj kupén, batteriet eller båda.")
+        body = {"preCondition": cabin, "batteryPreheating": battery, "startTime": b["time"], "occurrence": when}
+        what = " och ".join(x for x, on in (("kupé", cabin), ("batteri", battery)) if on)
+        await to_car(r, f"Schema i bilen, {what} {b['time']} {OCCURRENCE[when]}", "set_climate_schedule", body, "Europe/Stockholm")
+        sent["climate"] = body
+    store.save("bilschema.json", sent)
+    return web.json_response({"ok": True})
+
+async def car_charge(r):
+    b, sent = await r.json(), store.load("bilschema.json", {})
+    if b.get("on") is False:
+        await to_car(r, "Laddschemat i bilen, borttaget", "stop_charge_schedule", (sent.get("charge") or {}).get("cycle", True))
+        sent.pop("charge", None)
+    else:
+        if not all(re.fullmatch(TIME, b[k]) for k in ("start", "end")) or b["start"] == b["end"]:
+            raise UserError("Ange när laddningen ska börja och sluta.")
+        body = {"cycleStartTime": b["start"], "cycleEndTime": b["end"], "useBatteryLimit": b["limit"] is True, "cycle": b["cycle"] is True}
+        await to_car(r, f"Laddschema i bilen {b['start']}–{b['end']}", "set_charge_schedule", body)
+        sent["charge"] = body
+    store.save("bilschema.json", sent)
+    return web.json_response({"ok": True})
 
 CHARGER_KM = 60
 
@@ -525,7 +587,8 @@ def make_app(key, car=None, ha=None):
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
                     web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
-                    web.post("/api/route", plan), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
+                    web.post("/api/route", plan), web.post("/api/car/route", car_route), web.get("/api/car/schedules", car_schedules),
+                    web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),

@@ -209,6 +209,9 @@ class Car:
     async def command(self, name, *args):
         await self._call(lambda: getattr(self.api, name)(self.vin, *args))
 
+    async def scheduled(self):
+        return await self._call(lambda: self.api.get_scheduled_travel(self.vin))
+
     async def vehicle_data(self):
         return await self._call(lambda: self.api.get_vehicle_data(self.vin))
 
@@ -216,6 +219,13 @@ class Car:
         return await self._call(lambda: self.api.get_climate_state(self.vin))
 
     async def start(self, temp):
+        """Bilen kan använda temperaturen på kontot i stället för den i kommandot, så den ställs också in när den skiljer sig."""
+        now = (store.load("last.json", {}).get("climate") or {}).get("targetTemperature")
+        if isinstance(now, (int, float)) and round(now) != temp:
+            try:
+                await asyncio.wait_for(self._call(lambda: self.api.set_target_temperature(self.vin, temp)), 6)
+            except Exception as e:  # obekräftat på 2022 års bil, får inte stoppa värmen
+                logging.getLogger("bil").warning("temperaturen på kontot: %s", type(e).__name__)
         await self._call(lambda: self.api.start_conditioning(self.vin, temp))
 
     async def stop(self):
