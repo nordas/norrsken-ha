@@ -9,7 +9,7 @@ VALUES = {"LOCKED": "låst", "UNLOCKED": "olåst", "OPEN": "öppen", "CLOSED": "
           "NOT_CHARGING": "laddar inte", "FULLY_CHARGED": "fulladdad", "DISCONNECTED": "ej ansluten", "CONNECTED": "ansluten",
           "ACTIVE": "på", "INACTIVE": "av", "DISABLED": "finns inte", "ACTIVE_HEATING": "värmer", "ACTIVE_COOLING": "kyler",
           "RUNNING": "igång", "OFF": "av", "ON": "på", "ENGINE_RUNNING": "igång", "ENGINE_OFF": "av", "NORMAL": "normal",
-          "LOW": "låg", "HIGH": "hög", "PETROL": "bensin", "GASOLINE": "bensin", "NO_WARNING": "ingen varning", "OK": "ok",
+          "LOW": "låg", "HIGH": "hög", "PETROL": "bensin", "GASOLINE": "bensin", "NO_WARNING": "ingen varning", "NO_FAULT": "inget fel", "FAULT": "fel", "NOT_DEPLOYED": "inte utlösta", "DEPLOYED": "utlösta", "OK": "ok",
           "CHARGER_CONNECTION_DISCONNECTED": "ej ansluten", "CHARGER_CONNECTION_CONNECTED_WITH_POWER": "ansluten med ström",
           "CHARGER_CONNECTION_CONNECTED_WITHOUT_POWER": "ansluten utan ström", "CHARGER_CONNECTION_FAULT": "fel",
           "CHARGER_CONNECTION_POWER_AVAILABLE_BUT_NOT_ACTIVATED": "ansluten, laddar inte", "CHARGER_CONNECTION_INIT": "startar",
@@ -30,7 +30,7 @@ def text(v, unit=None):
         try:
             v = float(v)
         except ValueError:
-            pass
+            unit = unit if unit == "tid" else None  # en varning i stället för en siffra
     if unit == "%" and isinstance(v, (int, float)):
         v = pct(v)
     if unit == "bar" and isinstance(v, (int, float)):  # tjänsten anger kPa
@@ -139,13 +139,13 @@ def leaves(v, path=""):
     else:
         yield path, v
 
-FINE = {"OK", "NORMAL", "NO_WARNING", "NO_FAILURE", "NO_FAULT", "NO_ERROR", "GOOD", "INACTIVE", "OFF", "ON", "CLOSED"}
+FINE = {"NOT_DEPLOYED", "OK", "NORMAL", "NO_WARNING", "NO_FAILURE", "NO_FAULT", "NO_ERROR", "GOOD", "INACTIVE", "OFF", "ON", "CLOSED"}
 
 def warnings(s):
     """Det bilen rapporterar som avviker: servicevarningar, oljenivå, krockkuddar, lampor och Lynks egen varningslista."""
     out = []
     watch = [(n, p) for title, rows in GROUPS if title in ("Däck, 12 V och service", "Lampor", "Bränsle och förbrukning") for n, paths, unit in rows
-             if unit is None for p in paths.split("|") if p.startswith("old.") and not p.endswith("fuelType")]
+             if unit in (None, "bar") for p in paths.split("|") if p.startswith("old.") and not p.endswith("fuelType")]
     for name, path in watch:
         v = dig(s, *path.split("."))
         if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE:

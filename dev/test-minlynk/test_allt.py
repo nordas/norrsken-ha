@@ -186,3 +186,24 @@ def test_warnings():
          "vehicle": {"statusAndWarnings": {"brake": "WARNING", "ok": False, "updatedAt": "2026-12-22T10:00:00Z"}}}
     assert inventory.warnings(s) == ["Oljenivå: låg", "Bromsljus: failure", "brake: warning"]
     assert inventory.warnings({"vehicle": {"statusAndWarnings": None}}) == [] and inventory.warnings({}) == []
+
+def test_values_as_the_2022_car_sends_them():
+    import inventory, monitor
+    raw = {"record": {"battery": {"voltage": 142}, "maintenanceStatus": {"serviceWarningStatus": "SERVICE_WARNING_STATUS_NORMAL", "engineOilLevelStatus": "ENGINE_OIL_LEVEL_STATUS_NORMAL"}},
+           "shadow": {"vrs": {"airbagStatus": {"srsStatus": "SRS_STATUS_NOT_DEPLOYED"}, "vehicleTyresStatus": {"driverFrontTyre": {"pressure": "NO_WARNING"}}},
+                      "vms": {"bulbStatus": {"stopAny": "BULB_STATUS_NO_FAULT", "lowBeamLeft": "BULB_STATUS_FAULT"}}}}
+    old = {k: legacy.readable(legacy.clean(v)) for k, v in raw.items()}
+    assert inventory.warnings({"old": old}) == ["Halvljus vänster: fel"]
+    old["shadow"]["vrs"]["vehicleTyresStatus"]["driverFrontTyre"]["pressure"] = "LOW"
+    assert "Däck förarsidan fram: låg" in inventory.warnings({"old": old})
+    rows = {r["name"]: r["value"] for g in inventory.inventory({"old": old})["groups"] for r in g["rows"]}
+    assert rows["12 V spänning"] == "14.2 V".replace(".", ",") and rows["Krockkuddar"] == "inte utlösta"
+    assert legacy.readable({"battery": {"voltage": 12.6}})["battery"]["voltage"] == 12.6
+
+def test_preheat_without_extra_heat(server):
+    async def t(old, state):
+        await old.climate_start("V", "HIGH", 30, False)
+        assert state["seen"][-1][2]["heatItems"] == []
+        await old.climate_start("V")
+        assert state["seen"][-1][2]["heatItems"] == ["ALL"]
+    server(t)

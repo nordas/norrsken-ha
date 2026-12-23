@@ -4,7 +4,7 @@ Samma inloggning som i api.py: validate-session lämnar en egen nyckel (cccToken
 Adresser och meddelanden är hämtade från TobiasLaross/Hass-Lynk-Co och Donkie/Hass-Lynk-Co. Till skillnad från dem
 kontrolleras servrarnas certifikat här, eftersom nyckeln kan låsa upp bilen. Går ett certifikat inte att verifiera på vanligt sätt
 kan ägaren välja att lita på just det (inställningen old_trust). Då sparas dess fingeravtryck, och bara det godtas sedan."""
-import asyncio, hashlib, ssl, time, uuid
+import asyncio, hashlib, re, ssl, time, uuid
 from urllib.parse import urlsplit
 import aiohttp
 from .api import _decode_jwt_claims
@@ -44,6 +44,21 @@ def explain(e):
     if isinstance(e, aiohttp.ClientResponseError):
         return f"Den äldre tjänsten nekade ({e.status})."
     return f"Den äldre tjänsten svarar inte ({type(e).__name__})."
+
+def clean(v):
+    """ENGINE_OIL_LEVEL_STATUS_NORMAL blir NORMAL, så att värdena går att jämföra och översätta."""
+    if isinstance(v, dict):
+        return {k: clean(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [clean(x) for x in v]
+    return re.sub(r"^[A-Z0-9_]*?_STATUS_(?=[A-Z])", "", v) if isinstance(v, str) else v
+
+def readable(record):
+    """12 V-spänningen kommer i tiondels volt från 2022 års bil (142 = 14,2 V)."""
+    b = record.get("battery")
+    if isinstance(b, dict) and isinstance(b.get("voltage"), (int, float)) and 60 < b["voltage"] < 200:
+        b["voltage"] = b["voltage"] / 10
+    return record
 
 class Legacy:
     def __init__(self, session, api):
@@ -114,7 +129,7 @@ class Legacy:
             await self._key()
             res = await asyncio.gather(*(self._auth("GET", f"{DATA}/{vin}/data/{k}") for k in ("record", "shadow")),
                                        return_exceptions=True)
-            out = {k: v for k, v in zip(("record", "shadow"), res) if isinstance(v, dict) and v}
+            out = {k: readable(clean(v)) for k, v in zip(("record", "shadow"), res) if isinstance(v, dict) and v}
             if not out:
                 raise next((e for e in res if isinstance(e, Exception)), LegacyError("Den äldre tjänsten har inga uppgifter om bilen."))
         except Exception as e:
@@ -135,8 +150,9 @@ class Legacy:
         except Exception as e:
             raise LegacyError(explain(e)) from e
 
-    async def climate_start(self, vin, level="HIGH", minutes=30):
-        await self._command(vin, "climate", {**ONCE, "command": "START", "climateLevel": level, "heatItems": ["ALL"],
+    async def climate_start(self, vin, level="HIGH", minutes=30, extra=True):
+        """extra=False skickar en tom värmelista. Obeprövat: tanken är att bakruta och säten då förblir av."""
+        await self._command(vin, "climate", {**ONCE, "command": "START", "climateLevel": level, "heatItems": ["ALL"] if extra else [],
                                              "durationInSeconds": minutes * 60})
 
     async def climate_stop(self, vin):

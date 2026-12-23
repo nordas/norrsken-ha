@@ -197,6 +197,8 @@ async def run_cmd(r, b):
             args = [b.get("level", "HIGH"), int(b.get("minutes", 30))]
             if args[0] not in ("LOW", "MEDIUM", "HIGH") or not 1 <= args[1] <= 30:
                 raise ValueError
+            if b.get("extra") is False:
+                args.append(False)
         await car.old_command(OLD_COMMANDS[action], *args)
     elif action in ("heaters_on", "heaters_off"):
         zones = b.get("zones")

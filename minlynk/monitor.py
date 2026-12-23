@@ -91,6 +91,8 @@ def entities(s):
                                      ("forare_bak", "driverRearTyre", "förarsidan bak"), ("passagerare_bak", "passengerRearTyre", "passagerarsidan bak"))]
     out = []
     for entity, value, name, unit, cls, kind in rows:
+        if kind == "measurement" and isinstance(value, str):  # till exempel däckvarning i stället för tryck
+            unit = cls = kind = None
         if value is None:
             continue
         a = {"friendly_name": "Lynk " + name, "unit_of_measurement": unit, "device_class": cls, "state_class": kind,
