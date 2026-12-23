@@ -256,3 +256,19 @@ test('a match recording is kept a week (to watch later); a pause a day', () => {
   assert.equal(tsbuf._keep().match, 7 * 86400e3);
   assert.equal(tsbuf._keep().pause, 86400e3);
 });
+
+test('AirPlay of live through memory: a piece keeps its clock time as the list slides, whatever its length', async () => {
+  const tsbuf = require('../lib/tsbuf');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsk-pdt-'));
+  const s = { id: 'pppp1111', dir, started: Date.now() - 60e3, done: false, ring: true, maxMin: 360 };
+  const at = (n) => new Date(1.8e12 + n * 2400).toISOString().replace('Z', '+0000'); // ffmpeg's own form
+  const list = (from) => '#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:3\n#EXT-X-MEDIA-SEQUENCE:' + from + '\n#EXT-X-MAP:URI="init.mp4"\n' +
+    [0, 1, 2, 3, 4, 5].map(i => '#EXTINF:2.400000,\n#EXT-X-PROGRAM-DATE-TIME:' + at(from + i) + '\np0000' + (from + i) + '.m4s\n').join('');
+  const first = () => /PROGRAM-DATE-TIME:(\S+)/.exec(tsbuf.livePlaylist([s], '/pause'))[1];
+  for (const from of [0, 3]) {
+    fs.writeFileSync(path.join(dir, 'index.m3u8'), list(from));
+    assert.equal(Date.parse(first()), 1.8e12 + from * 2400);
+    assert.doesNotMatch(await tsbuf.playlist(s, '/pause'), /PROGRAM-DATE-TIME/, 'the other players get it as before');
+  }
+  fs.rmSync(dir, { recursive: true });
+});

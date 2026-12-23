@@ -145,7 +145,7 @@
     this.els = items.map(function (it, i) {
       var e;
       if (it.avatar) {
-        e = h('div', { class: 'avatar' }, [h('b', { style: 'background:' + it.avatar, text: (it.label || '?').charAt(0).toUpperCase() }), NS.icon('down')]);
+        e = h('div', { class: 'avatar' }, [NS.avatar(it.avatar, 'b'), NS.icon('down')]);
         self.el.appendChild(e);
       } else {
         e = h('div', { class: 'nv' + (it.icon && !it.label ? ' icon' : '') }, [it.icon ? NS.icon(it.icon) : null, it.label || null]);

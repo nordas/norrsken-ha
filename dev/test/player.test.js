@@ -43,7 +43,7 @@ test('another device took the connection: the player says so, takes nothing back
   assert.equal(p.taken, true);
   assert.match(p.err, /annan enhet/);
   assert.equal(p.starts + p.recs, 0);
-  assert.equal(posts.length, 1);
+  assert.deepEqual(posts, ['api/pause/x/alive', 'api/pause/x/stop'], 'asked once, and let go of its own');
   p.onWatching({ recNow: true });
   p.onWatching({ matchOn: { title: 'Luleå – Färjestad', ch: { id: '101' } } });
   assert.deepEqual(p.plays, [], 'an answer from the server does not start it again');
@@ -145,6 +145,33 @@ test('another channel during AirPlay ends the stream that was made for the TV', 
   assert.equal(p.airPause, '');
 });
 
+test('another channel while the TV shows one made from a direct channel: the old stream ends, and no message about another device', async () => {
+  const p = player();
+  let ios = 0;
+  Object.assign(p, { tshift: null, onTv: true, airNative: true, airPause: 'gammal', video: {}, iosLive() { ios++; } });
+  NS.Player.prototype.startSource.call(p, 0);
+  assert.deepEqual([ios, p.airPause], [1, '']);
+  assert.deepEqual(posts, ['api/pause/gammal/stop']);
+});
+
+test('a press on AirPlay always tries, also right after a failed one; by itself at most once a minute', () => {
+  const p = player();
+  let tries = 0, picker = 0;
+  Object.assign(p, { tshift: null, kind: 'ts', airNative: false, _airLiveAt: Date.now(), lanify: () => 'http://tv/x', video: { webkitShowPlaybackTargetPicker() { picker++; } } });
+  const real = NS.api.post;
+  NS.api.post = () => { tries++; return new Promise(() => {}); };
+  try { p.airLiveHls(); assert.equal(tries, 0); p.airplay(); } finally { NS.api.post = real; }
+  assert.deepEqual([tries, picker], [1, 1]);
+});
+
+test('behind the message that another device took over, this one holds no stream on the server', () => {
+  const p = player();
+  Object.assign(p, { airPause: 'a3' });
+  p.takenOver();
+  assert.deepEqual(posts.sort(), ['api/pause/a3/stop', 'api/pause/x/stop']);
+  assert.equal(p.tshift, null);
+});
+
 test('an error while watching a pause recording: "Försök igen" goes on from the same place; live passed on lets go of the server', () => {
   const p = player();
   Object.assign(p, { tshift: { mode: 'rec', id: 'r', url: 'u', playing: true }, video: { currentTime: 600 }, at: -1,
@@ -218,4 +245,26 @@ test('live through the server that is gone there starts again at once, but not w
       assert.deepEqual([lost, p.tshift.lost], [paused ? 0 : 1, true]);
     }
   } finally { NS.api.post = real; }
+});
+
+test('AirPlay stays with a picture: HLS from the server is chosen, a short "off" is not the end, a real one is', () => {
+  const p = player();
+  Object.assign(p, { live: false, onTv: true, si: 0, sources: [{ kind: 'file', direct: true }, { kind: 'file' }, { kind: 'remux' }] });
+  p.airPick();
+  assert.equal(p.si, 2);
+  assert.equal(p.airList('/pause/ab/index.m3u8?v=77&edge=1'), '/pause/ab/live.m3u8?v=77');
+  assert.equal(p.airList('/rx/play.m3u8?t=1'), '/rx/play.m3u8?t=1');
+  const v = { webkitCurrentPlaybackTargetIsWireless: true };
+  let backs = 0;
+  Object.assign(p, { video: v, airNative: true, hls: null, kind: 'native', airBack() { backs++; } });
+  const run = [];
+  const old = ctx.setTimeout;
+  ctx.setTimeout = (f) => { run.push(f); return 1; };
+  try {
+    p.airState(false); run.pop()(); // on again by then
+    assert.deepEqual([backs, p.onTv], [0, true]);
+    v.webkitCurrentPlaybackTargetIsWireless = false;
+    p.airState(false); run.pop()();
+    assert.deepEqual([backs, p.onTv], [1, false]);
+  } finally { ctx.setTimeout = old; }
 });

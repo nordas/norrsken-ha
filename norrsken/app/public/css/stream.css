@@ -338,6 +338,13 @@ html.noar .ep-thumb { height: 73px; }
 .channel-logo > span { font-size: 11px; line-height: 1.2; overflow: hidden; }
 .hero-note { font-size: 15px; font-weight: 600; text-align: center; margin: 0 0 12px; color: #fff; text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8); }
 
+/* a phone on its side (and a small iPad window): the menu, the search and the profile on one line without colliding */
+@media (min-width: 641px) and (max-width: 900px) {
+  .ns2:not(.tv) .clock { display: none; }
+  .ns2:not(.tv) .brand-group { gap: 18px; }
+  .ns2:not(.tv) .desktop-nav { gap: 14px; }
+  .ns2:not(.tv) .ns2-main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+}
 /* ------------------------------------------------------------------ the phone, as the phone apps look */
 @media (max-width: 640px) {
   .ns2 .ns2-main { background: linear-gradient(180deg, #2c1d22 0, #1a1517 420px, var(--bg-base) 760px); }

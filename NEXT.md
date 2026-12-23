@@ -1,4 +1,13 @@
-# Norrsken – överlämning (1.21.0, 23 dec 2026)
+# Norrsken – överlämning (1.22.0, 23 dec 2026)
+
+## Nytt i 1.22.0: emoji som profilbild, AirPlay och layout
+- Varje profil kan ha en emoji (`NS.pickEmoji`, `POST /api/profile/:id/emoji`, även i /setup). När man väljer profil glider bilden upp till sin plats på startsidan (`NS.enterProfile`, `NS.flyFrom`).
+- AirPlay: nästa avsnitt, nytt ljudspår och kanalbyte under AirPlay stannar i Safaris egen spelare och får spellistan som tv:n klarar (`Player.airState/airPick/airList/tvUrl`). Förut föll de tillbaka till hls.js, som bara ger ljud på tv:n.
+- iMac: spelaren har en AirPlay-knapp. Live på Macen går genom servern så länge AirPlay är på.
+- Livelistan anger varje bits egen klockslag (ffmpeg `program_date_time`), så tiden glider inte.
+- Layout: inget krockar på en liggande iPhone eller i iMac-spelaren, och flikraden visar profilbilden.
+- Prestanda (Chromium, 4 gånger strypt processor, 12 000 filmer och 4 000 serier): sidbyten under 0,2 s och jämn rullning.
+- AirPlay är bara provat med simulerade Safari-funktioner.
 
 ## Nytt i 1.21.0: samma kanal på flera enheter genom en ström
 - Servern läser kanalen en gång (relät i minnet) och varje enhet är en tittare på den: `tsbuf.join/leave/sharedOn/renew`, id `<session>.<tittare>`. Sista tittaren som går avslutar strömmen.
