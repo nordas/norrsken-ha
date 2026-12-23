@@ -1139,7 +1139,7 @@
     this.el.appendChild(h('h1', { text: 'Inställningar' }));
     this.items = [
       { id: 'profile', icon: 'user', label: 'Byt profil' },
-      { id: 'team', icon: 'live', label: 'Favoritlag' },
+      { id: 'team', icon: 'star', label: 'Favoritlag' },
       { id: 'subs', icon: 'sub', label: 'Undertexter' },
       { id: 'refresh', icon: 'refresh', label: 'Uppdatera utbudet' },
       { id: 'phone', icon: 'phone', label: 'Ändra i mobilen' },

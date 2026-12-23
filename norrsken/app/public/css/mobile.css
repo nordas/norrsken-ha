@@ -6,7 +6,7 @@ html.m .screen { position: fixed; }
 html.m .screen.m-screen { position: relative; inset: auto; min-height: 100vh; overflow: visible; }
 html.m .m-screen > .ambient { position: fixed; }
 html.m body { font-size: 15px; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
-html.m button:not(.ns2 *) { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+/* plain buttons (not the new design's) are reset by a rule mobile.js puts in front of this file */
 html.m .browse::after, html.m .detail::after { display: none; }
 
 .m-screen { background: var(--bg); }
@@ -146,7 +146,7 @@ html.m .dialog p { font-size: 15px; }
 html.m .dialog .btns { flex-wrap: wrap; }
 html.m .btn { height: 44px; padding: 0 18px; font-size: 15px; gap: 8px; }
 html.m .btn svg { font-size: 18px; }
-html.m .toast { font-size: 14px; padding: 12px 18px; bottom: calc(24px + env(safe-area-inset-bottom)); }
+html.m .toast { white-space: normal; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; font-size: 14px; padding: 12px 18px; bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* player on touch screens */
 .player.touch .osd .ttl { left: 64px; top: calc(16px + env(safe-area-inset-top)); right: 64px; }
@@ -162,6 +162,7 @@ html.m .toast { font-size: 14px; padding: 12px 18px; bottom: calc(24px + env(saf
 .player.touch .tmid .tplay { width: 72px; height: 72px; font-size: 40px; background: rgba(0,0,0,.35); }
 .player.touch .osd:not(.on) .tbtn, .player.touch .osd:not(.on) .btn { pointer-events: none; }
 .player.touch .center .big-icon { display: none; }
+.player.touch.still:not(.buffering) .center .big-icon.on { display: grid; width: 72px; height: 72px; font-size: 30px; }
 .player.touch .osd .bar { left: 20px; right: 20px; bottom: calc(68px + env(safe-area-inset-bottom)); height: 4px; pointer-events: auto; padding: 14px 0; box-sizing: content-box; margin-top: -14px; }
 .player.touch .osd .bar .rail2 { top: 14px; bottom: 14px; }
 .player.touch .osd .bar .knob { width: 16px; height: 16px; margin: -8px 0 0 -8px; }

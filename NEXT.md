@@ -1,20 +1,23 @@
-# Norrsken – överlämning (version 1.10.0 på dev, 23 okt 2026)
+# Norrsken – överlämning (1.21.0, 23 dec 2026)
 
-## Nytt i 1.9.0–1.10.0 (dev, inte på main än)
-- 1.9.0: muskontroller, "Föreslaget för dig", gillar/inte för mig.
-- Ljudspårsbyte i alla lägen: hls.js-renditioner, skärmens egna spår (video.audioTracks) när filen spelas direkt, annars servern (a=N). Under AirPlay byts spåret i Safaris egen spelare. Testat i Chromium med och utan inbyggda spår.
-- Undertexter: svenska förval per profil (NS.pref sub, standard sv). Svenskt tal → bara tvingade. Byter man till utländskt ljud slås svenska på, tillbaka till svenska → av igen. Undertexten flyttas upp när knapparna syns.
-- Favoritlag (standard Luleå Hockey) överst på startsidan när tv-guiden visar match nu eller inom en timme (lib/sport.js), OK byter kanal. Väljs i inställningarna.
-- Streamingtjänster (Netflix, Max, Disney+, Prime Video) via TMDB-nyckel i /setup: sök, "Finns på …", "Öppna i appen", förslagsrad (lib/services.js). Kräver nyckel.
-- Paus på live-tv: kanaler med arkiv fortsätter från arkivet; övriga spelas in till disk på servern (lib/tsbuf.js, högst 30 min–3 h, slutar vid <1,5 GB ledigt). Pausen överlever att tv-guiden öppnas. Inställning i /setup.
-- Otestat på riktig tv/iPhone: allt ovan. Kolla särskilt paus på riktig leverantör (H.264/TS) och ljudspår på Titan OS.
-- Domarrundor: användaren vill inte ha dem tills vidare.
+## Nytt i 1.21.0: samma kanal på flera enheter genom en ström
+- Servern läser kanalen en gång (relät i minnet) och varje enhet är en tittare på den: `tsbuf.join/leave/sharedOn/renew`, id `<session>.<tittare>`. Sista tittaren som går avslutar strömmen.
+- En enhet som spelar direkt från leverantören flyttar över när en annan öppnar kanalen (`/api/watching` svarar `share`, frågas var 2,5 s på konton med en ström). Varje sida har ett slumpat namn, `NS.dev`; sidor utan namn delar aldrig.
+- En annan kanal tar fortfarande över för alla. En lång paus spelas inte in medan någon annan tittar på samma kanal.
+- Provat i webbläsare mot en låtsasleverantör som bara släpper in en anslutning, inte mot den riktiga.
 
-## Läge just nu
-- Home Assistant (VM i VMware Fusion på iMacen, 192.168.85.51) slutade svara efter uppdatering till 1.8.5. Kolla först:
-  1. Svarar HA efter några minuter? Vad står i VM-konsolen?
-  2. Om HA blir snabbt när Norrsken stoppas: troligen minne. Misstänkt: EPG sparas 3 dygn bakåt sedan 1.8.0 (lib/epg.js `from = now - 3 * 86400e3`) → sänk till 1 dygn / bara kanaler med arkiv. Kolla VM:ens RAM.
-  3. Andra kandidater: bakgrundsindexering av skådespelare (provider.js startPeopleIndex), ffmpeg-sessioner.
+## Nytt i 1.20.0
+- Mobil och iPad: knapparna i detalj-, match- och kanalvyerna har fått tillbaka sin stil (en återställningsregel i mobile.css vann över den sedan 1.17.0; den läggs nu in av mobile.js före filen).
+- Tv: den valda raden och dess rubrik hamnar aldrig under sidhuvudet, i både gamla och nya webbläsare (`Stream.reveal`: mät skalan, anta den inte).
+- iMac: den nya designen skalas upp på stora skärmar (`applyScale`, högst 1,5×).
+- En annan enhet tar strömmen: spelaren säger det och stannar (`Player.recLost`), i stället för tusentals anrop. Servern minns varför en ström slutade (`tsbuf.taken`).
+- Ingen flyttas från en film till en match som är slut, redan är inspelad eller inte kan spelas in (`dueAny`, `dueMatch` i server.js).
+- Inställningar, Favoritlag och Nedladdningar i profilmenyn. App-ikon för hemskärmen (app.webmanifest).
+- Inställningar och historik överlever strömavbrott: skrivs klart till disk före bytet och har en kopia (`.bak`, lib/store.js).
+- Testerna i features.test.js går att köra när som helst på dygnet.
+
+## Otestat på riktig utrustning
+Philips-tv:n (Titan OS), AirPlay, riktig leverantör med en ström, H.264 i riktig Safari, ikonen på en riktig hemskärm.
 
 ## Buffring – vad mätningarna visat (loggraderna [remux] och [spelare …])
 - Servern packar om 20–50× realtid (h264), 4K HEVC ~1,5–3×. Första bild 1–6 s.
@@ -28,9 +31,9 @@
 ## Användarens krav
 - Felfritt på tv:n (Philips, Titan OS = bara HTML5-appar). 4K och flerkanalsljud ska fungera. Mobil och iMac (5K) också.
 - Alternativ som diskuterats: Android/Google TV-dosa med egen privat app (inbyggd spelare, inget omkodningssteg), "Spela i IINA" på Mac.
-- Pusha till main först när användaren sagt ja. Svara kort på svenska. Inga domarrundor (användarens önskan 23 okt).
+- Pusha till main först när användaren sagt ja. Svara kort på svenska. Granskning: se Oskars skill norrsken-forbattringsloop.
 
-## Kvar från domarrunda 4 (betyg 8/7/8 båda)
+## Kvar från en äldre granskning (okt 2026, kan vara åtgärdat)
 1. ~~Catch-up vid arkivslut~~ – klart i 1.8.6 (player.js cuEnded).
 2. ~~Player.deactivate~~ – klart i 1.8.6.
 3. Versionsval: reserv till item.id om item.vid inte startar; sortera versioner efter kvalitet i NS.bestVersion.
@@ -41,4 +44,4 @@
 8. Småsaker: gräns 36 h i guiden (move), position i catch-up, "I går", sökrutans text, PIN-etikett i inställningarna.
 
 ## Kod
-- Källa: norrsken/app (server.js, lib/, public/). Tester och mock-leverantör: dev/test (kopiera till app-mappen som test/, skapa testmedia med make-media.sh, kör `node --test test/*.test.js`, 40 st).
+- Källa: norrsken/app (server.js, lib/, public/). Tester och mock-leverantör: dev/test (kopiera till app-mappen som test/, skapa testmedia med make-media.sh, kör `node --test test/*.test.js`). Kör dem i norrsken/app.

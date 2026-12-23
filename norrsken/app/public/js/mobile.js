@@ -9,6 +9,14 @@
   NS.touch = !!touch;
   if (!NS.touch) return;
   document.documentElement.classList.add('m');
+  // Buttons start from nothing on a touch screen. The weakest rule there is (one element), before every stylesheet, so
+  // any class in them wins over it: with more weight it took the padding and colours from .m-btn, .m-set and others.
+  (function () {
+    var st = document.createElement('style');
+    st.textContent = 'button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }';
+    var ln = document.querySelector('link[rel="stylesheet"]');
+    if (ln) ln.parentNode.insertBefore(st, ln); else document.head.insertBefore(st, document.head.firstChild);
+  })();
 
   /* ---------------------------------------------------------------- browser back button = app back */
   var router = NS.router;
@@ -873,7 +881,7 @@
     NS.dl.refresh().then(paintDlV);
     var paintSet = function () { teamV.textContent = NS.teamNames(); subV.textContent = NS.pref('sub') ? NS.langName(NS.pref('sub')) : 'Av'; };
     body.appendChild(h('div', { class: 'm-sets' }, [
-      h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('live'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
+      h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('star'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickSubLang().then(function (ch) { if (ch) paintSet(); }); } }, [NS.icon('sub'), h('span', { text: 'Undertexter' }), subV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.router.push(new MDownloads()); } }, [NS.icon('download'), h('span', { text: 'Nedladdningar' }), dlV, NS.icon('right')])
     ]));
