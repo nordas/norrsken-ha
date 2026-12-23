@@ -127,6 +127,9 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <main class="tab" id="info">
 <div class="side"><img src="img/bil.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
 <div id="cards"></div>
+<section class="box ha" id="guardb"><div class="row" style="margin-top:0"><b style="flex:1">Vaktläge</b><button class="sw" id="gsw" role="switch" aria-label="Vaktläge"></button></div><div class="mut" id="gst"></div><div class="warn" id="glast" style="margin-top:6px"></div>
+<div class="mut" style="margin-top:8px">Läser av den låsta bilen ungefär varannan minut. Du får en notis om den låses upp, om något öppnas eller om den flyttas. Från notisen kan du blinka och tuta. Bilens kameror går inte att nå, så vakten ser inte om någon bara går förbi eller repar bilen.</div></section>
+<section class="box ha" id="keyb"><div class="row" style="margin-top:0"><b style="flex:1">Bilnyckel i mobilen</b><button class="sw" id="ksw" role="switch" aria-label="Bilnyckel i mobilen"></button></div><div class="mut" style="margin-top:8px">Lägger till skriptet Bilnyckel i Home Assistant. Kör det med Siri, en widget eller åtgärdsknappen. Då får din telefon en notis där du trycker Lås upp, och telefonen måste vara upplåst. Andra som använder Home Assistant kan köra skriptet, men bara din telefon får knappen.</div><div class="mut" style="margin-top:8px">Att starta bilen utan nyckel går bara med den digitala nyckeln i Lynks egen app.</div></section>
 <details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
 <section class="box"><b>Bilens namn hos Lynk</b><div class="row"><input id="cname" maxlength="30" placeholder="Till exempel Blå" aria-label="Bilens namn" style="flex:1;min-width:0"><button id="cnameb">Spara</button></div><div class="mut" style="margin-top:8px">Namnet visas i Lynks egen app. Inte provat på din bil än.</div></section>
 <section class="box"><b>Bilens mjukvara</b><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
@@ -420,7 +423,7 @@ function head(id){if(id!==cur){from=cur;cur=id}const h=id==='home',town=(S.locat
  else if(id==='map')btn($('right'),'search','Sök',()=>{scrollTo(0,0);$('to').focus({preventScroll:true})});
  else btn($('right'),id==='set'?null:'gear','Inställningar',()=>go('set'));
  btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('mset').showModal())}
-function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===(id==='charge'?'info':id)));say('');scrollTo(0,0);if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
+function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===(id==='charge'?'info':id)));say('');scrollTo(0,0);if(id==='info')guard().catch(()=>{});if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 $('trip').onclick=e=>{e.stopPropagation();go('map');$('plan').click()};
 // kommandon
@@ -503,11 +506,16 @@ const TRIALS=[['Bilen låst och nyckeln utanför',[
  ['level_one','Förvärmning, nivå 1','Kommandot i den nya tjänsten har ett fält för nivå. Vad siffrorna betyder är okänt.',level(1),1],['level_three','Förvärmning, nivå 3','Jämför med nivå 1.',level(3),1],
  ['battery','Förvärm batteriet','Lägg ett schema i bilen med Batteriet valt. Det är svårt att se. Jämför räckvidden på el med en lika kall morgon utan.','heat']]],
  ['Laddkabeln ansluten',[
- ['charge_stop','Stoppa laddning *','Laddlampan ska slockna.',()=>cmd('charge_stop')],['charge_start','Starta laddning','Laddlampan ska tändas.',()=>cmd('charge_start')],['limit','Laddningsgräns *','Välj en gräns och se om bilen visar den.','charge'],['charge_plan','Laddschema i bilen','Laddningen ska vänta till starttiden.','charge']]],
+ ['charge_stop','Stoppa laddning *','Laddlampan ska slockna.',()=>cmd('charge_stop')],['charge_start','Starta laddning','Går bara att prova när kabeln sitter i och bilen inte redan laddar.',()=>charging()?order('Starta laddning',async()=>['bad','Bilen laddar redan, så provet säger inget. Inget är skickat.']):cmd('charge_start')],['limit','Laddningsgräns *','Välj en gräns och se om bilen visar den.','charge'],['charge_plan','Laddschema i bilen','Laddningen ska vänta till starttiden.','charge']]],
  ['Bilen olåst, du sitter i den',[
  ['box_lock','Lås handskfacket *','Du väljer en kod med fyra siffror. Skriv upp den. Den sparas inte i appen.',()=>{const pin=prompt('Välj en kod med fyra siffror. Skriv upp den, för den kan behövas för att öppna handskfacket.');if(pin!=null)return cmd('glovebox_lock',{pin:pin.trim()})}],['box_open','Lås upp handskfacket *','Handskfacket ska gå att öppna.',()=>cmd('glovebox_unlock')]]],
  ['Bara läsning, inget händer i bilen',[['read_light','Laddlampans läge','Rutan visar vad Lynk svarar.',peek('light','Laddlampan')],['read_box','Handskfackets läge','Rutan visar vad Lynk svarar.',peek('glovebox','Handskfacket')]]]];
 let tried={};
+// Vaktläge och bilnyckel
+const GST={off:'Av',waiting:'Väntar på att bilen står låst och stilla',guarding:'Vaktar bilen',paused:'Pausat. Lynks egen app är inloggad, eller så svarar inte Lynk'};
+function guardUi(g){$('gsw').setAttribute('aria-checked',g.on);$('ksw').setAttribute('aria-checked',g.key);$('gst').textContent=g.on?GST[g.state]+(g.at?', avläst '+g.at:'')+'.':'Av.';$('glast').textContent=g.last?'Senaste larmet '+g.last.at+': '+g.last.text+'.':''}
+const guard=async()=>{if(H.ha)guardUi(await api('guard'))},flip=(id,path)=>{$(id).onclick=run(async()=>guardUi(await api(path,'PUT',{on:$(id).getAttribute('aria-checked')!=='true'})))};flip('gsw','guard');flip('ksw','key');
+setInterval(()=>{if(cur==='info'&&!document.hidden)guard().catch(()=>{})},30000);
 async function trials(got){tried=got||await api('tests');const sent=trials.sent??=new Set;
  $('trials').replaceChildren(...TRIALS.flatMap(([title,list])=>[el('h4',title),...list.map(([id,name,look,f,ask])=>{const d=el('div',null,'trial'),row=el('div',null,'row'),text=el('div'),r=tried[id],save=ok=>run(async()=>{sent.delete(id);await trials(await api('tests','PUT',{id,name:name.replace(' *',''),ok}))})();
   text.append(el('b',name),el('div',look,'mut'));if(r)text.append(el('div',(r.ok?'✓ Fungerade ':'✕ Hände inget ')+r.at,r.ok?'good':'warn'));

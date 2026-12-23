@@ -121,6 +121,29 @@ class Car:
         await self._tell(s)
         return s
 
+    async def watch(self):
+        """Lås, dörrar, position och larm för vaktläget. Tar inte sessionen. None när Lynks egen app har den."""
+        if self.api is None:
+            raise NotLoggedIn
+        token = HANDS_OFF.set(True)
+        try:
+            if not self.vin:
+                await self._find()
+            calls = {k: f for k, f in self._calls().items() if k in ("vehicle", "doors", "location")}
+            res = await asyncio.gather(*(f(self.vin) for f in calls.values()), return_exceptions=True)
+            if isinstance(res[list(calls).index("vehicle")], Exception):
+                raise res[list(calls).index("vehicle")]
+        except aiohttp.ClientResponseError as e:
+            if refused(e):
+                self.claimed = None
+                return None
+            raise
+        finally:
+            HANDS_OFF.reset(token)
+        s = {k: None if isinstance(v, Exception) else v for k, v in zip(calls, res)}
+        s["alarm"] = await self.old.alarm(self.vin) if self.old else None
+        return s
+
     def _merge(self, calls, res, began):
         s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
         if self.known_lock[0] > began and isinstance(s["vehicle"], dict):

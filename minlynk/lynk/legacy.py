@@ -140,6 +140,17 @@ class Legacy:
         self.error = None
         return out
 
+    async def alarm(self, vin):
+        """The car's own alarm state, only with a key that is still valid: fetching a new one would log Lynk's own app out."""
+        try:
+            if not self.token or _decode_jwt_claims(self.token).get("exp", 0) < time.time() + 60:
+                return None
+            headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+            data = await self._call("GET", f"{DATA}/{vin}/data/shadow", headers)
+            return ((data or {}).get("vls") or {}).get("alarmStatusData")
+        except Exception:
+            return None
+
     async def _command(self, vin, what, body):
         try:
             if not self.user:
