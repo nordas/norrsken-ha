@@ -243,6 +243,9 @@ class Car:
     async def vehicle_data(self):
         return await self._call(lambda: self.api.get_vehicle_data(self.vin))
 
+    async def charge_state(self):
+        return await self._call(lambda: self.api.get_charge_state(self.vin))
+
     async def climate(self):
         return await self._call(lambda: self.api.get_climate_state(self.vin))
 

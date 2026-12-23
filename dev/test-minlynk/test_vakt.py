@@ -83,3 +83,15 @@ def test_alarm_is_read_only_with_a_key_that_is_still_valid():
         old.token = jwt(time.time() + 3600)
         assert await old.alarm("V") == "ARMED" and len(asked) == 1
     asyncio.run(go())
+
+def test_log_says_whether_the_car_obeyed_the_charge_command():
+    async def t(c, api, posts):
+        for status, action, text in (("CHARGING", "charge_stop", "Stoppa laddning: bilen laddar fortfarande, så den lydde inte"),
+                                     ("CONNECTED", "charge_stop", "Stoppa laddning: bekräftad, bilen laddar inte"),
+                                     ("CHARGING", "charge_start", "Starta laddning: bekräftad, bilen laddar")):
+            async def state(vin): return {"batteryState": {"status": status}}
+            api.get_charge_state = state
+            assert (await c.post("/api/cmd", json={"action": action})).status == 200
+            await settle()
+            assert text in str(store.load("log.json", []))
+    with_app(t)

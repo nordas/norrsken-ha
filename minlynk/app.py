@@ -274,7 +274,26 @@ async def run_cmd(r, b):
         result["pending"] = True
     else:
         scheduler.note(f"{NAMES[action]}: skickad")
+    if action in ("charge_start", "charge_stop"):
+        if (old := r.app["charging"]):
+            old.cancel()
+        r.app["charging"] = scheduler.spawn(r.app["ha"].tasks, obeyed(r.app, action))
     return web.json_response(result)
+
+async def obeyed(app, action):
+    """Skriver i loggen om bilen gjorde som laddkommandot sa. Den kan ta emot kommandot och ändå fortsätta."""
+    want, status = action == "charge_start", None
+    for pause in (10, 15, 20, 30, 45):
+        await asyncio.sleep(pause * app["pace"])
+        try:
+            status = monitor.dig(await app["car"].charge_state(), "batteryState", "status")
+        except Exception as e:
+            logging.warning("laddningens läge: %s", type(e).__name__)
+            continue
+        if status and (status == "CHARGING") == want:
+            scheduler.note(f"{NAMES[action]}: bekräftad, bilen laddar" + ("" if want else " inte"))
+            return
+    scheduler.note(f"{NAMES[action]}: " + (("bilen laddar fortfarande" if not want else "bilen laddar inte") + ", så den lydde inte" if status else "bilens läge gick inte att läsa"))
 
 # Tätt i början, sedan glesare. Tillsammans ungefär en och en halv minut.
 CONFIRM_STEPS = (1, 1.5, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15)
@@ -766,6 +785,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
+    app["charging"] = None
     app["pace"], app["confirm"], app["trip"], app["supervisor"] = 1, {}, {}, SUPERVISOR
     if car:
         app["car"] = car
