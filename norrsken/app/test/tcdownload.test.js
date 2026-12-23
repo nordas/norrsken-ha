@@ -90,9 +90,12 @@ test('what comes back is an ordinary MP4, index first, picture and sound untouch
   // several at once, as Safari does
   const many = await Promise.all([0, 1, 2, 3, 4, 5].map(i => get('/dl/' + x.file, { headers: { Range: 'bytes=' + i * 300000 + '-' + (i * 300000 + 250000) } })));
   many.forEach((r, i) => assert.ok(r.buf.equals(whole.buf.subarray(i * 300000, Math.min(n, i * 300000 + 250001)))));
+  // (a part is let go when its stream has closed, a moment after the last byte)
+  for (let i = 0; i < 40 && [...tcfile._cache.values()].some(c => c.refs); i++) await new Promise(ok => setTimeout(ok, 50));
   assert.ok([...tcfile._cache.values()].every(c => c.refs === 0), 'nothing is held after the answers');
   assert.ok([...tcfile._cache.values()].reduce((m, c) => m + c.size, 0) <= 0.4e6 + 5 * tcfile._part, 'the memory for playing stays small');
-  tcfile.idle(-1);
+  // (parts read ahead may still be on their way)
+  for (let i = 0; i < 60; i++) { tcfile.idle(-1); if (!walk(STAGE).length) break; await new Promise(ok => setTimeout(ok, 50)); }
   assert.deepEqual(walk(STAGE), [], 'and is given back');
 });
 

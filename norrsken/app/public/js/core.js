@@ -153,15 +153,17 @@
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
           clearTimeout(t);
-          if (!r.ok) { var e = new Error(j.error || ('Fel ' + r.status)); e.status = r.status; reject(e); } else resolve(j);
+          if (!r.ok) { var e = new Error(j.error || ('Fel ' + r.status)); e.status = r.status; e.data = j; reject(e); } else resolve(j);
         });
       }).catch(function (e) { clearTimeout(t); reject(e.name === 'AbortError' ? new Error('Servern svarar inte') : e); });
     });
   }
+  // this page's own name, new each time: the server tells two devices on the same channel apart by it
+  NS.dev = (Math.random().toString(36) + Math.random().toString(36)).replace(/[^a-z0-9]/g, '').slice(0, 16);
   function q(path) {
     var id = NS.profile ? NS.profile.id : '';
     var pt = id ? NS.store.get('pt.' + id, '') : '';
-    return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + encodeURIComponent(id) + (pt ? '&pt=' + pt : '');
+    return path + (path.indexOf('?') < 0 ? '?' : '&') + 'profile=' + encodeURIComponent(id) + (pt ? '&pt=' + pt : '') + '&dev=' + NS.dev;
   }
   /** The profile (and PIN token) as a query string, for POSTs that start playback. */
   NS.pq = function () { return q(''); };

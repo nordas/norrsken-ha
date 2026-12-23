@@ -32,6 +32,10 @@ const DEFAULT_CONFIG = {
   hidden: { live: [], movie: [], series: [] },
 };
 
+// saved files that are copied, and how often at most (ms): the settings every time, the watching state (saved every few
+// seconds while something plays) once an hour
+const KEEP_COPY = { 'config.json': 0, 'state.json': 3600e3 };
+
 function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
 function merge(base, over) {
@@ -61,15 +65,44 @@ class Store {
 
   file(name) { return path.join(this.dir, name); }
 
+  /**
+   * A saved file. Cut off or damaged (a power cut): its copy (.bak) instead of starting over with nothing.
+   * null when there is none (the first start).
+   */
   read(name) {
-    try { return JSON.parse(fs.readFileSync(this.file(name), 'utf8')); } catch (_) { return null; }
+    const f = this.file(name);
+    const load = (p) => { const o = JSON.parse(fs.readFileSync(p, 'utf8')); if (!o || typeof o !== 'object') throw new Error('tom'); return o; };
+    try { return load(f); } catch (e) {
+      if (!(name in KEEP_COPY) || (e.code === 'ENOENT' && !fs.existsSync(f + '.bak'))) return null;
+      try { const o = load(f + '.bak'); console.error('[lagring]', name, 'gick inte att läsa – använder säkerhetskopian'); return o; } catch (_) {
+        console.error('[lagring]', name, 'gick inte att läsa, och det finns ingen hel säkerhetskopia'); return null;
+      }
+    }
   }
 
   write(name, obj) {
     const f = this.file(name);
+    const text = JSON.stringify(obj);
+    const every = KEEP_COPY[name];
+    if (every === undefined) { this.put(f, text, false); return; } // a cache: fetched again when it is lost
+    this.put(f, text, true);
+    let at = 0;
+    try { at = fs.statSync(f + '.bak').mtimeMs; } catch (_) { /* no copy yet */ }
+    // the copy has the same content as the file (never an older config: it could hold the account unencrypted)
+    if (Math.abs(Date.now() - at) >= every) try { this.put(f + '.bak', text, true); } catch (e) {
+      console.error('[lagring] säkerhetskopian:', e.message);
+      if (!every) try { fs.rmSync(f + '.bak', { force: true }); } catch (_) { /* nothing more to do */ }
+    }
+  }
+
+  /** The whole file or none of it: written beside, on the disk (sync) before it takes the old one's place. */
+  put(f, text, sync) {
     const tmp = f + '.' + process.pid + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(obj));
-    fs.renameSync(tmp, f);
+    try {
+      const fd = fs.openSync(tmp, 'w');
+      try { fs.writeFileSync(fd, text); if (sync) fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      fs.renameSync(tmp, f);
+    } catch (e) { fs.rmSync(tmp, { force: true }); throw e; } // (a full disk: no half-written file left behind)
   }
 
   saveConfig() {

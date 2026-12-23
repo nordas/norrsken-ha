@@ -9,6 +9,7 @@
  * A recording is removed when the player says stop, when nobody has asked about it for a while, or on restart.
  */
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -54,7 +55,7 @@ const KEEP_LOCAL = () => Math.max(3, Math.min(8, Math.floor(ofShm(0.5, 64e6) / 8
 const LOCAL_BUDGET = () => ofShm(0.25, (+process.env.NSK_LOCAL_MB || 150) * 1e6);
 const LOCAL_FOR_MS = +process.env.NSK_PAUSE_LOCAL_MS || 60e3; // a piece fetched back stays this long, then leaves again
 const RING_SEC = 2; // live through memory: short pieces, so a channel starts in a few seconds (a pause keeps 4 s pieces)
-const RING = () => Math.max(8, Math.min(40, Math.floor(ofShm(0.5, 80e6) / 2e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
+const RING = () => +process.env.NSK_RING || Math.max(8, Math.min(40, Math.floor(ofShm(0.5, 80e6) / 2e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
 const STAGE_MAX = () => ofShm(0.8, (+process.env.NSK_STAGE_MAX_MB || 300) * 1e6); // the buffer of one recording never grows past this
 const TC_GRACE_MS = +process.env.NSK_TC_GRACE_MS || 120e3; // the Time Capsule may be away this long, then the recording stops
 const KEEP_MS = 24 * 3600e3; // a pause: nothing is kept longer, here or on the Time Capsule
@@ -246,9 +247,14 @@ const hideLinks = (t) => String(t || '').split('\n').map((line) => {
   const tail = cut ? rest.slice(cut.index) : (/\.$/.test(rest.trimEnd()) ? '.' : '');
   return line.slice(0, m.index) + '<länk>' + tail;
 }).join('\n');
+const ended = new Map(); // id → why it was stopped, the newest hundred: a player that finds it gone is told
+/** Another stream took the provider's one connection from this recording (not: stopped by its own viewer). */
+function taken(id) { return /^(ny ström|ny paus|film startad)$/.test(ended.get(id) || ''); }
 function stop(s, why) {
   if (!s || s.dead) return;
   s.dead = true;
+  ended.set(s.id, why || '');
+  if (ended.size > 100) ended.delete(ended.keys().next().value);
   sessions.delete(s.id);
   if (s.retryT) clearTimeout(s.retryT);
   try { if (s.proc) s.proc.kill('SIGKILL'); } catch (_) { /* gone */ }
@@ -301,7 +307,7 @@ function matchSession() {
  * match: a match recording (keeps 24 h, not stopped when nobody asks). It takes over from a pause, but a pause
  * never takes over from a match recording.
  */
-function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = {}) {
+function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chId = '', patient = false } = {}) {
   if (match) { for (const s of [...sessions.values()]) if (!s.match) stop(s, 'matchinspelning'); }
   else {
     if (matchSession()) throw new Error('Matchinspelningen pågår på en annan kanal');
@@ -322,7 +328,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
   const id = Math.random().toString(36).slice(2, 10);
   const dir = path.join(ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
-  const s = { id, url, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring };
+  const s = { id, url, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring, chId: String(chId || ''), viewers: new Map() };
   try { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ id, ch, match: !!match, started: s.started, maxMin })); } catch (_) { /* the recording works without it */ }
   if (useMirror) s.mirror = { dir: smb.dir + '/pause/' + id, ready: false, up: new Set(), busy: false, err: '', fetching: new Map(), fetchedAt: new Map(), bytes: 0 };
   const hls = /\.m3u8?(\?|$)/i.test(url);
@@ -363,7 +369,8 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
       // a match has other channels to try: the server moves on sooner. Live (someone waits for the picture): short,
       // frequent tries – the provider lets go of the previous connection within a second or two, and waiting 2.5 + 5 s
       // was most of the time a channel took to start
-      const most = s.match ? 2 : s.ring ? 7 : 4;
+      // (patient: another device is about to let go of the connection, which may take some seconds more)
+      const most = s.match ? 2 : s.ring ? (patient ? 9 : 7) : 4;
       if (code && !pieces && (s.tries || 0) < most && Date.now() - s.started < 90e3) {
         s.tries = (s.tries || 0) + 1;
         console.log('[paus] kanalen svarade inte (' + hideLinks(s.err.split('\n').filter(Boolean).slice(-1).join(' ')) + '), försöker igen', s.tries + '/' + most);
@@ -568,6 +575,45 @@ async function fileReady(id, name) {
   return fs.existsSync(f) ? f : null;
 }
 
+/*
+ * Several devices on one channel share its stream (the provider gives one connection): each viewer has a token of its
+ * own, and the stream ends when the last of them has left. viewers: token → { dev, at } (at = last heard from).
+ */
+const VIEWER_MS = +process.env.NSK_VIEWER_MS || 90e3; // checks in every 30 s
+function join(s, dev, own = false) {
+  const v = crypto.randomBytes(6).toString('hex');
+  s.viewers.set(v, { dev: String(dev || ''), at: Date.now(), own });
+  s.last = Date.now();
+  return v;
+}
+function seen(s, v) { const x = s.viewers.get(v); if (x) x.at = Date.now(); }
+/** Does another device than `dev` watch this now? */
+function others(s, dev) { for (const x of s.viewers.values()) if (x.dev !== dev && Date.now() - x.at < VIEWER_MS) return true; return false; }
+/** One viewer leaves. The stream ends with the last one. Returns true when it ended. */
+function leave(s, v, why) {
+  s.viewers.delete(v);
+  // (own: whose pause this is – a locked phone is silent for long, and must find its pause where it was)
+  for (const x of s.viewers.values()) if (Date.now() - x.at < (x.own ? PAUSE_IDLE_MS : VIEWER_MS)) return false;
+  stop(s, why);
+  return true;
+}
+/**
+ * The shared stream of this channel broke off, and one of its devices starts it again: the old one ends, but not as if
+ * another device had taken over (see taken) – the others then ask for the channel again too, and join the new one.
+ */
+function renew(chId) {
+  for (const s of [...sessions.values()]) if (s.ring && s.chId === String(chId) && s !== sharedOn(chId) && [...s.viewers.values()].every(x => x.dev)) stop(s, 'kanalen startar om');
+}
+/** The stream of this channel that a further device can watch too: it runs, and new pieces keep coming. */
+function sharedOn(chId) {
+  for (const s of sessions.values()) {
+    if (s.match || s.dead || s.done || s.halted || !s.chId || s.chId !== String(chId)) continue;
+    if (Date.now() - s.started < 25e3) return s;
+    try { if (Date.now() - fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs < 20e3) return s; } catch (_) { /* nothing written: not a stream to join */ }
+  }
+  return null;
+}
+
 function get(id) {
   const s = sessions.get(String(id || ''));
   if (s) s.last = Date.now();
@@ -708,13 +754,19 @@ function length(s) {
   } catch (_) { return 0; }
 }
 
-setInterval(() => {
+function sweep() {
   const now = Date.now();
   for (const s of [...sessions.values()]) {
     if (now - s.started > (s.match ? KEEP_MATCH_DIR_MS : KEEP_MS)) { stop(s, s.match ? 'en vecka gången' : 'ett dygn gånget'); continue; } // hard: never longer
-    if (!s.match && now - s.last > (s.ring ? IDLE_MS : PAUSE_IDLE_MS)) stop(s, 'ingen tittar');
+    if (s.match) continue;
+    if (now - s.last > (s.ring ? IDLE_MS : PAUSE_IDLE_MS)) { stop(s, 'ingen tittar'); continue; }
+    // viewers that vanished without a word; when only such were left, nobody watches
+    const n = s.viewers.size;
+    for (const [v, x] of s.viewers) if (now - x.at > (x.own ? PAUSE_IDLE_MS : IDLE_MS)) s.viewers.delete(v);
+    if (n && !s.viewers.size) stop(s, 'ingen tittar');
   }
-}, 20e3).unref();
+}
+setInterval(sweep, 20e3).unref();
 // and on the Time Capsule: every hour, whatever no running recording owns goes (a crash or a reboot left it behind)
 setInterval(() => { sweepRemote(); }, 3600e3).unref();
 // an answer "it is away" is never left standing: asked again every minute until it is back (it wakes up by itself)
@@ -749,4 +801,4 @@ function _forget(id) {
   fs.rmSync(s.dir, { recursive: true, force: true });
 }
 
-module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, stop, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };
+module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, join, seen, others, leave, sweep, renew, sharedOn, stop, taken, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };

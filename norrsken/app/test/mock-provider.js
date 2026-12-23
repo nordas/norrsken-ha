@@ -233,7 +233,8 @@ function create({ mediaDir, gzipEpg = true } = {}) {
       if (mm[2].endsWith('.m3u8')) {
         // serve playlist as text/plain to exercise sniffing, with relative segment URIs
         res.writeHead(200, { 'Content-Type': 'text/plain' });
-        return res.end(fs.readFileSync(f));
+        // endless: a channel that goes on (the clip is 10 s): whoever plays it keeps asking for more
+        return res.end(stats.endless ? fs.readFileSync(f, 'utf8').replace(/#EXT-X-(ENDLIST|PLAYLIST-TYPE).*\n?/g, '') : fs.readFileSync(f));
       }
       return serveFile(res, req, f, 'video/mp4');
     }

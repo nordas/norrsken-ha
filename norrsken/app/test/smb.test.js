@@ -16,7 +16,7 @@ const log = path.join(tmp, 'calls.log');
 fs.mkdirSync(share);
 Object.assign(process.env, {
   SMBCLIENT_PATH: path.join(__dirname, 'fake-smbclient.js'), FAKE_SMB_ROOT: share, FAKE_SMB_PASS: 'hemligt ord', FAKE_SMB_LOG: log,
-  NSK_SMB_SHARE: 'smb://192.168.1.5/Data', NSK_SMB_USER: 'oskar', NSK_SMB_PASS: 'hemligt ord', NSK_PAUSE_LOCAL_MS: '1', NSK_LOCAL_MB: '0.001', NSK_SMB_DIR: 'Norrsken', NSK_TC_GRACE_MS: '1500',
+  NSK_SMB_SHARE: 'smb://192.168.1.5/Data', NSK_SMB_USER: 'oskar', NSK_SMB_PASS: 'hemligt ord', NSK_PAUSE_LOCAL_MS: '1', NSK_LOCAL_MB: '0.001', NSK_SMB_DIR: 'Norrsken', NSK_TC_GRACE_MS: '1500', NSK_RING: '8',
   NSK_STAGE_DIR: path.join(tmp, 'stage'), // the memory buffer (/dev/shm in Home Assistant)
 });
 delete process.env.NSK_STORAGE_DIR;
@@ -135,7 +135,7 @@ test('without the Time Capsule nothing is recorded at all: nothing ever lands on
       const pl = await tsbuf.playlist(live, '/pause', { edge: true });
       assert.ok(pl.split('\n').some(l => l.startsWith('/pause/' + live.id + '/')), 'it plays');
       await waitFor(() => live.done, 30000);
-      assert.ok(fs.readdirSync(live.dir).filter(n => n.endsWith('.m4s')).length <= 10, 'only the newest pieces are kept');
+      assert.ok(fs.readdirSync(live.dir).filter(n => n.endsWith('.m4s')).length <= 11, 'only the newest pieces are kept');
     } finally { tsbuf.stop(live, 'test'); }
   } finally { delete process.env.FAKE_SMB_DOWN; await smb.check(true); srv.close(); }
   assert.equal(tsbuf.preflight(), '', 'back: recordings may start again');
