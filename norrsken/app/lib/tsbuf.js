@@ -9,6 +9,7 @@
  * A recording is removed when the player says stop, when nobody has asked about it for a while, or on restart.
  */
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -306,7 +307,7 @@ function matchSession() {
  * match: a match recording (keeps 24 h, not stopped when nobody asks). It takes over from a pause, but a pause
  * never takes over from a match recording.
  */
-function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = {}) {
+function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chId = '', patient = false } = {}) {
   if (match) { for (const s of [...sessions.values()]) if (!s.match) stop(s, 'matchinspelning'); }
   else {
     if (matchSession()) throw new Error('Matchinspelningen pågår på en annan kanal');
@@ -327,7 +328,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
   const id = Math.random().toString(36).slice(2, 10);
   const dir = path.join(ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
-  const s = { id, url, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring };
+  const s = { id, url, dir, ch, proc: null, started: Date.now(), last: Date.now(), dead: false, done: false, err: '', maxMin, full: false, match: !!match, ring, chId: String(chId || ''), viewers: new Map() };
   try { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ id, ch, match: !!match, started: s.started, maxMin })); } catch (_) { /* the recording works without it */ }
   if (useMirror) s.mirror = { dir: smb.dir + '/pause/' + id, ready: false, up: new Set(), busy: false, err: '', fetching: new Map(), fetchedAt: new Map(), bytes: 0 };
   const hls = /\.m3u8?(\?|$)/i.test(url);
@@ -368,7 +369,8 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false } = 
       // a match has other channels to try: the server moves on sooner. Live (someone waits for the picture): short,
       // frequent tries – the provider lets go of the previous connection within a second or two, and waiting 2.5 + 5 s
       // was most of the time a channel took to start
-      const most = s.match ? 2 : s.ring ? 7 : 4;
+      // (patient: another device is about to let go of the connection, which may take some seconds more)
+      const most = s.match ? 2 : s.ring ? (patient ? 9 : 7) : 4;
       if (code && !pieces && (s.tries || 0) < most && Date.now() - s.started < 90e3) {
         s.tries = (s.tries || 0) + 1;
         console.log('[paus] kanalen svarade inte (' + hideLinks(s.err.split('\n').filter(Boolean).slice(-1).join(' ')) + '), försöker igen', s.tries + '/' + most);
@@ -573,6 +575,44 @@ async function fileReady(id, name) {
   return fs.existsSync(f) ? f : null;
 }
 
+/*
+ * Several devices on one channel share its stream (the provider gives one connection): each viewer has a token of its
+ * own, and the stream ends when the last of them has left. viewers: token → { dev, at } (at = last heard from).
+ */
+const VIEWER_MS = +process.env.NSK_VIEWER_MS || 90e3; // checks in every 30 s
+function join(s, dev) {
+  const v = crypto.randomBytes(6).toString('hex');
+  s.viewers.set(v, { dev: String(dev || ''), at: Date.now() });
+  s.last = Date.now();
+  return v;
+}
+function seen(s, v) { const x = s.viewers.get(v); if (x) x.at = Date.now(); }
+/** Does another device than `dev` watch this now? */
+function others(s, dev) { for (const x of s.viewers.values()) if (x.dev !== dev && Date.now() - x.at < VIEWER_MS) return true; return false; }
+/** One viewer leaves. The stream ends with the last one. Returns true when it ended. */
+function leave(s, v, why) {
+  s.viewers.delete(v);
+  for (const x of s.viewers.values()) if (Date.now() - x.at < VIEWER_MS) return false;
+  stop(s, why);
+  return true;
+}
+/**
+ * The shared stream of this channel broke off, and one of its devices starts it again: the old one ends, but not as if
+ * another device had taken over (see taken) – the others then ask for the channel again too, and join the new one.
+ */
+function renew(chId) {
+  for (const s of [...sessions.values()]) if (s.ring && s.chId === String(chId) && s !== sharedOn(chId) && [...s.viewers.values()].every(x => x.dev)) stop(s, 'kanalen startar om');
+}
+/** The stream of this channel that a further device can watch too: it runs, and new pieces keep coming. */
+function sharedOn(chId) {
+  for (const s of sessions.values()) {
+    if (s.match || s.dead || s.done || s.halted || !s.chId || s.chId !== String(chId)) continue;
+    if (Date.now() - s.started < 25e3) return s;
+    try { if (Date.now() - fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs < 20e3) return s; } catch (_) { /* nothing written: not a stream to join */ }
+  }
+  return null;
+}
+
 function get(id) {
   const s = sessions.get(String(id || ''));
   if (s) s.last = Date.now();
@@ -754,4 +794,4 @@ function _forget(id) {
   fs.rmSync(s.dir, { recursive: true, force: true });
 }
 
-module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, stop, taken, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };
+module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, join, seen, others, leave, renew, sharedOn, stop, taken, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };

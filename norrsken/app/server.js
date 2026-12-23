@@ -1193,6 +1193,30 @@ route('GET', '/api/services/title/:mt/:id', async (req, res, q, p) => {
 });
 
 catalog.isBusy = () => Date.now() - lastStreamAt < 15 * 60e3 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || downloads.active() > 0;
+/*
+ * Several devices on the same channel, one connection to the provider: the server reads the channel once and every
+ * device plays that (see tsbuf.join). A device that already plays the channel straight from the provider is told to
+ * move over (its next /api/watching answer). devOf: a name the page makes up for itself; pages without one (loaded
+ * before 1.21) never share.
+ */
+const directOn = new Map(); // device → { ch, at }: plays this channel straight from the provider
+const DIRECT_MS = 20e3;
+const devOf = (x) => (/^[a-z0-9]{6,20}$/.test(String(x || '')) ? String(x) : '');
+const oneConn = () => ((catalog.data && catalog.data.maxConn) || 1) <= 1;
+function setDirect(dev, ch) {
+  if (!dev) return;
+  for (const [k, x] of directOn) if (Date.now() - x.at > DIRECT_MS) directOn.delete(k);
+  if (ch && directOn.size < 100) directOn.set(dev, { ch: String(ch), at: Date.now() }); else directOn.delete(dev);
+}
+/** Another device than `dev` watches this channel now, in a way both can share. */
+function sharedWith(ch, dev) {
+  if (!dev || !ff.has() || (store.config.options.pauseMode || 'auto') !== 'auto') return false;
+  const s = tsbuf.sharedOn(ch);
+  if (s && tsbuf.others(s, dev)) return true;
+  if (oneConn()) for (const [k, x] of directOn) if (k !== dev && x.ch === String(ch) && Date.now() - x.at < DIRECT_MS) return true;
+  return false;
+}
+
 /* A device that plays (also straight from the provider, which the server never sees) says so every minute:
    the match recording then waits instead of taking the one connection. */
 route('POST', '/api/watching', async (req, res) => {
@@ -1201,6 +1225,12 @@ route('POST', '/api/watching', async (req, res) => {
   try { b = await readBody(req); } catch (_) { /* nothing */ }
   // a device playing straight from the provider (the server can't see that connection): a download gives way to it
   if (!b.dl) dlYield('en enhet spelar');
+  // another device wants this channel too: play it through the server instead of holding the connection
+  const dev = devOf(b.dev);
+  setDirect(dev, b.direct ? b.ch : '');
+  const run = b.ch && b.direct && dev && oneConn() ? tsbuf.sharedOn(b.ch) : null;
+  const share = !!(run && tsbuf.others(run, dev));
+  if (b.quick) return ok(res, { ok: true, share }); // asked every few seconds: no look through the guide for matches
   // watching the channel of a match whose recording is due: the player asks for the channel again and gets the recording
   const ch = b && b.ch ? String(b.ch) : '';
   const recNow = !!(ch && !tsbuf.matchSession() && dueMatch(ch));
@@ -1212,7 +1242,7 @@ route('POST', '/api/watching', async (req, res) => {
     const due = dueAny();
     if (due && !(due.m.chans || [due.m.ch]).some(c => String(c.id) === ch)) matchOn = { title: due.m.title, ch: due.m.ch };
   }
-  ok(res, { ok: true, recNow, matchOn });
+  ok(res, { ok: true, recNow, matchOn, share });
 });
 
 route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
@@ -1259,7 +1289,12 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   // one connection: a new stream ends a paused channel; a preview (start page, guide) gives way to it instead
   const air = !!q.get('air'); // AirPlay preparation: just the addresses, it must not end what plays or open a connection
   if (q.get('pv') && (tsbuf.pauseActive() > 0 || ff.activeSessions() > 0 || proxy.activeCount() > 0 || downloads.active() > 0)) return bad(res, 'Något annat spelas just nu', 409);
-  if (!air) takeConnection('ny ström'); // and a film being converted (the newest stream wins, as when a film starts)
+  // another device watches this very channel: nothing ends, this one joins it (the player then asks /api/pause/start)
+  const dev = devOf(q.get('dev'));
+  const share = type === 'live' && !air && !q.get('pv') && !q.get('start') && sharedWith(id, dev);
+  if (!air && !share && !q.get('pv')) setDirect(dev, type === 'live' && !q.get('start') ? id : '');
+  if (type === 'live' && dev && !air) tsbuf.renew(id);
+  if (!air && !share) takeConnection('ny ström'); // and a film being converted (the newest stream wins, as when a film starts)
   if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) lastPlayAt = lastStreamAt; }
   let src = catalog.streamUrl(type, id, q.get('ext'));
   if (type === 'live' && q.get('start')) src = catalog.timeshiftUrl(id, +q.get('start'), +q.get('dur') || 60) || src;
@@ -1287,7 +1322,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
     let list = both(k1, src.primary);
     if (src.alt) list = list.concat(both(kindOf(src.alt), src.alt));
     else if (k1 === 'ts') list.push({ kind: 'file', url: pathOf(src.primary) });
-    return ok(res, { live: true, sources: list });
+    return ok(res, { live: true, sources: list, share, one: oneConn() });
   }
   const ext = String(src.ext || '').toLowerCase();
   const nativeOk = ['mp4', 'm4v', 'mov', 'webm'].includes(ext);
@@ -1798,6 +1833,17 @@ route('POST', '/api/pause/start', async (req, res, q) => {
     const r2 = ms2 && [...matchRecs.values()].find(x => x.sessId === ms2.id);
     if (ms2 && r2) return ok(res, { id: ms2.id, url: ingressBase(req) + '/mrec/' + r2.mid + '/index.m3u8', max: ms2.maxMin, match: true });
   }
+  // the same channel on another device: one stream for both. A pause can't take it over – it would end for the other
+  const dev = devOf(q.get('dev'));
+  setDirect(dev, '');
+  const answer = (s) => { const v = tsbuf.join(s, dev); return ok(res, { id: s.id + '.' + v, url: ingressBase(req) + '/pause/' + s.id + '/index.m3u8?v=' + v, max: s.maxMin, relay: !!s.ring }); };
+  const run = dev ? tsbuf.sharedOn(id) : null;
+  if (run && tsbuf.others(run, dev)) {
+    if (!b.live) return send(res, 409, { error: 'Pausen kan inte spelas in medan en annan enhet tittar på samma kanal – du fortsätter live', shared: true });
+    console.log('[live]', (catalog.get('live', id) || {}).n || id, '– en enhet till tittar, samma ström');
+    return answer(run);
+  }
+  if (dev && b.live) tsbuf.renew(id);
   lastStreamAt = Date.now();
   dlYield('paus'); ff.stopAll(); proxy.abortAll(); // one connection: a film being converted or proxied ends when a channel is paused
   try {
@@ -1808,30 +1854,35 @@ route('POST', '/api/pause/start', async (req, res, q) => {
     // recorded, the Time Capsule is not used. A real pause waits for its disk, which may be asleep.
     if (!b.live) await tsbuf.wakeTC();
     // live on an iPhone goes through this recording the whole time it is watched: long enough for an evening
-    const s = tsbuf.start(src.primary, { ua: catalog.ua(), maxMin: b.live ? 360 : (+o.pauseMax || 60), ch: it.n || id, live: !!b.live });
-    ok(res, { id: s.id, url: ingressBase(req) + '/pause/' + s.id + '/index.m3u8', max: s.maxMin, relay: !!s.ring });
+    const s = tsbuf.start(src.primary, { ua: catalog.ua(), maxMin: b.live ? 360 : (+o.pauseMax || 60), ch: it.n || id, live: !!b.live, chId: id, patient: sharedWith(id, dev) });
+    answer(s);
   } catch (e) { bad(res, e.message, 507); }
 });
 route('POST', '/api/pause/:id/alive', (req, res, q, p) => {
-  const s = tsbuf.get(p.id);
+  const [id, v] = p.id.split('.'); // the recording, and which viewer of it
+  const s = tsbuf.get(id);
+  if (s && v) tsbuf.seen(s, v);
   if (s && !s.match) lastStreamAt = Date.now(); // someone is paused on a channel: still watching
-  if (!s) return send(res, 404, { error: 'slut', taken: tsbuf.taken(p.id) });
+  if (!s) return send(res, 404, { error: 'slut', taken: tsbuf.taken(id) });
   ok(res, { ok: true, sec: tsbuf.length(s), full: s.full, done: s.done });
 });
 route('POST', '/api/pause/:id/stop', (req, res, q, p) => {
-  const s = tsbuf.get(p.id);
-  if (s && !s.match) tsbuf.stop(s, 'gick till live'); // a match recording is not the viewer's to stop
+  const [id, v] = p.id.split('.');
+  const s = tsbuf.get(id);
+  if (s && !s.match) { if (v) tsbuf.leave(s, v, 'gick till live'); else tsbuf.stop(s, 'gick till live'); } // a match recording is not the viewer's to stop
   ok(res, { ok: true });
 });
 route('GET', '/pause/:id/index.m3u8', async (req, res, q, p) => {
   const s = tsbuf.get(p.id);
   if (!s) return bad(res, 'Inspelningen finns inte längre', 404);
+  if (q.get('v')) tsbuf.seen(s, q.get('v')); // (a locked phone or a TV over AirPlay only fetches)
   try { send(res, 200, await tsbuf.playlist(s, ingressBase(req) + '/pause', { edge: q.get('edge') === '1' }), 'application/vnd.apple.mpegurl', { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); } catch (e) { bad(res, e.message, 502); }
 });
 // AirPlay of live: an ordinary sliding live playlist of the newest pieces (see tsbuf.livePlaylist)
 route('GET', '/pause/:id/live.m3u8', (req, res, q, p) => {
   const s = tsbuf.get(p.id);
   if (!s) return bad(res, 'Inspelningen finns inte längre', 404);
+  if (q.get('v')) tsbuf.seen(s, q.get('v'));
   const w = Math.max(6, Math.min(100000, parseInt(q.get('w'), 10) || 0)) || undefined;
   const t = tsbuf.livePlaylist([s], ingressBase(req) + '/pause', w ? { window: w } : {});
   if (!t) return bad(res, 'Inspelningen kom inte igång', 503);

@@ -1,4 +1,10 @@
-# Norrsken – överlämning (1.20.0, 23 dec 2026)
+# Norrsken – överlämning (1.21.0, 23 dec 2026)
+
+## Nytt i 1.21.0: samma kanal på flera enheter genom en ström
+- Servern läser kanalen en gång (relät i minnet) och varje enhet är en tittare på den: `tsbuf.join/leave/sharedOn/renew`, id `<session>.<tittare>`. Sista tittaren som går avslutar strömmen.
+- En enhet som spelar direkt från leverantören flyttar över när en annan öppnar kanalen (`/api/watching` svarar `share`, frågas var 2,5 s på konton med en ström). Varje sida har ett slumpat namn, `NS.dev`; sidor utan namn delar aldrig.
+- En annan kanal tar fortfarande över för alla. En lång paus spelas inte in medan någon annan tittar på samma kanal.
+- Provat i webbläsare mot en låtsasleverantör som bara släpper in en anslutning, inte mot den riktiga.
 
 ## Nytt i 1.20.0
 - Mobil och iPad: knapparna i detalj-, match- och kanalvyerna har fått tillbaka sin stil (en återställningsregel i mobile.css vann över den sedan 1.17.0; den läggs nu in av mobile.js före filen).

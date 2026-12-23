@@ -160,3 +160,32 @@ test('an error while watching a pause recording: "Försök igen" goes on from th
   assert.equal(q.tshift, null);
   assert.deepEqual(posts, ['api/pause/x/stop']);
 });
+
+test('sharing a channel: moves over when asked, not while paused; a channel that dropped asks before it takes the connection back', async () => {
+  const mk = (share) => {
+    const p = player();
+    Object.assign(p, { tshift: null, video: {} });
+    NS.api.post = (u) => { posts.push(u); return Promise.resolve({ share }); };
+    return p;
+  };
+  const real = NS.api.post;
+  try {
+    let p = mk(true);
+    p.onWatching({ share: true });
+    p.onWatching({ share: true });
+    assert.equal(p.share, true);
+    assert.equal(p.starts, 1);
+    p = mk(true);
+    p.livePausedAt = 1;
+    p.onWatching({ share: true });
+    assert.equal(p.starts, 0);
+    p = mk(true);
+    p.next('avbrott'); // the provider let go of it because another device opened the channel
+    await settle();
+    assert.deepEqual([p.share, p.si, p.starts], [true, 0, 1]);
+    p = mk(false);
+    p.next('avbrott');
+    await settle();
+    assert.deepEqual([!!p.share, p.si, p.starts], [false, 1, 1], 'nobody else: the next address, as before');
+  } finally { NS.api.post = real; }
+});

@@ -305,7 +305,7 @@ test('pause: records the channel to disk, plays it back as HLS, stops and cleans
   assert.deepEqual(st.pause, { mode: 'auto', max: 60, rec: true });
   const r = await post('/api/pause/start?profile=p1', { id: '108' }); // no archive on this channel (and no match: pausing the match channel records the match)
   assert.equal(r.status, 200, JSON.stringify(r.json));
-  assert.match(r.json.url, /^\/pause\/\w+\/index\.m3u8$/);
+  assert.match(r.json.url, /^\/pause\/\w+\/index\.m3u8(\?v=\w+)?$/);
   const pl = await until(async () => { const x = await get(r.json.url); return x.status === 200 && x.text; }, 30000);
   assert.match(pl, /#EXT-X-START:TIME-OFFSET=0/);
   assert.match(pl, /#EXT-X-PLAYLIST-TYPE:EVENT/);
@@ -320,7 +320,7 @@ test('pause: records the channel to disk, plays it back as HLS, stops and cleans
   assert.ok(alive.ok && alive.sec > 0);
   // the test clip is 10 s long: the recording ends and the playlist says so
   await until(async () => /#EXT-X-ENDLIST/.test((await get(r.json.url)).text), 30000);
-  const dir = path.join(process.env.NSK_PAUSE_DIR, r.json.id);
+  const dir = path.join(process.env.NSK_PAUSE_DIR, r.json.id.split('.')[0]);
   assert.ok(fs.existsSync(dir));
   await post('/api/pause/' + r.json.id + '/stop');
   await until(() => !fs.existsSync(dir), 5000);
@@ -1089,4 +1089,78 @@ test('HEVC recordings: the start file says hvc1 (Apple and the AirPlay TVs show 
   const b = Buffer.concat([Buffer.from('....ftypiso6....moov....'), Buffer.from('hev1'), Buffer.from('....hvcC....')]);
   for (let i = b.indexOf('hev1'); i >= 0; i = b.indexOf('hev1', i + 4)) b.write('hvc1', i, 'latin1');
   assert.ok(b.includes('hvc1') && !b.includes('hev1'));
+});
+
+test('the same channel on several devices: one stream, which ends with the last of them', async () => {
+  const tsbuf = require('../lib/tsbuf');
+  app._matchReset();
+  app._streamIdle();
+  mock.stats.endless = true;
+  const start = (dev, id, body) => post('/api/pause/start?profile=p1&dev=' + dev, { id, live: true, ...body });
+  const A = 'aaaaaaaa', B = 'bbbbbbbb', C = 'cccccccc';
+  const a = (await start(A, '105')).json;
+  // the second device asks for the channel: the running stream is not ended, it is told to join
+  const sb = (await get('/api/stream/live/105?profile=p1&dev=' + B)).json;
+  assert.equal(sb.share, true);
+  const b = (await start(B, '105')).json;
+  assert.equal(b.id.split('.')[0], a.id.split('.')[0], 'the same stream');
+  assert.notEqual(b.id, a.id, 'each viewer has its own name');
+  assert.equal(tsbuf.recording(), 1, 'one connection to the provider');
+  assert.equal((await get(b.url)).status, 200);
+  // a real pause of one would end it for the other: refused, in plain words
+  const pz = await post('/api/pause/start?profile=p1&dev=' + A, { id: '105' });
+  assert.equal(pz.status, 409);
+  assert.equal(pz.json.shared, true);
+  // one leaves (twice, as a closing page may): the other goes on
+  await post('/api/pause/' + a.id + '/stop');
+  await post('/api/pause/' + a.id + '/stop');
+  assert.equal((await post('/api/pause/' + b.id + '/alive')).status, 200);
+  assert.equal((await get(b.url)).status, 200);
+  // the last one leaves: it ends
+  await post('/api/pause/' + b.id + '/stop');
+  const r = await post('/api/pause/' + b.id + '/alive');
+  assert.equal(r.status, 404);
+  assert.equal(r.json.taken, false);
+  assert.equal(tsbuf.recording(), 0);
+  // the channel breaks off for both: the first to start it again is not a take-over, the other joins it again
+  mock.stats.endless = false;
+  const a1 = (await start(A, '105')).json, b1 = (await start(B, '105')).json;
+  await until(async () => (await post('/api/pause/' + b1.id + '/alive')).json.done, 15000);
+  mock.stats.endless = true;
+  await get('/api/stream/live/105?profile=p1&dev=' + A);
+  const a3 = (await start(A, '105')).json;
+  assert.notEqual(a3.id.split('.')[0], a1.id.split('.')[0]);
+  const gone = await post('/api/pause/' + b1.id + '/alive');
+  assert.deepEqual([gone.status, gone.json.taken], [404, false]);
+  assert.equal((await start(B, '105')).json.id.split('.')[0], a3.id.split('.')[0]);
+  // another channel still ends it for everyone, and both are told why
+  const a2 = (await start(A, '105')).json, b2 = (await start(B, '105')).json;
+  assert.equal((await get('/api/stream/live/112?profile=p1&dev=' + C)).json.share, false);
+  for (const x of [a2, b2]) assert.equal((await post('/api/pause/' + x.id + '/alive')).json.taken, true);
+  assert.equal(tsbuf.recording(), 0);
+  mock.stats.endless = false;
+});
+
+test('one connection: a device that plays the channel straight from the provider is asked to share it; with more connections it is left alone', async () => {
+  app._matchReset();
+  app._streamIdle();
+  const A = 'dddddddd', B = 'eeeeeeee';
+  const was = app.catalog.data.maxConn;
+  try {
+    app.catalog.data.maxConn = 1;
+    const sa = (await get('/api/stream/live/105?profile=p1&dev=' + A)).json;
+    assert.equal(sa.share, false);
+    assert.equal(sa.one, true);
+    const ask = async () => (await post('/api/watching', { ch: '105', dev: A, direct: true, quick: true })).json.share;
+    assert.equal(await ask(), false, 'nobody else');
+    assert.equal((await get('/api/stream/live/105?profile=p1&dev=' + B)).json.share, true);
+    const b = (await post('/api/pause/start?profile=p1&dev=' + B, { id: '105', live: true })).json;
+    assert.equal(await ask(), true, 'move over');
+    app.catalog.data.maxConn = 2;
+    assert.equal(await ask(), false);
+    await post('/api/pause/' + b.id + '/stop');
+    // a kids profile gets no more than before by asking to share
+    app.catalog.data.maxConn = 1;
+    assert.equal((await get('/api/stream/live/105?profile=p2&dev=ffffffff')).status, (await get('/api/stream/live/105?profile=p2')).status);
+  } finally { app.catalog.data.maxConn = was; app._streamIdle(); }
 });

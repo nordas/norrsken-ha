@@ -266,9 +266,14 @@
     this.every(60000, function () { if (!self.live && self.played && !self.suspended && !self.video.paused) NS.api.post('api/watching', { dl: !!self.downloaded }).then(function (r) { self.onWatching(r); }).catch(function () {}); });
     // watching the channel the favourite's match is about to start on: the server records it, and this player
     // switches to the recording's live edge (same picture, but "from the start" works and only one connection is used)
-    if (this.live) this.every(15000, function () {
+    // (on an account with one connection a device that plays straight from the provider asks more often: another one
+    // may be waiting to share the channel)
+    var wn = 0;
+    if (this.live) this.every(2500, function () {
+      var quick = ++wn % 6 > 0; // in between: only that question
+      if (quick && (!self._oneConn || self.tshift)) return;
       if (!self.played || self.suspended || self.errShown || (self.tshift && !self.tshift.ios) || self.item.t === 'catchup' || self.airNative) return;
-      NS.api.post('api/watching', { ch: self.item.id }).then(function (r) { self.onWatching(r); }).catch(function () {});
+      self.askWatching(quick).then(function (r) { self.onWatching(r); }).catch(function () {});
     });
     if (this.live) this.every(30000, function () { NS.needEpg([self.item.id]); });
     if (this.live) this.every(1000, function () { if (self.tshift || self.livePausedAt) self.paintTshift(); self.paintLBar(); });
@@ -277,6 +282,25 @@
    * The server's answer to "still watching": this channel's match is to be recorded (watch it through the recording),
    * or Luleå's match starts while something else plays (one provider connection: switch to the match).
    */
+  Player.prototype.askWatching = function (quick) {
+    return NS.api.post('api/watching', { ch: this.item.id, dev: NS.dev, direct: !this.tshift && !this.livePausedAt, quick: !!quick });
+  };
+  /**
+   * A live channel straight from the provider stopped. Another device may have opened the same channel and the provider
+   * let go of this one: then share its stream. Otherwise `then` (the next address, a reload …).
+   */
+  Player.prototype.shareOr = function (then) {
+    var self = this, item = this.item, src = this.si;
+    if (this.errShown) return;
+    if (!this.live || this.tshift || this.share || !this.played || item.t === 'catchup' || this._shareAsk) { then(); return; }
+    this._shareAsk = true;
+    var done = function (r) {
+      self._shareAsk = false;
+      if (self.item !== item || self.si !== src || self.suspended || self.dead || self.errShown) return;
+      if (r && r.share) self.onWatching(r); else then();
+    };
+    this.askWatching(true).then(done, function () { done(null); });
+  };
   Player.prototype.onWatching = function (r) {
     if (!r || this.suspended || this.dead || this.errShown) return; // an error on screen: this device is quiet until someone presses
     if (r.recNow && this.live && (!this.tshift || this.tshift.ios) && !this.airNative) {
@@ -284,6 +308,13 @@
       this._recNowAt = Date.now();
       NS.toast('Matchen spelas in – du kan spola tillbaka till start', 'live');
       this.play(this.item, 0);
+      return;
+    }
+    if (r.share && this.live && !this.tshift && !this.livePausedAt && !this.airNative && !this.share) {
+      this.share = true;
+      NS.diag('live: en enhet till tittar på kanalen, delar strömmen');
+      NS.toast('En enhet till tittar på kanalen – ni delar strömmen', 'live');
+      this.startSource(0);
       return;
     }
     if (r.matchOn && r.matchOn.ch && !(this.live && this.tshift && this.tshift.match)) {
@@ -420,6 +451,8 @@
         self.startSource(0);
         return;
       }
+      self._oneConn = !!res.one;
+      self.share = !!res.share; // another device watches this channel: both play the server's one stream of it
       self.sources = NS.usableSources(res.sources || []);
       self.downloaded = !!res.downloaded; // played from the server's disk: no provider connection
       self.media = res.media || null;
@@ -508,7 +541,7 @@
     if (this.suspended || this.errShown) return;
     // iPhone/iPad and a live channel sent as MPEG-TS: play the server's HLS of it in Safari's own player from the
     // start, so AirPlay to a TV gets the picture without switching source (which ends AirPlay on those TVs)
-    if (this.live && !this.tshift && this.item.t !== 'catchup' && !this.iosLiveOff && (NS.iosNative(this.video) || NS.steadyLive(this.item))) {
+    if (this.live && !this.tshift && this.item.t !== 'catchup' && !this.iosLiveOff && (this.share || NS.iosNative(this.video) || NS.steadyLive(this.item))) {
       // every live channel, also one the provider sends as HLS: handed the provider's own address over AirPlay the
       // Philips TV went on and straight off again (log 12 Nov); the server's recording is the form it plays
       var c0 = this.sources && this.sources[this.si];
@@ -749,7 +782,7 @@
     // a recording (live, a paused channel, a match from its start): the TV always gets it as an ordinary live playlist
     // with the whole recording in it (live.m3u8) – the only form the Philips TV played (/airtest, 12 Nov). Behind
     // live, the TV is moved to our spot once it plays; its own remote can rewind all the way back.
-    if (this.live && src && /\/(mrec|pause)\/[^/]+\/index\.m3u8/.test(src)) src = src.replace(/index\.m3u8(\?[^#]*)?/, 'live.m3u8');
+    if (this.live && src && /\/(mrec|pause)\/[^/]+\/index\.m3u8/.test(src)) src = src.replace(/index\.m3u8(\?[^#]*)?/, function (m, qs) { var w = /[?&]v=(\w+)/.exec(qs || ''); return 'live.m3u8' + (w ? '?v=' + w[1] : ''); }); // (v: which viewer)
     if (!src) { NS.toast('AirPlay: öppna Norrsken på tv-adressen (http://…:8787), inte från Home Assistant-menyn', 'info'); return false; }
     // Safari already plays the recording itself (live on iPhone/iPad): give it the live playlist before the TV is picked
     if (this.live && !this.hls && !this.airNative && /\/live\.m3u8/.test(src) && v.currentSrc !== src) {
@@ -993,7 +1026,11 @@
 
   /** Try the next source, or give up. */
   Player.prototype.next = function (why) {
+    var self = this;
     this.lastErr = why;
+    this.shareOr(function () { self.nextSource(why); });
+  };
+  Player.prototype.nextSource = function (why) {
     if (this.sources && this.si < this.sources.length - 1) {
       var at = this.live ? 0 : this.cur();
       this.si++;
@@ -1123,7 +1160,7 @@
   Player.prototype.onEnded = function () {
     if (this.live && this.relay()) { this.recLost(); return; }
     if (this.live && this.tshift) { this.goLive(); return; }
-    if (this.live) { this.startSource(0); return; }
+    if (this.live) { var me = this; this.shareOr(function () { me.startSource(0); }); return; }
     if (this.item.t === 'catchup') { this.cuEnded(); return; }
     this.saveProgress(true);
     if (this.nextEp()) this.playNext();
@@ -1734,7 +1771,7 @@
     var long = this.livePausedAt && Date.now() - this.livePausedAt > 20000;
     this.livePausedAt = 0;
     this.paintTshift();
-    if (long || !this.sources || !v.src && !this.hls && !this.mp) { this.startSource(0); NS.toast('Tillbaka till live', 'live'); }
+    if (long || !this.sources || !v.src && !this.hls && !this.mp) { this.play(this.item, 0); NS.toast('Tillbaka till live', 'live'); } // (asks the server again: another device may have the channel now)
     else this.playPromise();
     this.showOsd();
   };
@@ -1772,7 +1809,8 @@
     }).catch(function (err) {
       if (self.tshift !== ts) return;
       // the Time Capsule (or the connection) could not take it: the provider's archive, when the channel has one
-      if (self.item.arc && e && e.now && e.now.s <= at) {
+      var shared = err && err.data && err.data.shared; // (the archive would take the connection from the other device)
+      if (!shared && self.item.arc && e && e.now && e.now.s <= at) {
         self.tshift = { mode: 'arc', at: at, prog: e.now, resume: ts.resume };
         NS.diag('paus: inspelningen gick inte (' + ((err && err.message) || '') + '), använder kanalens arkiv');
         self.paintTshift();
@@ -1815,6 +1853,8 @@
       // a match is being recorded (the provider gives one connection): say so, with the way out – playing the channel
       // directly would only give "the format is not supported" on an iPhone
       if (e && e.status === 409 && /spelas in/.test(e.message || '')) { self.recBlock = true; self.fail(e.message); return; }
+      // shared with another device: playing the channel directly would throw that one out
+      if (self.share) { self.buffering(false); self.showError((e && e.message) || 'Kanalen gick inte att dela'); return; }
       NS.diag((NS.iosNative(self.video) ? 'iPhone' : 'stabil live') + ': live via servern gick inte (' + ((e && e.message) || '') + '), spelar kanalen direkt');
       self.iosLiveOff = true; // this channel the usual way (AirPlay then may only get the sound)
       self.startSource(0);
@@ -1890,6 +1930,8 @@
       var tries = 0;
       hls.on(window.Hls.Events.ERROR, function (ev, d) {
         if (!d || self.hls !== hls) return;
+        // the server says it is gone (another channel was started on another device): ask why now, not when the picture runs out
+        if (d.details === 'levelLoadError' && d.response && d.response.code === 404 && self.relayOf(ts)) { self.recLost(); return; }
         if (!d.fatal) {
           if (d.details === 'bufferStalledError' || d.details === 'bufferNudgeOnStall') {
             var ahead = 0;
@@ -2012,8 +2054,7 @@
     if (this.tshift && this.tshift.match) { this.tshift.edge = true; this.tshift.askedLive = true; this.startSource(0); this.showOsd(); NS.toast('Live', 'live'); return; }
     if (this.tshift && this.tshift.ios && this.tshift.url) { this.tshift.edge = true; this.tshift.playing = true; this.startRec(0); this.showOsd(); NS.toast('Live', 'live'); return; }
     this.endTshift();
-    this.startSource(0);
-    this.showOsd();
+    this.play(this.item, 0); // (asks the server again: another device may have joined the channel)
     NS.toast('Live', 'live');
   };
   /** Short labels of the sound and subtitle that play now (for the icon buttons). */
