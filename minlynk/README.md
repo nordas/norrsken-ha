@@ -6,7 +6,8 @@
 
 - Inofficiell. Officiella appen kan loggas ut när denna används.
 - Exponera inte porten mot internet. Inloggningsnycklar sparas i tilläggets /data (ingår i HA-backup).
-- Ruttplaneringen skickar position och mål till Nominatim, OSRM och Overpass (OpenStreetMap).
+- Ruttplaneringen skickar position och mål till Nominatim, OSRM och Overpass (OpenStreetMap). Laddarsökningen skickar positionen avrundad till cirka en kilometer.
+- Kartan hämtas från OpenFreeMap. Knapparna för satellitbild, laddare och vägbeskrivning öppnar Google Maps med positionen.
 - Rådata döljer position, VIN m.m. Felkoder finns inte i integrationens kod.
 - `lynk/` kommer från b12e/ha_lynkco_2025 (MIT, se lynk/LICENSE).
 

@@ -1,4 +1,5 @@
 """Allt som går att läsa och styra, grupperat för visning. Inga nätanrop."""
+import re
 from datetime import datetime
 from lynk.api import redact
 from monitor import dig, liters, pct
@@ -12,6 +13,7 @@ VALUES = {"LOCKED": "låst", "UNLOCKED": "olåst", "OPEN": "öppen", "CLOSED": "
           "CHARGER_CONNECTION_DISCONNECTED": "ej ansluten", "CHARGER_CONNECTION_CONNECTED_WITH_POWER": "ansluten med ström",
           "CHARGER_CONNECTION_CONNECTED_WITHOUT_POWER": "ansluten utan ström", "CHARGER_CONNECTION_FAULT": "fel",
           "CHARGER_CONNECTION_POWER_AVAILABLE_BUT_NOT_ACTIVATED": "ansluten, laddar inte", "CHARGER_CONNECTION_INIT": "startar",
+          "NOT_TRUSTWORTHY": "osäker", "TRUSTWORTHY": "säker", "PHEV": "laddhybrid", "BEV": "elbil", "TYPE2": "Typ 2",
           "CHARGER_STATE_IDLE": "vilar", "CHARGER_STATE_CHARGN": "laddar", "CHARGER_STATE_ALRM": "larm"}
 EMPTY = (None, "", "UNKNOWN", "UNSPECIFIED", "NOT_APPLICABLE", "NO_ENGINE_INFO", "CHARGER_CONNECTION_UNSPECIFIED",
          "CHARGER_STATE_UNSPECIFIED")
@@ -22,6 +24,8 @@ def number(v, digits=1):
 def text(v, unit=None):
     if isinstance(v, bool):
         return "ja" if v else "nej"
+    if isinstance(v, str) and re.fullmatch(r"[A-Z]_\d{4}", v):  # årsmodell, till exempel N_2022
+        return v[2:]
     if isinstance(v, str) and unit:
         try:
             v = float(v)
@@ -51,6 +55,7 @@ GROUPS = [
         ("Laddstatus", B + "status", None), ("Laddeffekt", B + "chargingSpeed.kW", "kW"), ("Laddtid kvar", B + "remainingChargingTime", "min"),
         ("Laddgräns", B + "chargeLimit.value", "%"), ("Elförbrukning i snitt", B + "powerAverageConsumption", "kWh/100 km"),
         ("Batterikapacitet", "meta.batteryInfo.batteryCapacity", "kWh"),
+        ("Laddkontakt", "charge.batteryInfo.chargerType|meta.batteryInfo.chargerType", None), ("Laddtiden är tillförlitlig", B + "isChargingDataAccurate", None),
         ("Laddkabel", V + "evs.chargerStatusData.chargerConnectionStatus", None), ("Laddare", V + "evs.chargerStatusData.chargerState", None),
         ("Bilen rapporterade", B + "updatedAt", "tid")]),
     ("Bränsle och förbrukning", [
@@ -64,6 +69,7 @@ GROUPS = [
         ("Klimat", C + "status", None), ("Förvärmning igång", R + "climate.preClimateActive", None),
         ("Kupétemperatur", C + "interiorTemperature|" + R + "climate.interiorTemp.temp", "°C"), ("Utetemperatur vid bilen", R + "climate.exteriorTemp.temp", "°C"),
         ("Inställd temperatur", C + "targetTemperature", "°C"), ("Temperaturen går att ställa härifrån", C + "isTargetTemperatureConfigurable", None),
+        ("Lägsta temperatur", C + "minAvailableHvacTemperature", "°C"), ("Högsta temperatur", C + "maxAvailableHvacTemperature", "°C"),
         ("Klimatet är begränsat just nu", C + "isUsageLimited", None),
         ("Motor", V + "bvs.engineStatus|" + C + "engineStatus", None), ("Motorn startar när klimatet startar", C + "isEngineStartedWhenActive", None),
         ("Motorn startar vid lågt batteri", C + "engineStartingForLowBattery", None),
@@ -97,10 +103,13 @@ GROUPS = [
         ("Hastighet", R + "speed.speed", "km/h"), ("Trippmätare 1", R + "trip.tripMeter", "km"), ("Trippmätare 2", R + "trip.tripMeter2", "km"),
         ("Snitthastighet", R + "trip.avgSpeed", "km/h"), ("Snitthastighet senaste resan", R + "trip.avgSpeedLastDrivingCycle", "km/h"),
         ("Adress", "location.vehicleLocation.longAddress", None), ("Höjd över havet", R + "position.altitude", "m"),
+        ("Positionen är", "location.vehicleLocation.status|vehicle.vehicleLocation.status", None),
         ("Bilen delar sin position", "vehicle.vehicleAutoShareLocationDataEnabled", None), ("Positionen rapporterad", "location.vehicleLocation.updatedAt|" + R + "position.vehicleUpdatedAt", "tid")]),
     ("Bilen", [
         ("Modellkod", "meta.vehicle.model", None), ("Årsmodell", "meta.vehicle.year", None), ("Drivlina", "meta.vehicle.propulsionType", None),
         ("Mjukvara", "meta.vehicle.softwareVersion", None), ("Blinka tillåtet", "vehicle.flashingPermitted", None), ("Tuta tillåtet", "vehicle.honkingPermitted", None),
+        ("Vikt", "meta.vehicle.weight", "kg"), ("Släpvagn utan broms, högst", "meta.vehicle.towingCapacityUnbraked", "kg"),
+        ("Släpvagn med broms, högst", "meta.vehicle.towingCapacityBraked", "kg"), ("Uppkopplad", "vehicle.vehicleTelematicsEnabled", None),
         ("Vädring tillåten", "doors.windowVentilateState.enabled", None)]),
 ]
 
@@ -114,6 +123,11 @@ UNREACHABLE = [
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),
     ("Ställa bilens egen laddtimer", "Använd laddboxens eller uttagets timer i stället."),
 ]
+
+# Samma uppgifter en gång till, behörigheter och bildadresser. Finns kvar under Visa rådata.
+REPEATED = re.compile(r"vehicle\.(vehicle|fuelState|batteryState|climateControl|doorsAndWindows|vehicleLocation)\.|climate\.vehicle\."
+                      r"|location\.(isDriveModeEnabled|isFlashingPermitted|isHonkingPermitted|vehicleLocation\.vehicle\w+Enabled)$"
+                      r"|vehicle\.vehicleLocationDataEnabled$|.*\.(permittedToRead|imageUrl|showBanner|generalStatus)$")
 
 def leaves(v, path=""):
     if isinstance(v, dict):
@@ -145,5 +159,5 @@ def inventory(s):
         if found:
             groups.append({"title": title, "rows": found})
     other = [{"name": p, "value": text(v)} for p, v in leaves(redact({k: v for k, v in s.items() if k[0] != "_"}))
-             if p not in used and v not in EMPTY and v != "<redacted>"]
+             if p not in used and not REPEATED.match(p) and v not in EMPTY and v != "<redacted>"]
     return {"groups": groups, "missing": missing, "other": other, "unreachable": UNREACHABLE}

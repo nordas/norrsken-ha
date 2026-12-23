@@ -24,7 +24,8 @@ def explain(e):
     if isinstance(e, LegacyError):
         return str(e)
     if isinstance(e, aiohttp.ClientConnectorCertificateError):
-        return "Den äldre tjänstens certifikat kunde inte verifieras."
+        why = getattr(e.certificate_error, "verify_message", "") or type(e.certificate_error).__name__
+        return f"Den äldre tjänstens certifikat kunde inte verifieras ({e.host.split('.')[0]}: {why})."
     if isinstance(e, aiohttp.ClientResponseError):
         return f"Den äldre tjänsten nekade ({e.status})."
     return f"Den äldre tjänsten svarar inte ({type(e).__name__})."

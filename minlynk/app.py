@@ -38,6 +38,9 @@ async def auth(request, handler):
         return web.json_response({"error": "Inte inloggad hos Lynk. Tryck på kugghjulet."}, status=409)
     except LynkCoAuthError:
         return web.json_response({"error": "Inte inloggad hos Lynk längre. Logga in igen under Profil."}, status=409)
+    except aiohttp.ClientResponseError as e:
+        logging.warning("Lynk & Co svarade %s på %s", e.status, request.path)
+        return web.json_response({"error": f"Lynk & Co nekade {'läsningen' if request.method == 'GET' else 'kommandot'} (kod {e.status})."}, status=502)
     except (UserError, LegacyError) as e:
         return web.json_response({"error": str(e)}, status=400)
     except (ValueError, KeyError, TypeError) as e:
@@ -165,6 +168,14 @@ BLOCKED = {"flash": (("vehicle", "flashingPermitted"), "Bilen tillåter inte bli
 
 async def cmd(r):
     b = await r.json()
+    try:
+        return await run_cmd(r, b)
+    except (aiohttp.ClientResponseError, LegacyError) as e:
+        why = f"nekades av Lynk & Co (kod {e.status})" if isinstance(e, aiohttp.ClientResponseError) else str(e)
+        scheduler.note(f"{NAMES[b['action']]}: {why}")
+        raise
+
+async def run_cmd(r, b):
     action, car = b["action"], r.app["car"]
     if action not in NAMES:
         raise ValueError
@@ -203,13 +214,25 @@ async def cmd(r):
     scheduler.note(f"{NAMES[action]}: " + ("bekräftad" if result["confirmed"] else "skickad, inte bekräftad"))
     return web.json_response(result)
 
+CHARGER_KM = 60
+
 async def chargers(r):
-    s = await r.app["car"].status()
+    """Laddare med uttag som passar bilen. Positionen avrundas till ungefär en kilometer innan den skickas."""
+    s = store.load("last.json", {})
     p = (((s.get("location") or {}).get("vehicleLocation")) or {}).get("coordinates") or {}
     if p.get("latitude") is None:
         return web.json_response([])
     here = (p["latitude"], p["longitude"])
-    found = await route.pois(r.app["http"], "charging_station", [here], 15000)
+    spot, cache = [round(x, 2) for x in here], store.load("chargers.json", {})
+    if cache.get("spot") == spot and time.time() - cache["at"] < 86400:
+        found = cache["found"]
+    else:
+        try:
+            found = await route.pois(r.app["http"], "charging_station", [spot], CHARGER_KM * 1000, digits=2)
+        except LookupError as e:
+            return web.json_response({"error": str(e)}, status=502)
+        if found:
+            store.save("chargers.json", {"spot": spot, "at": time.time(), "found": found})
     for c in found:
         c["km"] = round(route.km(here, (c["lat"], c["lon"])), 1)
     return web.json_response(sorted(found, key=lambda c: c["km"])[:15])

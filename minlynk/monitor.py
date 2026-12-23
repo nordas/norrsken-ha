@@ -62,6 +62,10 @@ def events(prev, now, t):
         out.append(f"Låg bensinnivå: {now['fuel']} % kvar.")
     return out
 
+def cabin(s):
+    t = dig(s, "climate", "interiorTemperature")
+    return round(t, 1) + 0.0 if isinstance(t, (int, float)) else t
+
 def entities(s):
     """(entitet, värde, attribut) för allt bilen faktiskt rapporterar."""
     b, f = dig(s, "charge", "batteryState") or {}, dig(s, "fuel", "fuelState") or {}
@@ -71,7 +75,7 @@ def entities(s):
             ("sensor.min_lynk_bensin", pct(f.get("percentageOfRemainingFuel")), "Bensin", "%", None, "measurement"),
             ("sensor.min_lynk_bensinrackvidd", f.get("remainingRange"), "Bensinräckvidd", "km", "distance", "measurement"),
             ("sensor.min_lynk_matarstallning", dig(s, "meta", "vehicle", "odometer"), "Mätarställning", "km", "distance", "total_increasing"),
-            ("sensor.min_lynk_kupetemperatur", dig(s, "climate", "interiorTemperature"), "Kupétemperatur", "°C", "temperature", "measurement"),
+            ("sensor.min_lynk_kupetemperatur", cabin(s), "Kupétemperatur", "°C", "temperature", "measurement"),
             ("sensor.min_lynk_laddstatus", b.get("status"), "Laddstatus", None, None, None),
             ("sensor.min_lynk_mjukvara", software(s), "Mjukvara", None, None, None),
             ("sensor.min_lynk_klimat", dig(s, "climate", "status"), "Klimat", None, None, None),

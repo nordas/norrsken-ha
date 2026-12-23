@@ -303,3 +303,53 @@ def test_strange_values_do_not_stop_status():
         store.save("last.json", {})
         assert (await c.get("/api/status?cached=1")).status == 200
     with_app(t)
+
+def test_chargers_fallback_cache_and_type2(monkeypatch):
+    import route
+    asked = []
+    async def fake(s, method, url, **kw):
+        asked.append((url, kw["data"]["data"]))
+        if len(asked) == 1:
+            raise LookupError("nere")
+        return {"elements": [{"lat": 67.2, "lon": 20.7, "tags": {"socket:chademo": "1", "name": "Bara snabbladdning"}},
+                             {"lat": 67.14, "lon": 20.66, "tags": {"socket:type2": "2", "socket:type2:output": "22 kW", "operator": "Kommunen"}},
+                             {"lat": 67.3, "lon": 20.66, "tags": {}}]}
+    monkeypatch.setattr(route, "_json", fake)
+    async def t(c, api, posts):
+        await c.get("/api/status")
+        got = await (await c.get("/api/chargers")).json()
+        assert [x["name"] for x in got] == ["Kommunen", "Laddstation"] and got[0]["kw"] == 22
+        assert "67.13,20.66)" in asked[0][1] and "67.1342" not in asked[0][1] and asked[0][0] != asked[1][0]
+        await c.get("/api/chargers")
+        assert len(asked) == 2
+    with_app(t)
+
+def test_chargers_down_says_so(monkeypatch):
+    import route
+    async def fake(*a, **kw): raise LookupError("Karttjänsten svarar inte just nu.")
+    monkeypatch.setattr(route, "_json", fake)
+    async def t(c, api, posts):
+        await c.get("/api/status")
+        r = await c.get("/api/chargers")
+        assert r.status == 502 and "Karttjänsten" in (await r.json())["error"]
+    with_app(t)
+
+def test_denied_command_is_explained_and_logged():
+    import aiohttp
+    from types import SimpleNamespace
+    async def t(c, api, posts):
+        async def no(*a): raise aiohttp.ClientResponseError(SimpleNamespace(real_url="x"), (), status=404)
+        api.start_heaters = no
+        r = await c.post("/api/cmd", json={"action": "heaters_on", "zones": ["steering_wheel"]})
+        assert r.status == 502 and "kod 404" in (await r.json())["error"]
+        assert "nekades" in store.load("log.json", [])[0]["text"]
+    with_app(t)
+
+def test_names_for_what_the_2022_car_sends():
+    import inventory
+    s = {"meta": {"vehicle": {"weight": 1879, "year": 2022}, "batteryInfo": {"chargerType": "TYPE2"}},
+         "vehicle": {"fuelState": {"remainingRange": 130}, "routePlanner": {"permittedToRead": True}},
+         "location": {"vehicleLocation": {"status": "NOT_TRUSTWORTHY"}, "isFlashingPermitted": True}}
+    got = inventory.inventory(s)
+    rows = {r["name"]: r["value"] for g in got["groups"] for r in g["rows"]}
+    assert got["other"] == [] and rows["Vikt"] == "1879 kg" and rows["Laddkontakt"] == "Typ 2" and rows["Positionen är"] == "osäker"

@@ -1,13 +1,15 @@
 """Rutt med tank- och laddställen. Öppna OpenStreetMap-tjänster, ingen nyckel.
 Start och mål skickas till dessa tjänster (inte bilens identitet eller ditt konto)."""
+import logging
 import math
 import re
 import aiohttp
 
 GEO = "https://nominatim.openstreetmap.org/search"
 OSRM = "https://router.project-osrm.org/route/v1/driving/"
-OVERPASS = "https://overpass-api.de/api/interpreter"
-HEADERS = {"User-Agent": "MinLynk/0.2 (privat bruk)"}
+# Den andra används bara när den första inte svarar
+OVERPASS = ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter")
+HEADERS = {"User-Agent": "MinLynk/0.7 (privat bruk)"}
 RESERVE_KM = 60
 
 def km(a, b):
@@ -43,9 +45,13 @@ def segment(line, dist, lo, hi, every=8):
     return pts or [min(zip(line, dist), key=lambda x: abs(x[1] - hi))[0]]
 
 async def _json(s, method, url, **kw):
-    async with s.request(method, url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=40), **kw) as r:
-        r.raise_for_status()
-        return await r.json(content_type=None)
+    try:
+        async with s.request(method, url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=25), **kw) as r:
+            r.raise_for_status()
+            return await r.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+        logging.warning("karttjänst %s: %s", url.split("/")[2], getattr(e, "status", type(e).__name__))
+        raise LookupError("Karttjänsten svarar inte just nu. Försök igen om en stund.") from e
 
 async def geocode(s, text):
     hits = await _json(s, "GET", GEO, params={"q": text, "format": "json", "limit": 1})
@@ -61,15 +67,32 @@ def power(tags):
             found += [float(x.replace(",", ".")) for x in re.findall(r"(\d+(?:[.,]\d+)?)\s*kW", v, re.I)]
     return round(max(found)) if found else None
 
-async def pois(s, amenity, points, radius):
-    coords = ",".join(f"{a:.4f},{b:.4f}" for a, b in points)
-    q = f'[out:json][timeout:30];nwr["amenity"="{amenity}"](around:{radius},{coords});out center 60;'
-    data = await _json(s, "POST", OVERPASS, data={"data": q})
+def type2(tags):
+    """Falskt bara när OpenStreetMap anger uttag och inget av dem passar en laddhybrid."""
+    sockets = [k for k, v in tags.items() if re.fullmatch(r"socket:[a-z0-9_]+", k) and v != "no"]
+    return not sockets or any(k in ("socket:type2", "socket:type2_cable") for k in sockets)
+
+def label(t):
+    street = " ".join(filter(None, (t.get("addr:street"), t.get("addr:housenumber"))))
+    return t.get("name") or t.get("brand") or t.get("operator") or t.get("network") or street or None
+
+async def pois(s, amenity, points, radius, digits=4):
+    coords = ",".join(f"{a:.{digits}f},{b:.{digits}f}" for a, b in points)
+    q = f'[out:json][timeout:30];nwr["amenity"="{amenity}"](around:{radius},{coords});out center 200;'
+    for i, url in enumerate(OVERPASS):
+        try:
+            data = await _json(s, "POST", url, data={"data": q})
+            break
+        except LookupError:
+            if i + 1 == len(OVERPASS):
+                raise
     out = []
     for e in data.get("elements", []):
         c = e.get("center", e)
         t = e.get("tags", {})
-        out.append({"name": t.get("name") or t.get("brand") or t.get("operator") or "Okänd", "lat": c["lat"], "lon": c["lon"], "kw": power(t)})
+        if amenity == "charging_station" and not type2(t):
+            continue
+        out.append({"name": label(t) or ("Laddstation" if amenity == "charging_station" else "Okänd"), "lat": c["lat"], "lon": c["lon"], "kw": power(t)})
     return out
 
 async def plan(s, start, dest_text, now_km, full_km):

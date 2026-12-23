@@ -6,7 +6,7 @@
 <style>
 :root{--bg:#f6f4f2;--card:#fefefe;--line:#e6e4e1;--fg:#14181F;--mut:#6b6f76;--acc:#1c3a3b;--on:#fff;--el:#1c3a3b;--nav:#f8f7f5;--ok:#2f9e63;color-scheme:light}
 :root[data-theme=dark]{--bg:#111317;--card:#1a1d23;--line:#292d35;--fg:#F3F4F6;--mut:#8f949d;--acc:#02defa;--on:#06141a;--el:#02defa;--nav:#14161b;--ok:#4fd08c;color-scheme:dark}
-*{box-sizing:border-box}html{overflow-x:clip}body{overflow-x:clip;margin:0 auto;max-width:430px;padding:env(safe-area-inset-top) 0 92px;background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}html{overflow-x:clip}body{overflow-x:clip;margin:0 auto;max-width:430px;padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 100px);background:var(--bg);color:var(--fg);font:15px/1.35 -apple-system,system-ui,Inter,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}.mut{color:var(--mut);font-size:13px}i{font-style:normal}
 svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
 i svg.i{width:17px;height:17px;vertical-align:-3px}
@@ -22,7 +22,7 @@ header .logo{height:24px;display:block;margin:0 auto}:root[data-theme=dark] head
 .name{font-size:62px;font-weight:700;letter-spacing:-1px;line-height:1;margin-top:8px}
 .state{display:flex;gap:7px;align-items:center;font-size:17px;color:var(--mut);margin-top:12px}.state svg.i{width:17px;height:17px}
 .power{display:flex;justify-content:space-between;margin-top:24px;font-size:16px}
-.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:12px}#fill{height:100%;width:0;border-radius:4px;background:var(--el);transition:width .5s}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:12px}#fill{height:100%;width:0;min-width:8px;border-radius:4px;background:var(--el);transition:width .5s}
 .round{display:grid;grid-template-columns:repeat(4,1fr);margin-top:30px;text-align:center;font-size:14px;color:var(--mut)}
 .round button{width:58px;height:58px;border-radius:50%;padding:0;display:grid;place-items:center;margin:0 auto 12px;color:var(--fg)}.round svg.i{width:27px;height:27px}
 .update{background:var(--card);border-radius:12px;padding:16px;margin-top:24px;font-size:16px;cursor:pointer}
@@ -47,8 +47,8 @@ h2{font-size:13px;text-transform:uppercase;margin:22px 0 9px;font-weight:700}
 .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:5px;vertical-align:1px}
 input{accent-color:var(--acc)}.warn{color:#c9702b}.warn:empty{display:none}
 .card2{display:block;padding:16px}.card2 summary{display:flex;gap:18px;align-items:center;list-style:none;cursor:pointer}.card2 summary::-webkit-details-marker{display:none}.card2 summary i svg.i{width:24px;height:24px}.card2 summary .mut{display:block}.card2 em{margin-left:auto;font-style:normal;font-size:24px;color:var(--mut)}
-#map{padding:0}#mapbox{height:max(300px,calc(100vh - 480px));position:relative;z-index:0;background:#1b1f24}
-:root[data-theme=dark] .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(.9) saturate(.4)}:root[data-theme=dark] #map.light .leaflet-tile{filter:none}
+#map{padding:0}#mapbox{height:max(300px,calc(100vh - 480px));position:relative;z-index:0;background:var(--line)}
+:root[data-theme=dark] .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(.9) saturate(.4)}
 .tools{position:absolute;right:14px;top:14px;z-index:500;display:grid;gap:8px}.tools button{width:37px;height:37px;padding:0;display:grid;place-items:center;font-size:24px;font-weight:300}.tools .zoom{display:grid;border:1px solid var(--line);border-radius:10px;overflow:hidden}.tools .zoom button{border:0;border-radius:0}.tools .zoom button+button{border-top:1px solid var(--line)}
 .sheet{position:relative;z-index:2;margin-top:-10px;border-radius:14px 14px 0 0;background:var(--bg);border-top:1px solid var(--line);padding:8px 15px 16px}
 .grip{width:34px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}.sheet h3{margin:0;font-size:18px}
@@ -64,13 +64,15 @@ nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:flex;justify-con
 nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font-size:12px;padding:0;display:grid;justify-items:center;gap:5px}nav svg.i{width:25px;height:25px}nav button.on{color:var(--el);font-weight:600}nav button.on svg.i{fill:color-mix(in srgb,var(--el) 28%,transparent)}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}.p{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
 .sum{cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between}.sum::-webkit-details-marker{display:none}.sum::after{content:"›";color:var(--mut);font-size:20px;line-height:1}details[open]>.sum::after{transform:rotate(90deg)}
-.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.kv span:last-child{text-align:right;overflow-wrap:anywhere}.kv span:first-child{color:var(--mut);overflow-wrap:anywhere}h4{margin:16px 0 4px;font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.kv span:last-child{flex:none;max-width:60%;text-align:right;overflow-wrap:anywhere}.kv span:first-child{color:var(--mut);overflow-wrap:anywhere}h4{margin:16px 0 4px;font-size:14px}
 .ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .link{border:0;background:none;padding:6px 0;color:var(--mut);font-size:13px;text-decoration:underline}
 section.box{margin-top:13px}
 dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);padding:20px}dialog::backdrop{background:#0008}
 .days{display:flex;gap:4px;margin-top:12px}.days label{flex:1;text-align:center;font-size:12px}
-#msg{position:fixed;bottom:86px;left:18px;right:18px;z-index:1001;text-align:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;font-size:14px}#msg:empty{display:none}
+#msg{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);z-index:1001;display:flex;gap:9px;align-items:center;background:var(--fg);color:var(--bg);border-radius:18px;padding:9px 16px;font-size:14px;box-shadow:0 4px 16px #0004}#msg:empty{display:none}
+#msg.busy::before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
+#log div{padding:8px 0;border-bottom:1px solid var(--line)}#log div:last-child{border:0}
 </style></head><body>
 <header><button class="ic" id="left"></button><div><b id="title"></b><div class="mut" id="subtitle"></div></div><button class="ic" id="right"></button><button class="ic" id="right2" hidden></button></header>
 <main class="tab on" id="home">
@@ -90,7 +92,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <h2>Schemalagd förvärmning</h2><div class="box"><div class="head"><i data-i="clock"></i>Schemalagd förvärmning</div><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
 <h2>Starta förvärmning nu</h2><button id="start"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
 <button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut">Starta inte i stängt garage, bensinmotorn kan gå igång.</p>
-<div class="box"><b>Logg</b><div id="log" class="mut"></div></div></main>
+<div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
 <main class="tab" id="map"></main>
 <main class="tab" id="info">
 <img class="side" src="img/side.png" alt=""><div class="mut center" id="conn">Hämtar…</div>
@@ -101,11 +103,11 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <section class="box"><b>Denna månad</b><div id="month" class="mut">–</div><div class="row"><button id="csv">Ladda ner körjournal</button></div></section>
 <details class="card2" id="all"><summary class="sum">Allt bilen lämnar</summary><div id="allh" class="mut" style="margin-top:8px"></div><div id="allv"></div><div class="row"><button id="allr">Hämta på nytt</button></div>
 <details style="margin-top:14px"><summary class="sum">Lämnas inte av bilen</summary><div id="allm" class="mut"></div></details><details style="margin-top:14px"><summary class="sum">Övriga fält</summary><div class="mut">Uppgifter som bilen skickar men som saknar beskrivning.</div><div id="allo"></div></details></details>
-<details class="card2" id="ctl"><summary class="sum">Fler reglage</summary><div class="mut" style="margin-top:8px">Obekräftat på 2022 års modell. Prova när du står vid bilen. Den ska vara låst och nyckeln utanför.</div>
-<h4>Rutor och taklucka</h4><div class="ctl"><button data-ask="Öppna alla rutor lite för vädring?" data-cmd="ventilate">Vädra</button><button data-ask="Stänga alla rutor?" data-cmd="windows_close">Stäng rutor</button><button data-ask="Öppna takluckan?" data-cmd="sunroof_open">Öppna taklucka</button><button data-ask="Stänga takluckan?" data-cmd="sunroof_close">Stäng taklucka</button></div>
-<h4>Extra värme</h4><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Sätt på</button><button data-cmd="heaters_off">Stäng av</button></div>
-<h4>Förvärmning via äldre tjänsten</h4><div class="mut">En annan väg till samma värme, om den vanliga inte startar. Här går det att välja nivå och tid.</div><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div>
-<h4>Bensinmotorn</h4><div class="mut">Startar motorn på plats. Enligt utvecklaren av en liknande app tänker Lynk & Co ta bort funktionen, så den kan sluta fungera.</div><div class="row"><select id="emin" aria-label="Minuter"><option>5</option><option selected>10</option><option>15</option></select> min</div><div class="ctl"><button data-ask="Starta bensinmotorn? Avgaserna är livsfarliga inomhus. Bilen måste stå utomhus." data-cmd="engine_start">Starta motorn</button><button data-cmd="engine_stop">Stäng av</button></div></details>
+<details class="card2" id="ctl"><summary class="sum">Fler reglage</summary><div class="mut" id="cinfo" style="margin-top:8px">Obekräftat på 2022 års modell. Prova när du står vid bilen. Den ska vara låst och nyckeln utanför.</div>
+<p class="mut" id="cnone" hidden></p><div id="cwin"><h4>Rutor och taklucka</h4><div class="ctl"><button data-ask="Öppna alla rutor lite för vädring?" data-cmd="ventilate">Vädra</button><button data-ask="Stänga alla rutor?" data-cmd="windows_close">Stäng rutor</button><button data-ask="Öppna takluckan?" data-cmd="sunroof_open">Öppna taklucka</button><button data-ask="Stänga takluckan?" data-cmd="sunroof_close">Stäng taklucka</button></div></div>
+<div id="cheat"><h4>Extra värme</h4><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Sätt på</button><button data-cmd="heaters_off">Stäng av</button></div></div>
+<div id="cold"><h4>Förvärmning via äldre tjänsten</h4><div class="mut">En annan väg till samma värme, om den vanliga inte startar. Här går det att välja nivå och tid.</div><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div>
+<h4>Bensinmotorn</h4><div class="mut">Startar motorn på plats. Enligt utvecklaren av en liknande app tänker Lynk & Co ta bort funktionen, så den kan sluta fungera.</div><div class="row"><select id="emin" aria-label="Minuter"><option>5</option><option selected>10</option><option>15</option></select> min</div><div class="ctl"><button data-ask="Starta bensinmotorn? Avgaserna är livsfarliga inomhus. Bilen måste stå utomhus." data-cmd="engine_start">Starta motorn</button><button data-cmd="engine_stop">Stäng av</button></div></div></details>
 <details class="card2" id="nope"><summary class="sum">Går inte att nå</summary><div class="mut" style="margin-top:8px">Ingen av de öppna kopplingar till Lynk & Co som appen bygger på har en väg till det här.</div><div id="allu"></div></details>
 <section class="box"><b>Laddningsgräns</b><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Obekräftat på 2022 års modell.</div>
 <div class="row"><button data-cmd="charge_start">Starta laddning</button><button data-cmd="charge_stop">Stoppa</button></div></section></main>
@@ -132,10 +134,10 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row"><label for="ja">Börja värma</label><select id="ja"><option value="auto">Automatiskt efter kylan</option><option value="fix">Bestämd tid</option></select><span id="jlr" hidden><input type="number" id="jl" value="20" min="5" max="60" aria-label="Minuter före avresa" style="width:70px"> min före</span></div><div class="mut" id="jan"></div>
 <div class="days" id="days"></div><div class="row">eller en gång <input type="date" id="jd"></div>
 <div class="row">Temperatur <input type="number" id="jtemp" value="21" min="15" max="28" style="width:76px"> °C</div>
-<div class="row"><label><input type="checkbox" id="hw" value="steering_wheel"> Rattvärme</label><label><input type="checkbox" id="hs" value="seats"> Sätesvärme fram</label></div><div class="mut">Ratt- och sätesvärme är obekräftat på din modell.</div>
+<div id="jheat"><div class="row"><label><input type="checkbox" id="hw" value="steering_wheel"> Rattvärme</label><label><input type="checkbox" id="hs" value="seats"> Sätesvärme fram</label></div><div class="mut">Ratt- och sätesvärme är obekräftat på din modell.</div></div>
 <div class="row" style="justify-content:space-between"><button id="cancel">Avbryt</button><button id="jdel" hidden>Ta bort</button><button class="p" id="add">Spara</button></div></dialog>
 <div id="msg" role="status"></div>
-<nav><button class="on" data-go="home" data-i="home">Hem</button><button data-go="heat" data-i="fan">Klimat</button><button data-go="map" data-i="pin">Karta</button><button data-go="info" data-i="car">Bil</button><button data-go="set" data-i="person" id="prof" hidden>Profil</button></nav>
+<nav><button class="on" data-go="home" data-i="home">Hem</button><button data-go="heat" data-i="fan">Klimat</button><button data-go="map" data-i="pin">Karta</button><button data-go="info" data-i="car">Bil</button><button data-go="set" data-i="person" id="prof">Profil</button></nav>
 <template id="mapt"></template>
 <script>
 const $=i=>document.getElementById(i),D=['Må','Ti','On','To','Fr','Lö','Sö'];
@@ -147,9 +149,9 @@ function get(k){try{return localStorage.getItem(k)}catch(e){return null}} functi
 // tema
 let mode=get('theme')||'auto';const mq=matchMedia('(prefers-color-scheme: dark)');
 function theme(){document.documentElement.dataset.theme=mode==='auto'?(mq.matches?'dark':'light'):mode;$('mode').value=mode}
-mq.onchange=theme;$('mode').onchange=()=>{mode=$('mode').value;put('theme',mode);theme()};theme();
+mq.onchange=()=>{theme();drawCar()};$('mode').onchange=()=>{mode=$('mode').value;put('theme',mode);theme();drawCar()};theme();
 $('homeaddr').value=get('home')||'';$('homeaddr').onchange=()=>{put('home',$('homeaddr').value.trim());status().catch(()=>{})};
-function say(t,ms){$('msg').textContent=t;if(ms)setTimeout(()=>{if($('msg').textContent===t)$('msg').textContent=''},ms)}
+function say(t,ms){$('msg').textContent=t;$('msg').classList.toggle('busy',t==='Arbetar…');if(ms)setTimeout(()=>{if($('msg').textContent===t)$('msg').textContent=''},ms)}
 let mem=get('k')||'';
 let asking=null;
 function key(){if(mem)return mem;return asking??=new Promise(ok=>{$('ki').value='';$('kd').showModal();$('kf').onsubmit=e=>{e.preventDefault();mem=$('ki').value;put('k',mem);asking=null;$('kd').close();ok(mem)}})}
@@ -182,19 +184,25 @@ function draw(){
  const street=loc?.longAddress?.split(',')[0],hm=(get('home')||'').toLowerCase();
  $('sub').textContent=[sv(lock),hm&&street?.toLowerCase().includes(hm)?'Hemma':street].filter(Boolean).join(' • ')||'Ingen status';$('subi').innerHTML=locked==null?'':icon(locked?'lock':'unlock');
  setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';$('lockb').setAttribute('aria-label',$('lockt').textContent);
- $('stop').hidden=!isOn(cl);$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° nu':'';
- $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':'',cl.isTargetTemperatureConfigurable===false?'Din bil tar inte emot temperaturen härifrån. Den använder den som senast ställdes in i bilen.':''].filter(Boolean).join(' ');
+ $('stop').hidden=!isOn(cl);$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° '+(when(cl.updatedAt)||'nu'):'';
+  abilities();const own=cl.isTargetTemperatureConfigurable===false;$('less').style.visibility=$('more').style.visibility=own?'hidden':'';$('t').textContent=own?(cl.targetTemperature!=null?Math.round(cl.targetTemperature)+'°':'–'):temp+'°';$('startt').textContent=own?'Värmer till temperaturen som är inställd i bilen':'Värmer kupén till '+temp+'°';
+ $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',cl.isTargetTemperatureConfigurable===false?'Din bil tar inte emot temperaturen härifrån. Den använder den som senast ställdes in i bilen.':''].filter(Boolean).join(' ');
  const lim=b.chargeLimit?.value;if(lim!=null){$('lim').value=lim;$('limv').textContent=lim+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
  const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+'%')+` bensin (${f.remainingRange??'–'} km)`;
  $('cards').replaceChildren(
   card('door','Dörrar & Fönster',[doors||'–',sv(lock)||'–'].join(' • '),doors==='Alla stängda'&&lock==='LOCKED'),
   card('fuel','Räckvidd & Tank',fuel+' • '+(soc??'–')+'% el ('+(b.remainingRange??'–')+' km)'),
-  card('chargeplug','Laddning',[sv(b.status)||'–',charging&&kw?kw.toLocaleString('sv-SE')+' kW':null,charging&&left>0?Math.floor(left/60)+' h '+left%60+' min kvar':null].filter(Boolean).join(' • '),charging),
+  card('chargeplug','Laddning',[sv(b.status)||'–',charging&&kw?kw.toLocaleString('sv-SE')+' kW':null,charging&&left>0?Math.floor(left/60)+' h '+left%60+' min kvar':null,b.updatedAt?'bilen rapporterade '+when(b.updatedAt):null].filter(Boolean).join(' • '),charging),
   card('fan','Klimat',[sv(cl.status)||'–',cl.interiorTemperature!=null?'kupén '+Math.round(cl.interiorTemperature)+'°':null].filter(Boolean).join(' • '),isOn(cl)),
   ...old(),
   card('wrench','Mätarställning',(odo!=null?odo.toLocaleString('sv-SE'):'–')+' km totalt'));
  fresh();head(cur);drawCar()}
+// Reglage visas bara när bilen själv lämnar uppgifter om funktionen
+function abilities(){if(!S._at)return;const heat=!S.climate||!!S.climate.heaters,win=!S.doors||!!(S.doors.windowVentilateState||S.doors.windowState||S.doors.sunroofState),leg=!S._old_error;
+ $('cheat').hidden=$('jheat').hidden=!heat;$('cwin').hidden=!win;$('cold').hidden=!leg;if(!heat)$('hw').checked=$('hs').checked=false;$('cinfo').hidden=!(heat||win||leg);
+ const no=[heat?'':'ratt- och sätesvärme',win?'':'rutor och taklucka'].filter(Boolean);$('cnone').hidden=!no.length&&leg;
+ $('cnone').textContent=[no.length?'Din bil lämnar inga uppgifter om '+no.join(' eller ')+'. De går därför troligen inte att styra härifrån, och reglagen är dolda.':'',leg?'':'Motorstart och förvärmning via den äldre tjänsten är dolda, eftersom den tjänsten inte går att nå. '+S._old_error].filter(Boolean).join(' ')}
 function old(){const o=S.old;if(!o)return [];const t=o.shadow?.vrs?.vehicleTyresStatus||{},m=o.record?.maintenanceStatus||{},v=o.record?.battery||{},n=x=>x==null?null:Number(x).toLocaleString('sv-SE',{maximumFractionDigits:1});
  const p=['driverFrontTyre','passengerFrontTyre','driverRearTyre','passengerRearTyre'].map(k=>t[k]?.pressure),bar=x=>x==null?'–':n(x>=100?x/100:x);
  return [p.some(x=>x!=null)&&card('tyre','Däcktryck','Fram '+bar(p[0])+' / '+bar(p[1])+' • Bak '+bar(p[2])+' / '+bar(p[3])+' bar'),
@@ -211,23 +219,33 @@ async function trips(){const t=await api('trips'),o=$('trips');
  $('lasttrip').textContent='Senaste resa: '+(t.length<2?'–':(t[0].odo-t[1].odo)+' km');
  if(t.length<2)o.append(el('div','Fylls på när mätarställningen ändras mellan två avläsningar.','mut'))}
 // karta
-let map,layer,near=[];
-$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Kartstil"></button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div></div><div class="sheet"><div class="grip"></div><h3>Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste snabbladdare: –</b><span class="mut" id="nearsub"></span></div><div class="row mut" id="facrow" hidden>Räckvidd <input type="number" id="fac" value="80" min="50" max="110" style="width:70px"> % av bilens siffra · <button class="link" id="locate">Hämta ny position</button></div><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
+let map,layer,near=[],nearAt=null;
+const gmaps=q=>open('https://www.google.com/maps/'+q,'_blank','noreferrer');
+const load=u=>new Promise((ok,no)=>{const s=el('script');s.src=u;s.onload=ok;s.onerror=no;document.head.append(s)});
+// Skarp vektorkarta. Går den inte att visa används OpenStreetMaps vanliga bilder.
+let base,wanted;
+async function basemap(){const dark=document.documentElement.dataset.theme==='dark',style='https://tiles.openfreemap.org/styles/'+(dark?'dark':'liberty');if(wanted===style)return;wanted=style;
+ const plain=()=>{if(wanted!==style)return;base?.remove();base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map)};
+ try{if(!window.maplibregl){const c=el('link');c.rel='stylesheet';c.href='vendor/maplibre-gl.css';document.head.append(c);await load('vendor/maplibre-gl.js')}if(!L.maplibreGL)await load('vendor/leaflet-maplibre-gl.js');
+  const r=await fetch(style);if(!r.ok)throw 0;const j=await r.json();if(wanted!==style)return;base?.remove();
+  base=L.maplibreGL({style:j,attributionControl:false}).addTo(map);if(!map._credit){map._credit=1;map.attributionControl.addAttribution('OpenFreeMap © OpenMapTiles © OpenStreetMap')}}catch(e){plain()}}
+$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Satellitbild i Google Maps"></button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div></div><div class="sheet"><div class="grip"></div><h3>Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste laddare</b><span class="mut" id="nearsub">Söker…</span></div><button class="wide" id="gch">Sök laddare i Google Maps</button><div class="row mut" id="facrow" hidden>Räckvidd <input type="number" id="fac" value="80" min="50" max="110" style="width:70px"> % av bilens siffra · <button class="link" id="locate">Hämta ny position</button></div><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
 $('map').querySelectorAll('[data-i]').forEach(e=>setIcon(e,e.dataset.i));$('mapt').remove();
 const pos=()=>S.location?.vehicleLocation?.coordinates;
 function drawCar(){const p=pos(),l=S.location?.vehicleLocation,b=S.charge?.batteryState||{};
  $('parked').textContent=l?'Parkerad på '+(l.longAddress||'okänd adress'):'Ingen position än';
  $('pinfo').textContent='Avläst '+(when(S._at)||'–')+' • '+(b.remainingRange??'–')+' km elräckvidd';
  if(!$('map').classList.contains('on')||!window.L)return;
- if(!map){map=L.map('mapbox',{zoomControl:false}).setView([67.13,20.66],13);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);layer=L.layerGroup().addTo(map);map.attributionControl.setPrefix(false)}
- map.invalidateSize();const first=!layer.getLayers().length;layer.clearLayers();
+ if(!map){map=L.map('mapbox',{zoomControl:false}).setView([67.13,20.66],13);map.setMaxZoom(19);layer=L.layerGroup().addTo(map);map.attributionControl.setPrefix(false)}
+ basemap();map.invalidateSize();const first=!layer.getLayers().length;layer.clearLayers();
  if(p?.latitude!=null){L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'pin',html:'<span>'+icon('car')+'</span>',iconSize:[36,36],iconAnchor:[18,40]})}).addTo(layer);
-  L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'chip',html:'<b>●</b>'+((get('home')||'')&&l?.longAddress?.toLowerCase().includes(get('home').toLowerCase())?'Hemma • ':'')+'Lynk &amp; Co 01',iconSize:null,iconAnchor:[-30,12]})}).addTo(layer);if(first)map.setView([p.latitude,p.longitude],14)}
+  L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'chip',html:'<b>●</b>'+((get('home')||'')&&l?.longAddress?.toLowerCase().includes(get('home').toLowerCase())?'Hemma • ':'')+'Lynk &amp; Co 01',iconSize:null,iconAnchor:[-30,12]})}).addTo(layer);if(first)map.setView([p.latitude,p.longitude],16)}
  near.slice(0,6).forEach(c=>{const d=el('div');d.append(el('b','ϟ'),c.name+(c.kw?' • '+c.kw+' kW':''));L.marker([c.lat,c.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).addTo(layer)})}
-function place(p){const a=el('a',p.name+(p.km!=null?' · '+p.km+' km':'')+(p.kw?' · '+p.kw+' kW':''));a.href='https://maps.apple.com/?daddr='+encodeURIComponent(p.lat+','+p.lon);a.target='_blank';a.rel='noreferrer';return a}
-async function chargers(){near=await api('chargers');const fast=near.find(c=>c.kw>=50),c=fast||near[0];
- $('near').textContent=c?'Närmaste '+(fast?'snabbladdare':'laddare')+': '+c.name+' • '+c.km+' km':'Ingen laddare hittad';
- $('nearsub').textContent=c?.kw?'Upp till '+c.kw+' kW':c?'Effekt okänd':'';drawCar()}
+function place(p){const a=el('a',p.name+(p.km!=null?' · '+p.km+' km':'')+(p.kw?' · '+p.kw+' kW':''));a.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.lat+','+p.lon);a.target='_blank';a.rel='noreferrer';return a}
+async function chargers(){try{near=await api('chargers')}catch(e){$('nearsub').textContent=e.message;throw e}const c=near[0];
+ $('near').textContent=c?'Närmaste laddare: '+c.name+' • '+c.km.toLocaleString('sv-SE')+' km':'Närmaste laddare';
+ $('nearsub').textContent=c?(c.kw?'Upp till '+c.kw+' kW. ':'')+'Uppgifterna kommer från OpenStreetMap.':'Ingen laddare för Typ 2 finns inlagd inom 6 mil. Prova Google Maps.';drawCar()}
+$('gch').onclick=()=>{const p=pos();gmaps(p?.latitude!=null?'search/laddstation/@'+p.latitude+','+p.longitude+',12z':'search/?api=1&query=laddstation')};
 $('find').onclick=run(async()=>{await chargers();$('chargers').replaceChildren(...near.map(place))});
 const plan=run(async()=>{if(!$('to').value.trim()){$('to').focus();say('Skriv ett resmål först',2500);return}
  const p=await api('route','POST',{to:$('to').value,factor:+$('fac').value}),o=$('route');
@@ -237,9 +255,9 @@ const plan=run(async()=>{if(!$('to').value.trim()){$('to').focus();say('Skriv et
  o.append(el('div','Laddare vid målet'),...p.chargers.map(place))});
 $('plan').onclick=plan;$('to').onkeydown=e=>{if(e.key==='Enter')plan()};
 $('locate').onclick=run(async()=>{await api('locate','POST',{});await new Promise(r=>setTimeout(r,15000));await status()});
-$('me').onclick=()=>{const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],14)};
-$('walk').onclick=()=>{const p=pos();if(p?.latitude!=null)open('https://maps.apple.com/?dirflg=w&daddr='+p.latitude+','+p.longitude,'_blank','noreferrer');else say('Ingen position än',2500)};
-$('lay').onclick=()=>$('map').classList.toggle('light');$('zin').onclick=()=>map?.zoomIn();$('zout').onclick=()=>map?.zoomOut();
+$('me').onclick=()=>{const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16)};
+$('walk').onclick=()=>{const p=pos();if(p?.latitude!=null)gmaps('dir/?api=1&travelmode=walking&destination='+p.latitude+','+p.longitude);else say('Ingen position än',2500)};
+$('lay').onclick=()=>{const p=pos();if(p?.latitude==null)return say('Ingen position än',2500);gmaps('@?api=1&map_action=map&basemap=satellite&zoom=18&center='+p.latitude+','+p.longitude)};$('zin').onclick=()=>map?.zoomIn();$('zout').onclick=()=>map?.zoomOut();
 // flikar
 const T={home:['LYNK&CO',''],heat:['Klimat & Schema','Lynk & Co 01 • Plug-in Hybrid'],map:['Karta','Lynk & Co 01'],info:['Bil & Status','Lynk & Co 01 • Plug-in Hybrid'],set:['Profil','']};
 let cur='home';
@@ -248,11 +266,10 @@ function head(id){cur=id;const h=id==='home',town=S.location?.vehicleLocation?.l
  $('subtitle').textContent=id==='map'&&town?'Lynk & Co 01 • '+town:T[id][1];
  document.querySelector('header').classList.toggle('lined',id==='heat'||id==='map');
  btn($('left'),h?'user':'back',h?'Profil':'Tillbaka',()=>go(h?'set':'home'));
- if(h)btn($('right'),'bell','Logg',()=>{go('heat');$('log').scrollIntoView()});
+ if(h)btn($('right'),'bell','Logg',()=>{go('heat');$('logbox').scrollIntoView()});
  else if(id==='map')btn($('right'),'search','Sök',()=>$('to').focus());
  else btn($('right'),id==='set'?null:'gear','Inställningar',()=>go('set'));
- btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('facrow').hidden=!$('facrow').hidden);
- $('prof').hidden=h||id==='map'}
+ btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('facrow').hidden=!$('facrow').hidden)}
 function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===id));say('');scrollTo(0,0);if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 // kommandon
@@ -275,12 +292,12 @@ async function jobs(){const d=await api('jobs');
   sw.onclick=run(async e=>{e.stopPropagation();await api('jobs/'+j.id,'PATCH',{enabled:!j.enabled});await jobs()});
   row.onclick=()=>edit(j);
   row.append(info,sw);return row}));
- $('log').replaceChildren(...d.log.map(l=>el('div',l.at+' '+l.text)))}
+ const show=n=>{$('log').replaceChildren(...(d.log.length?d.log.slice(0,n).map(l=>el('div',l.at+' '+l.text)):[el('div','Inget har hänt än.')]));$('logmore').hidden=d.log.length<=n};$('logmore').onclick=()=>show(d.log.length);show(8)}
 D.forEach((n,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;c.checked=i<5;l.append(c,el('div',n));$('days').append(l)});
 let editing=null;
 function leadUi(){const a=$('ja').value==='auto';$('jlr').hidden=a;$('jan').hidden=!a;$('jan').textContent=H.outdoor_now!=null?`Nu ${H.outdoor_now.toLocaleString('sv-SE')}° ute: börjar ${H.auto_lead} min före.`:'10 min vid plusgrader, upp till 30 min vid sträng kyla.'}
 function edit(j){editing=j?.id||null;const h=j?.heaters||[];$('jh').textContent=j?'Ändra tid':'Ny tid';$('jdel').hidden=!j;$('jt').value=j?.time||'07:30';$('ja').value=j&&j.lead!=='auto'?'fix':'auto';$('jl').value=j&&j.lead!=='auto'?j.lead:20;
- $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;$('hw').checked=h.includes('steering_wheel');$('hs').checked=h.includes('front_left_seat');
+ $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;$('hw').checked=!$('jheat').hidden&&h.includes('steering_wheel');$('hs').checked=!$('jheat').hidden&&h.includes('front_left_seat');
  document.querySelectorAll('#days input').forEach(c=>c.checked=j?(j.days||[]).includes(+c.value):c.value<5);leadUi();$('dlg').showModal()}
 $('ja').onchange=leadUi;$('newjob').onclick=()=>edit(null);
 $('jdel').onclick=run(async()=>{await api('jobs/'+editing,'DELETE');$('dlg').close();await jobs()});
