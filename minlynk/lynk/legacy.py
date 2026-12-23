@@ -58,6 +58,8 @@ def readable(record):
     b = record.get("battery")
     if isinstance(b, dict) and isinstance(b.get("voltage"), (int, float)) and 60 < b["voltage"] < 200:
         b["voltage"] = b["voltage"] / 10
+    if isinstance(b, dict) and b.get("chargeLevel") == 0 and isinstance(b.get("voltage"), (int, float)) and b["voltage"] > 11:
+        b["chargeLevel"] = None  # 0 % går inte ihop med spänningen: bilen mäter inte nivån
     return record
 
 class Legacy:

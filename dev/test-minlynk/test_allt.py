@@ -198,6 +198,8 @@ def test_values_as_the_2022_car_sends_them():
     assert "Däck förarsidan fram: låg" in inventory.warnings({"old": old})
     rows = {r["name"]: r["value"] for g in inventory.inventory({"old": old})["groups"] for r in g["rows"]}
     assert rows["12 V spänning"] == "14.2 V".replace(".", ",") and rows["Krockkuddar"] == "inte utlösta"
+    assert legacy.readable({"battery": {"voltage": 142, "chargeLevel": 0}})["battery"] == {"voltage": 14.2, "chargeLevel": None}
+    assert legacy.readable({"battery": {"voltage": 8.0, "chargeLevel": 0}})["battery"]["chargeLevel"] == 0
     assert legacy.readable({"battery": {"voltage": 12.6}})["battery"]["voltage"] == 12.6
 
 def test_preheat_without_extra_heat(server):
