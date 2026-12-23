@@ -84,6 +84,7 @@ nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font
 .kv{display:flex;justify-content:space-between;gap:14px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.kv span:last-child{flex:none;max-width:60%;text-align:right;overflow-wrap:anywhere}.kv span:first-child{color:var(--mut);overflow-wrap:anywhere}h4{margin:16px 0 4px;font-size:14px}
 .ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .search input:focus{outline:0}.search:focus-within{border-color:var(--acc)}
+.num{background:var(--acc);color:#fff;border:2px solid #fff;border-radius:50%;font-weight:700;font-size:11px;line-height:20px;text-align:center;width:24px;height:24px;box-sizing:border-box;box-shadow:0 1px 5px #0006}.spot .num{display:inline-block;margin-right:10px;font-style:normal;box-shadow:none;border-color:transparent}#mbas .on{background:var(--acc);color:#fff;border-color:var(--acc)}
 .link{border:0;background:none;padding:6px 0;color:var(--mut);font-size:13px;text-decoration:underline}
 section.box{margin-top:13px}
 dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);padding:20px}dialog::backdrop{background:#0008}
@@ -156,6 +157,10 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row"><button id="ls">Hämta länk</button><button id="lc" hidden>Kopiera</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></section>
 <section class="box"><b>Felsökning</b><div class="row"><button id="rawb">Visa rådata</button></div><pre id="raw" style="overflow:auto;font-size:11px"></pre></section></main>
 <dialog id="det" aria-labelledby="dett"><div class="dhead"><b id="dett"></b><button id="detx" aria-label="Stäng">×</button></div><div id="detb"></div></dialog>
+<dialog id="mset" aria-labelledby="msett"><div class="dhead"><b id="msett">Kartan</b><button id="msetx" aria-label="Stäng">×</button></div>
+<h4>Karta</h4><div class="row" id="mbas" style="flex-wrap:wrap"></div>
+<h4>Räckvidd i ruttplaneringen</h4><div class="mut">Hur stor del av bilens uppgivna räckvidd som ska räknas. Sänk den när det är kallt.</div><div class="row"><input type="range" id="fac" value="80" min="50" max="110" step="5" style="flex:1;padding:0;border:0"><span id="facv">80 %</span></div>
+<h4>Bilens position</h4><div class="mut">Ber bilen om en ny position. Det tar ungefär 15 sekunder.</div><button class="wide" id="locate">Hämta ny position</button></dialog>
 <dialog id="kd"><form id="kf"><b>Appkod</b><div class="mut">Står som app_key på fliken Konfiguration för Min Lynk i Home Assistant.</div><div class="row"><input type="password" id="ki" autocomplete="current-password" required style="flex:1"><button class="p">Öppna</button></div></form></dialog>
 <dialog id="dlg"><b id="jh">Ny tid</b>
 <div class="row">Avresa <input type="time" id="jt" value="07:30"></div>
@@ -277,7 +282,7 @@ async function basemap(){if(!BAS[bas])bas='karta';const dark=document.documentEl
  try{if(!window.maplibregl){const c=el('link');c.rel='stylesheet';c.href='vendor/maplibre-gl.css';document.head.append(c);await load('vendor/maplibre-gl.js')}if(!L.maplibreGL)await load('vendor/leaflet-maplibre-gl.js');
   const r=await fetch(style);if(!r.ok)throw 0;const j=await r.json();if(dark)repaint(j);const v=L.maplibreGL({style:j,attributionControl:false});v.getAttribution=()=>'OpenFreeMap © OpenMapTiles © OpenStreetMap';put(v)}
  catch(e){put(tiles('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'osm',attribution:'© OpenStreetMap'}))}}
-$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Välj karta" aria-expanded="false"></button><button id="big" data-i="expand" aria-label="Större karta"></button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div><div class="bas" id="bas" hidden></div><button class="again" id="again" hidden>Sök i området</button></div><div class="sheet"><div class="grip"></div><h3>Utforska</h3><div class="kinds" id="kinds"></div><div class="mut" id="found" style="margin-top:8px"></div><div id="spots"></div><button class="link" id="more" hidden>Visa fler</button><div style="height:18px"></div><h3 id="triph" style="scroll-margin-top:80px">Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><button class="wide" id="tocar">Skicka resmålet till bilen</button><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste laddare</b><span class="mut" id="nearsub">Söker…</span></div><button class="wide" id="gch">Sök laddare i Google Maps</button><div class="row mut" id="facrow" hidden>Räckvidd <input type="number" id="fac" value="80" min="50" max="110" style="width:70px"> % av bilens siffra · <button class="link" id="locate">Hämta ny position</button></div><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
+$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Välj karta" aria-expanded="false"></button><button id="big" data-i="expand" aria-label="Större karta"></button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div><div class="bas" id="bas" hidden></div><button class="again" id="again" hidden>Sök i området</button></div><div class="sheet"><div class="grip"></div><h3>Utforska</h3><div class="kinds" id="kinds"></div><div class="mut" id="found" style="margin-top:8px"></div><div id="spots"></div><button class="link" id="more" hidden>Visa fler</button><div style="height:18px"></div><h3 id="triph" style="scroll-margin-top:80px">Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><button class="wide" id="tocar">Skicka resmålet till bilen</button><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste laddare</b><span class="mut" id="nearsub">Söker…</span></div><button class="wide" id="gch">Sök laddare i Google Maps</button><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
 $('map').querySelectorAll('[data-i]').forEach(e=>setIcon(e,e.dataset.i));$('mapt').remove();
 const pos=()=>S.location?.vehicleLocation?.coordinates;
 function drawCar(){const p=pos(),l=S.location?.vehicleLocation,b=S.charge?.batteryState||{};
@@ -288,13 +293,13 @@ function drawCar(){const p=pos(),l=S.location?.vehicleLocation,b=S.charge?.batte
  basemap();map.invalidateSize();const first=!layer.getLayers().length;layer.clearLayers();
  if(p?.latitude!=null){L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'pin',html:'<span>'+icon('car')+'</span>',iconSize:[36,36],iconAnchor:[18,40]})}).addTo(layer);
   L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'chip mine',html:'<b>●</b>'+((get('home')||'')&&l?.longAddress?.toLowerCase().includes(get('home').toLowerCase())?'Hemma • ':'')+'Lynk &amp; Co 01',iconSize:null,iconAnchor:[0,-12]})}).addTo(layer);if(first)map.setView([p.latitude,p.longitude],16)}
- (kind==='charging_station'?[]:near.slice(0,6)).forEach(c=>{const d=el('div');d.append(el('b','ϟ'),c.name+(c.kw?' • '+c.kw+' kW':''));L.marker([c.lat,c.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).addTo(layer)})}
+ (kind?[]:near.slice(0,6)).forEach(c=>L.marker([c.lat,c.lon],{title:c.name,icon:dot('ϟ')}).bindPopup(spotCard(c)).addTo(layer))}
 function place(p){const a=el('a',p.name+(p.km!=null?' · '+p.km+' km':'')+(p.kw?' · '+p.kw+' kW':''));a.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.lat+','+p.lon);a.target='_blank';a.rel='noreferrer';return a}
 async function chargers(){try{near=await api('chargers')}catch(e){$('nearsub').textContent=e.message;throw e}const c=near[0];
- $('near').textContent=c?'Närmaste laddare: '+c.name+' • '+c.km.toLocaleString('sv-SE')+' km':'Närmaste laddare';
+ if(!kind)$('chargers').replaceChildren(...near.slice(0,3).map(place));$('near').textContent=c?'Närmaste laddare: '+c.name+' • '+c.km.toLocaleString('sv-SE')+' km':'Närmaste laddare';
  $('nearsub').textContent=c?(c.kw?'Upp till '+c.kw+' kW. ':'')+'Uppgifterna kommer från OpenStreetMap.':'Ingen laddare för Typ 2 finns inlagd inom 6 mil. Prova Google Maps.';drawCar()}
 $('gch').onclick=()=>{const p=pos();gmaps(p?.latitude!=null?'search/laddstation/@'+p.latitude+','+p.longitude+',12z':'search/?api=1&query=laddstation')};
-$('find').onclick=run(async()=>{await chargers();$('chargers').replaceChildren(...near.map(place))});
+$('find').onclick=()=>{seek('charging_station');$('kinds').scrollIntoView({block:'center',behavior:'smooth'})};
 const plan=run(async()=>{if(!$('to').value.trim()){$('to').focus();say('Skriv ett resmål först',2500);return}
  const p=await api('route','POST',{to:$('to').value,factor:+$('fac').value}),o=$('route');
  o.replaceChildren(el('div',p.dest+': '+p.km+' km, '+p.hours.toLocaleString('sv-SE')+' h. Räckvidd nu cirka '+p.range_km+' km.'),el('div','Tryck på en plats för vägbeskrivning i mobilen.','mut'));
@@ -315,25 +320,30 @@ $('csx').onclick=send('climate',()=>({on:false}),'Schemat är borttaget');
 $('chss').onclick=send('charge',()=>({start:$('cht').value,end:$('che').value,limit:$('chl').checked,cycle:$('chc').checked}),'Skickat till Lynk');
 $('chx').onclick=send('charge',()=>({on:false}),'Laddschemat är borttaget');
 $('plan').onclick=plan;$('to').onkeydown=e=>{if(e.key==='Enter')plan()};
-$('locate').onclick=run(async()=>{await api('locate','POST',{});await new Promise(r=>setTimeout(r,15000));await status()});
+$('msetx').onclick=()=>$('mset').close();$('mset').onclick=e=>{if(e.target===$('mset'))$('mset').close()};
+$('fac').value=get('fac')||80;const facv=()=>$('facv').textContent=$('fac').value+' %';facv();$('fac').oninput=()=>{facv();put('fac',$('fac').value)};
+$('locate').onclick=run(async()=>{$('mset').close();await api('locate','POST',{});say('Bilen letar efter sin position…');await new Promise(r=>setTimeout(r,15000));await status();const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16);say('Positionen är hämtad',3000)});
 $('me').onclick=()=>{const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16)};
 $('walk').onclick=()=>{const p=pos();if(p?.latitude!=null)gmaps('dir/?api=1&travelmode=walking&destination='+p.latitude+','+p.longitude);else say('Ingen position än',2500)};
-$('bas').replaceChildren(...Object.entries(BAS).map(([k,n])=>{const b=el('button',n);b.classList.toggle('on',k===bas);b.onclick=()=>{bas=k;try{localStorage.setItem('bas',k)}catch(e){}[...$('bas').children].forEach(x=>x.classList.toggle('on',x===b));menu(false);if(map)basemap()};return b}));
+for(const box of ['bas','mbas'])$(box).replaceChildren(...Object.entries(BAS).map(([k,n])=>{const b=el('button',n);b.dataset.k=k;b.onclick=()=>{bas=k;put('bas',k);basOn();menu(false);if(map)basemap()};return b}));
+function basOn(){document.querySelectorAll('#bas button,#mbas button').forEach(x=>x.classList.toggle('on',x.dataset.k===bas))}basOn();
 function menu(on){$('bas').hidden=!on;$('lay').setAttribute('aria-expanded',on)}$('lay').onclick=()=>menu($('bas').hidden);
 $('big').onclick=()=>{$('map').classList.toggle('big');map?.invalidateSize()};
 // Utforska: platser runt kartans mitt
 const KIND={charging_station:'Laddare',fuel:'Bensin',food:'Mat',cafe:'Kafé',shop:'Mataffär',parking:'Parkering',toilets:'Toalett',hotel:'Hotell',sight:'Sevärt'};let kind=null,spots=[],pins;
 function spotCard(p){const d=el('div'),b=el('b',p.name);d.append(b);[p.kw&&'Upp till '+p.kw+' kW',p.hours&&'Öppet: '+p.hours,p.phone].filter(Boolean).forEach(x=>d.append(el('div',x)));
  const a=place(p);a.textContent='Vägbeskrivning';d.append(a);const c=el('button','Skicka till bilen','link');c.style.display='block';c.onclick=()=>toCar(p.lat+','+p.lon,p.name);d.append(c);if(p.web){const w=el('a','Webbplats');w.href=p.web;w.target='_blank';w.rel='noreferrer';d.append(w)}return d}
-function list(n){$('spots').replaceChildren(...spots.slice(0,n).map(p=>{const b=el('button',p.name,'spot');b.append(el('span',' • '+p.km.toLocaleString('sv-SE')+' km'+(p.kw?' • '+p.kw+' kW':''),'mut'));b.onclick=()=>{scrollTo({top:0,behavior:'smooth'});map.setView([p.lat,p.lon],Math.max(map.getZoom(),16));p.pin.openPopup()};return b}));$('more').hidden=spots.length<=n}
+function list(n){$('spots').replaceChildren(...spots.slice(0,n).map(p=>{const b=el('button',null,'spot');b.append(el('i',spots.indexOf(p)+1,'num'),p.name,el('span',' • '+p.km.toLocaleString('sv-SE')+' km'+(p.kw?' • '+p.kw+' kW':''),'mut'));b.onclick=()=>{scrollTo({top:0,behavior:'smooth'});map.setView([p.lat,p.lon],Math.max(map.getZoom(),16));p.pin.openPopup()};return b}));$('more').hidden=spots.length<=n}
 $('more').onclick=()=>list(spots.length);
+const dot=n=>L.divIcon({className:'num',html:String(n),iconSize:[24,24]});
+const seek=k=>{if(kind!==k||!spots.length){kind=null;[...$('kinds').children].find(x=>x.dataset.k===k).click()}};
 const link=(text,f)=>{const b=el('button',text,'link');b.onclick=f;return b};
 const chips=()=>[...$('kinds').children].forEach(x=>x.classList.toggle('on',x.dataset.k===kind));
 const clear=()=>{kind=null;spots=[];pins?.clearLayers();$('found').textContent='';$('again').hidden=true;list(0);chips()};
 const explore=run(async()=>{if(!map)throw Error('Kartan är inte laddad');const k=kind,c=map.getCenter().wrap();$('again').hidden=true;$('found').textContent='Söker…';let got;
  try{got=await api('places?kind='+k+'&lat='+c.lat.toFixed(4)+'&lon='+c.lng.toFixed(4))}catch(e){if(kind===k){$('found').replaceChildren(e.message+' ',link('Sök i Google Maps',()=>gmaps('search/'+encodeURIComponent(KIND[k])+'/@'+c.lat.toFixed(4)+','+c.lng.toFixed(4)+',13z')),' ',link('Försök igen',explore))}return}
  if(kind!==k)return;spots=got;pins??=L.layerGroup().addTo(map);pins.clearLayers();
- spots.forEach(p=>{const d=el('div',p.name);p.pin=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).bindPopup(spotCard(p)).addTo(pins)});
+ spots.forEach((p,i)=>{p.pin=L.marker([p.lat,p.lon],{title:p.name,zIndexOffset:500-i,icon:dot(i+1)}).bindPopup(spotCard(p)).addTo(pins)});
  $('found').textContent=spots.length?spots.length+' träffar, närmast kartans mitt först.':'Inget hittades inom 5 mil.';list(6);
  if(spots.length)map.fitBounds(L.latLngBounds([c,...spots.slice(0,6).map(p=>[p.lat,p.lon])]),{padding:[50,50],maxZoom:16});
 });
@@ -351,7 +361,7 @@ function head(id){if(id!==cur){from=cur;cur=id}const h=id==='home',town=(S.locat
  if(h)btn($('right'),'bell','Logg',()=>{go('heat');$('logbox').scrollIntoView()});
  else if(id==='map')btn($('right'),'search','Sök',()=>$('to').focus());
  else btn($('right'),id==='set'?null:'gear','Inställningar',()=>go('set'));
- btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('facrow').hidden=!$('facrow').hidden)}
+ btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('mset').showModal())}
 function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===(id==='charge'?'info':id)));say('');scrollTo(0,0);if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 $('trip').onclick=e=>{e.stopPropagation();go('map');$('triph').scrollIntoView();$('to').focus({preventScroll:true})};
@@ -443,7 +453,7 @@ const bar=(name,big,p,low)=>{const d=el('div',null,'meter'),h=el('div'),o=el('di
 const three=a=>{const d=el('div',null,'tiles');a.forEach(([v,n])=>{const x=el('div');x.append(el('b',v??'–'),el('span',n,'mut'));d.append(x)});return d};
 const chargeTiles=()=>{const b=S.charge?.batteryState||{},l=b.remainingChargingTime,on=b.status==='CHARGING';return three([[(b.remainingRange??'–')+' km','räckvidd'],[on&&b.chargingSpeed?.kW?b.chargingSpeed.kW.toLocaleString('sv-SE')+' kW':'–','effekt'],[on&&l>0?Math.floor(l/60)+' h '+l%60+' min':'–','kvar']])};
 function drawCharge(){const b=S.charge?.batteryState||{},p=pct(b.stateOfCharge);$('chnow').replaceChildren(bar(sv(b.status)||'Batteri',p!=null?p+' %':'–',p,15),chargeTiles(),el('div',S._at?'Avläst '+when(S._at):'Ingen avläsning än','mut center'))}
-$('chmap').onclick=()=>{go('map');$('kinds').children[0].click()};$('chmore').onclick=()=>detail('charge');
+$('chmap').onclick=()=>{go('map');seek('charging_station')};$('chmore').onclick=()=>detail('charge');
 const jump=(text,f)=>{const b=el('button',text,'wide');b.onclick=()=>{$('det').close();f()};return b};
 const deg=v=>v==null?null:Math.round(v)+'°';
 // Bilen uppifrån med fronten uppåt. Öppna dörrar fälls ut.
@@ -464,10 +474,10 @@ const DET={
   ...sec('Bälten, i låset',['förare','passagerare','bak förarsidan','bak mitten','bak passagerarsidan'].map(x=>['Bälte '+x,cap(x)])),...sec('Avläsning',['Bilen rapporterade'])]},'Dörrar, rutor och lås'],
  fuel:['Räckvidd & Tank',()=>{const b=S.charge?.batteryState||{},f=S.fuel?.fuelState||{},s=pct(b.stateOfCharge),p=pct(f.percentageOfRemainingFuel),sum=(b.remainingRange??0)+(f.remainingRange??0);
   return [verdict(sum?sum.toLocaleString('sv-SE')+' km totalt':'Ingen uppgift','El och bensin tillsammans'),s!=null&&bar('El • '+(b.remainingRange??'–')+' km',s+' %',s,15),p!=null&&bar('Bensin • '+(f.remainingRange??'–')+' km',val('Bränsle')||p+' %',p,15),
-  ...sec('Förbrukning',[['Förbrukning i snitt','Bensin i snitt'],['Förbrukning senaste resan','Bensin senaste resan'],['Elförbrukning i snitt','El i snitt']]),...sec('Tanken',['Bränslenivå','Tankvolym','Bränsletyp','Bränslevarning']),...sec('Avläsning',['Bilen rapporterade']),jump('Hitta bensin på kartan',()=>{go('map');$('kinds').children[1].click()})]},'Bränsle och förbrukning'],
+  ...sec('Förbrukning',[['Förbrukning i snitt','Bensin i snitt'],['Förbrukning senaste resan','Bensin senaste resan'],['Elförbrukning i snitt','El i snitt']]),...sec('Tanken',['Bränslenivå','Tankvolym','Bränsletyp','Bränslevarning']),...sec('Avläsning',['Bilen rapporterade']),jump('Hitta bensin på kartan',()=>{go('map');seek('fuel')})]},'Bränsle och förbrukning'],
  charge:['Laddning',()=>{const b=S.charge?.batteryState||{},s=pct(b.stateOfCharge);return [s!=null&&bar(sv(b.status)||'Batteri',s+' %',s,15),
   chargeTiles(),
-  ...sec('Laddning',['Laddstatus','Laddkabel','Laddare','Laddkontakt','Laddgräns','Laddtiden är tillförlitlig']),...sec('Batteriet',['Batterikapacitet','Elförbrukning i snitt']),...sec('Avläsning',['Bilen rapporterade']),jump('Hitta laddare på kartan',()=>{go('map');$('kinds').children[0].click()})]},'Batteri och laddning'],
+  ...sec('Laddning',['Laddstatus','Laddkabel','Laddare','Laddkontakt','Laddgräns','Laddtiden är tillförlitlig']),...sec('Batteriet',['Batterikapacitet','Elförbrukning i snitt']),...sec('Avläsning',['Bilen rapporterade']),jump('Hitta laddare på kartan',()=>{go('map');seek('charging_station')})]},'Batteri och laddning'],
  climate:['Klimat',()=>{const c=S.climate||{};return [verdict(sv(c.status)||'Ingen uppgift'),three([[deg(c.interiorTemperature),'i kupén'],[deg(c.targetTemperature),'inställt'],[deg(S.old?.record?.climate?.exteriorTemp?.temp),'ute vid bilen']]),
   ...sec('Just nu',['Klimat','Förvärmning igång','Motor','Klimatet är begränsat just nu']),...sec('Värme i säten, ratt och ruta',[['Rattvärme','Ratt'],['Sätesvärme vänster fram','Vänster fram'],['Sätesvärme höger fram','Höger fram'],'Vindruta']),...sec('När du värmer',['Motorn startar när klimatet startar','Motorn startar vid lågt batteri','Temperaturen går att ställa härifrån','Lägsta temperatur','Högsta temperatur']),...sec('Avläsning',['Bilen rapporterade']),jump('Till Klimat',()=>go('heat'))]},'Klimat och motor'],
  warn:['Varningar',()=>{const w=S._warnings||[];return [verdict(w.length?w.length+(w.length===1?' varning':' varningar'):S.old?'Inga varningar':'Ingen uppgift',S.old?'Det här kontrolleras vid varje avläsning.':'Lampor, olja och service läses när den äldre tjänsten är på.'),...w.map(x=>el('p',x,'warn')),
