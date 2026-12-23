@@ -1,0 +1,10 @@
+services:
+  minlynk:
+    build: .
+    ports: ["8420:8420"]
+    environment:
+      APP_KEY: ${APP_KEY:?Ange APP_KEY med minst 10 tecken}
+      HA_URL: ${HA_URL:-}
+      HA_TOKEN: ${HA_TOKEN:-}
+    volumes: ["./data:/data"]
+    restart: unless-stopped

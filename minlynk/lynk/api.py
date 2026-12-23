@@ -60,6 +60,7 @@ REDACT_KEY_PARTS = (
     "temid",
     "registrationnumber",
     "vehiclename",
+    "userid",
 )
 
 

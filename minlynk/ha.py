@@ -1,0 +1,132 @@
+"""Kopplingen till Home Assistant: notiser, utetemperatur, laddmätare och bilens entiteter.
+Som tillägg sköts kopplingen av Supervisor. Fristående anges HA_URL och HA_TOKEN. Utan HA är alla anrop tysta."""
+import logging, os, re, time
+import aiohttp
+import monitor, store
+
+BASE = "http://supervisor/core/api"
+TIMEOUT = aiohttp.ClientTimeout(total=15)
+log = logging.getLogger("ha")
+
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False}
+POLLS = (0, 15, 30, 60, 120)
+
+def connection(env=os.environ):
+    """(token, basadress). Tom token betyder att appen körs utan Home Assistant."""
+    if env.get("SUPERVISOR_TOKEN"):
+        return env["SUPERVISOR_TOKEN"], BASE
+    if env.get("HA_URL") and env.get("HA_TOKEN"):
+        return env["HA_TOKEN"], env["HA_URL"].rstrip("/") + "/api"
+    return "", BASE
+
+def settings():
+    return {**DEFAULTS, **store.load("settings.json", {})}
+
+def check_settings(b):
+    s = {k: b.get(k, v) for k, v in settings().items()}
+    ok = (all(isinstance(s[k], str) for k in ("notify", "plug_time", "outdoor", "meter"))
+          and re.fullmatch(r"[a-z0-9_]*", s["notify"])
+          and type(s["poll"]) is int and s["poll"] in POLLS
+          and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
+          and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
+          and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
+          and re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s["meter"]))
+    if not ok:
+        raise ValueError("inställningar")
+    return s
+
+def number(state):
+    try:
+        return float((state or {}).get("state"))
+    except (TypeError, ValueError):
+        return None
+
+class HA:
+    def __init__(self, session, token=None, base=BASE):
+        self.session = session
+        self.token, self.base = connection() if token is None else (token, base)
+        self.tasks = set()
+        self.forget()
+
+    def forget(self):
+        """Glömmer sparad utetemperatur, t.ex. när sensorn bytts."""
+        self._outdoor = (None, None)
+
+    async def _call(self, method, path, body=None):
+        if not self.token:
+            return None
+        try:
+            async with self.session.request(method, f"{self.base}/{path}", json=body, timeout=TIMEOUT,
+                                            headers={"Authorization": f"Bearer {self.token}"}) as r:
+                if r.status == 404:
+                    return None
+                r.raise_for_status()
+                return await r.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as e:
+            log.warning("Home Assistant %s: %s", path.split("/")[0], type(e).__name__)
+            return None
+
+    async def state(self, entity):
+        return await self._call("GET", f"states/{entity}") if entity else None
+
+    async def notifiers(self):
+        for d in await self._call("GET", "services") or []:
+            if d.get("domain") == "notify":
+                return sorted(k for k in d.get("services", {}) if k != "send_message")
+        return []
+
+    async def notify(self, text):
+        """Notis till vald telefon, annars i Home Assistants egen notislista. True om den gick fram till HA."""
+        body = {"title": "Min Lynk", "message": text}
+        target = settings()["notify"]
+        if target and await self._call("POST", f"services/notify/{target}", body) is not None:
+            return True
+        return await self._call("POST", "services/persistent_notification/create",
+                                {**body, "notification_id": "min_lynk"}) is not None
+
+    async def outdoor(self):
+        """Utetemperatur från vald sensor, annars från första väderentiteten. Sparas i 10 minuter."""
+        at, value = self._outdoor
+        if at is not None and time.monotonic() - at < 600:
+            return value
+        chosen = await self.state(settings()["outdoor"])
+        value = number(chosen)
+        if value is None and chosen:
+            value = (chosen.get("attributes") or {}).get("temperature")
+        if value is None:
+            for s in await self._call("GET", "states") or []:
+                t = (s.get("attributes") or {}).get("temperature")
+                if s.get("entity_id", "").startswith("weather.") and isinstance(t, (int, float)):
+                    value = t
+                    break
+        value = value if isinstance(value, (int, float)) else None
+        self._outdoor = (time.monotonic(), value)
+        return value
+
+    async def meter(self):
+        """Laddning hemma från elmätaren: effekt nu samt energi och kostnad den här månaden."""
+        prefix = settings()["meter"]
+        if not prefix or not self.token:
+            return None
+        out = {k: number(await self.state(f"{prefix}_{name}"))
+               for k, name in (("w", "effekt"), ("kwh", "energi_manad"), ("kr", "kostnad_manad"))}
+        return out if any(v is not None for v in out.values()) else None
+
+    async def app_update(self):
+        """Tilläggets uppdateringsentitet, eller None när appen inte är installerad som tillägg."""
+        for s in await self._call("GET", "states") or []:
+            a = s.get("attributes") or {}
+            if s.get("entity_id", "").startswith("update.") and a.get("title") == "Min Lynk":
+                return {"entity": s["entity_id"], "installed": a.get("installed_version"), "latest": a.get("latest_version"),
+                        "available": s.get("state") == "on", "busy": bool(a.get("in_progress"))}
+        return None
+
+    async def install_update(self, entity):
+        """HA svarar först när uppdateringen är klar, och då har den här processen redan bytts ut."""
+        await self._call("POST", "services/update/install", {"entity_id": entity})
+
+    async def publish(self, s):
+        if not self.token or not s:
+            return
+        for entity, value, attrs in monitor.entities(s):
+            await self._call("POST", f"states/{entity}", {"state": value, "attributes": attrs})

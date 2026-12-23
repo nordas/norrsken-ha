@@ -1,5 +1,5 @@
 name: Min Lynk
-version: "0.5.1"
+version: "0.7.1"
 slug: minlynk
 description: Egen app för Lynk & Co 01
 arch: [amd64, aarch64]
@@ -7,6 +7,11 @@ startup: application
 boot: auto
 webui: "http://[HOST]:[PORT:8420]/"
 init: false
+homeassistant_api: true
+ingress: true
+ingress_port: 8420
+panel_icon: mdi:car
+panel_title: Min Lynk
 ports:
   8420/tcp: 8420
 options:
