@@ -555,7 +555,7 @@ function checkPin(req, res) {
 }
 
 /** One emoji (a flag, a joined family, a skin tone…) or nothing: what a profile may show as its picture. */
-const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\u{E0020}-\u{E007F}\p{Emoji_Modifier}\uFE0F]*(?:\u200D\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]*)*)$/u;
+const EMOJI = /^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\u{E0020}-\u{E007F}\p{Emoji_Modifier}\uFE0F]*(?:\u200D\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]*)*)$/u;
 const cleanEmoji = (x) => { const e = String(x || '').trim(); return e.length <= 40 && EMOJI.test(e) ? e : ''; };
 
 function cleanProfiles(list) {
@@ -570,7 +570,7 @@ function cleanProfiles(list) {
     const old = (store.config.profiles || []).find(o => o.id === id) || {};
     let pin = p.pin === undefined || p.pin === null ? old.pin || '' : String(p.pin).replace(/\D/g, '').slice(0, 4);
     if (pin && pin.length !== 4) pin = '';
-    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', emoji: cleanEmoji(p.emoji === undefined ? old.emoji : p.emoji), kids: !!p.kids, pin });
+    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', emoji: p.emoji === '' ? '' : cleanEmoji(p.emoji) || cleanEmoji(old.emoji), kids: !!p.kids, pin });
     if (out.length >= 8) break;
   }
   return out.length ? out : [{ id: 'p1', name: 'Jag', color: '#35d0a0', kids: false }];
@@ -951,8 +951,9 @@ route('POST', '/api/profile/:id/emoji', async (req, res, q, p) => {
   const prof = (store.config.profiles || []).find(x => x.id === p.id);
   if (!prof) return bad(res, 'Profilen finns inte', 404);
   if (!pinOk(q, prof)) return bad(res, 'Profilen är låst', 401);
-  const e = cleanEmoji(b.emoji);
-  if (b.emoji && !e) return bad(res, 'Välj en enda emoji', 400);
+  const want = (b && b.emoji) || '';
+  const e = cleanEmoji(want);
+  if (want && !e) return bad(res, 'Välj en enda emoji', 400);
   prof.emoji = e;
   store.saveConfig();
   ok(res, { ok: true, emoji: e });

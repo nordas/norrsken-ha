@@ -43,7 +43,7 @@ test('another device took the connection: the player says so, takes nothing back
   assert.equal(p.taken, true);
   assert.match(p.err, /annan enhet/);
   assert.equal(p.starts + p.recs, 0);
-  assert.equal(posts.length, 1);
+  assert.deepEqual(posts, ['api/pause/x/alive', 'api/pause/x/stop'], 'asked once, and let go of its own');
   p.onWatching({ recNow: true });
   p.onWatching({ matchOn: { title: 'Luleå – Färjestad', ch: { id: '101' } } });
   assert.deepEqual(p.plays, [], 'an answer from the server does not start it again');
@@ -143,6 +143,23 @@ test('another channel during AirPlay ends the stream that was made for the TV', 
   NS.Player.prototype.startSource.call(p, 0);
   assert.deepEqual(posts, ['api/pause/a9/stop']);
   assert.equal(p.airPause, '');
+});
+
+test('another channel while the TV shows one made from a direct channel: the old stream ends, and no message about another device', async () => {
+  const p = player();
+  let ios = 0;
+  Object.assign(p, { tshift: null, onTv: true, airNative: true, airPause: 'gammal', video: {}, iosLive() { ios++; } });
+  NS.Player.prototype.startSource.call(p, 0);
+  assert.deepEqual([ios, p.airPause], [1, '']);
+  assert.deepEqual(posts, ['api/pause/gammal/stop']);
+});
+
+test('behind the message that another device took over, this one holds no stream on the server', () => {
+  const p = player();
+  Object.assign(p, { airPause: 'a3' });
+  p.takenOver();
+  assert.deepEqual(posts.sort(), ['api/pause/a3/stop', 'api/pause/x/stop']);
+  assert.equal(p.tshift, null);
 });
 
 test('an error while watching a pause recording: "Försök igen" goes on from the same place; live passed on lets go of the server', () => {

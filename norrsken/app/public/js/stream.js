@@ -180,7 +180,7 @@
     });
     this.airBtn = btn('icon-btn', svgIcon('airplay'), function () { self.airplay(); }, { id: 'airplay-btn', title: 'AirPlay och Cast', 'aria-label': 'AirPlay' });
     this.clockEl = h('span', { class: 'clock' });
-var avatar = this.avatarBtn = btn('avatar-btn pav', '', function () { self.profileMenu(); }, { style: 'background:' + (p.color || '#888'), title: p.name || '', 'aria-label': 'Profil' });
+    var avatar = this.avatarBtn = btn('avatar-btn pav', '', function () { self.profileMenu(); }, { 'data-p': p.id || '', style: 'background:' + (p.color || '#888'), title: p.name || '', 'aria-label': 'Profil' });
     avatar.innerHTML = NS.avatarSvg(p);
     // the phone: a small mark and the page's name, as the phone apps do
     this.mTitle = h('span', { class: 'm-title', text: 'Hem' });
@@ -869,7 +869,7 @@ var avatar = this.avatarBtn = btn('avatar-btn pav', '', function () { self.profi
     ].filter(Boolean);
     NS.menu((NS.profile && NS.profile.name) || 'Profil', items).then(function (v) {
       if (v === 'profiles') NS.router.push(new NS.Profiles(NS.status.profiles, true));
-      else if (v === 'emoji') NS.pickEmoji(NS.profile).then(function (ch) { if (ch) [].forEach.call(self.el.querySelectorAll('.pav'), function (e) { e.innerHTML = NS.avatarSvg(NS.profile); }); });
+      else if (v === 'emoji') NS.pickEmoji(NS.profile);
       else if (v === 'guide') NS.router.push(new NS.Guide());
       else if (v === 'downloads') NS.openDownloads();
       else if (v === 'settings') NS.router.push(NS.touch && NS.MMe ? new NS.MMe() : new NS.Settings());

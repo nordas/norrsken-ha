@@ -861,8 +861,8 @@
     var body = h('div', { class: 'm-body' });
     this.el.appendChild(body);
     this.el.appendChild(tabbar('me'));
-    var meAv = h('button', { class: 'm-prof-av big pav', 'aria-label': 'Välj emoji', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
-    var choose = function () { NS.pickEmoji(p).then(function (ch) { if (ch) [meAv, self.el.querySelector('.m-tab-av')].forEach(function (e) { if (e) e.innerHTML = NS.avatarSvg(p); }); }); };
+    var meAv = h('button', { class: 'm-prof-av big pav', 'data-p': p.id, 'aria-label': 'Välj emoji', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
+    var choose = function () { NS.pickEmoji(p); };
     body.appendChild(h('div', { class: 'm-me' }, [meAv, h('h2', { text: p.name })]));
     var list = h('div', { class: 'm-profiles' });
     ((NS.status && NS.status.profiles) || []).forEach(function (q) {
@@ -870,7 +870,7 @@
       var av = NS.avatar(q, 'span', 'm-prof-av');
       list.appendChild(h('button', { class: 'm-prof', onclick: function () {
         (NS.pinNeeded(q, NS.profile) ? NS.askPin(q, NS.profile) : Promise.resolve(true)).then(function (okd) {
-          if (!okd) return;
+          if (!okd || NS.entering) return;
           NS.profile = q; NS.store.set('profile', q.id);
           NS.enterProfile(av, self.el, function () { return new NS.Browse('home'); }).then(top0);
         });

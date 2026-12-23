@@ -283,7 +283,7 @@
   };
 
   /** The profile's picture as an element, the same everywhere: the picker, the header, Min sida. */
-  NS.avatar = function (p, tag, cls) { return h(tag || 'span', { class: 'pav ' + (cls || ''), style: 'background:' + (p.color || '#888'), html: NS.avatarSvg(p) }); };
+  NS.avatar = function (p, tag, cls) { return h(tag || 'span', { class: 'pav ' + (cls || ''), 'data-p': p.id || '', style: 'background:' + (p.color || '#888'), html: NS.avatarSvg(p) }); };
   var EMOJIS = '😀 😎 🤩 😍 🥳 😴 🤠 🤓 👑 🤖 👽 👻 🦊 🐻 🐼 🐯 🦁 🐶 🐱 🐰 🐸 🐵 🐧 🦉 🦄 🐲 🦈 🐙 🦖 🦋 🏒 ⚽ 🏀 🎾 🏆 🎮 🎸 🎬 🍿 🚗 🚀 🏍️ 🔥 ⭐ 🌈 ❄️ 🌙 🌲 🍕 🍩 🍓 ☕ ❤️ 💎 🎈 ⚡ 🌻 🍀 🎧'.split(' ');
   /** Choose the profile's emoji: a grid for the remote, the mouse and the finger. Resolves true when it was changed. */
   NS.pickEmoji = function (p) {
@@ -298,7 +298,7 @@
       // a phone or an iPad has the whole emoji keyboard
       var own = touch ? h('input', { class: 'emo-own', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: 'Eller skriv en egen emoji' }) : null;
       if (own) own.addEventListener('input', function () { var v = own.value.trim(); if (v) { own.value = ''; save(v); } });
-      var el = h('div', { class: 'dialog', onclick: function (e) { if (e.target === el) close(false); } }, h('div', { class: 'box emo-box' }, [h('h2', { text: 'Emoji för ' + p.name }), grid, own]));
+      var el = h('div', { class: 'dialog', onclick: function (e) { if (e.target === el) close(false); } }, h('div', { class: 'box emo-box' }, [h('h2', { text: 'Emoji för ' + p.name }), grid, own, h('button', { class: 'btn emo-x', type: 'button', onclick: function () { close(false); }, text: 'Avbryt' })]));
       function paint() { els.forEach(function (b, j) { b.classList.toggle('focus', j === i && !touch); b.classList.toggle('on', list[j] === (p.emoji || '')); }); if (els[i].scrollIntoView && !touch) els[i].scrollIntoView({ block: 'nearest' }); }
       function close(v) { el.remove(); NS.dialog = null; resolve(v); }
       function save(e) {
@@ -308,6 +308,8 @@
         NS.api.post('api/profile/' + encodeURIComponent(p.id) + '/emoji' + NS.pq(), { emoji: e }).then(function (r) {
           p.emoji = r.emoji;
           ((NS.status && NS.status.profiles) || []).forEach(function (x) { if (x.id === p.id) x.emoji = r.emoji; });
+          // every page already open shows it: also the start page under this one
+          [].forEach.call(document.querySelectorAll('.pav[data-p]'), function (e) { if (e.getAttribute('data-p') === p.id) e.innerHTML = NS.avatarSvg(p); });
           close(true);
         }).catch(function (err) { busy = false; NS.toast((err && err.message) || 'Det gick inte att spara', 'info'); });
       }
@@ -332,9 +334,11 @@
    * the picker fades away and the start page fades in under it.
    */
   NS.enterProfile = function (from, screen, make) {
+    NS.entering = true; // one profile at a time: a second press on the way in does nothing
     var fly = NS.flyFrom(from);
     if (fly && screen) screen.classList.add('leaving');
-    return Promise.all([NS.loadState(), new Promise(function (ok) { setTimeout(ok, fly ? 220 : 0); })]).then(function () {
+    return Promise.all([Promise.race([NS.loadState(), new Promise(function (ok) { setTimeout(ok, 4000); })]), new Promise(function (ok) { setTimeout(ok, fly ? 220 : 0); })]).then(function () {
+      NS.entering = false;
       var s = make();
       if (fly) s.el.classList.add('entering');
       NS.router.reset(s);
@@ -392,13 +396,14 @@
   Profiles.prototype.pick = function () {
     var self = this, p = this.list[this.i];
     if (!p) { NS.router.push(new NS.Settings()); return; }
+    if (NS.entering) return;
     var all = (NS.status && NS.status.profiles) || this.list;
     var from = NS.profile || all.filter(function (q) { return q.id === NS.store.get('profile', ''); })[0];
     // leaving a kids profile, or entering a locked one, needs the PIN
     // (the sound is started here, inside the tap itself, when no PIN is asked: that is what lets iPhone play it)
     if (!NS.pinNeeded(p, from) && NS.welcomeSound) NS.welcomeSound();
     (NS.pinNeeded(p, from) ? NS.askPin(p, from) : Promise.resolve(true)).then(function (okd) {
-      if (!okd) return;
+      if (!okd || NS.entering) return;
       NS.profile = p;
       NS.store.set('profile', p.id);
       if (NS.welcomeSound) NS.welcomeSound();

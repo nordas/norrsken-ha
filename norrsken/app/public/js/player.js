@@ -392,6 +392,7 @@
       return;
     }
     this.iosLiveOff = false;
+    if (!this.item || this.item.id !== item.id) this.relayTries = []; // another channel starts with all its tries
     this.downloaded = false; // until the server says this one plays from its disk
     this.item = item;
     this.start = start || 0;
@@ -558,7 +559,7 @@
       // every live channel, also one the provider sends as HLS: handed the provider's own address over AirPlay the
       // Philips TV went on and straight off again (log 12 Nov); the server's recording is the form it plays
       var c0 = this.sources && this.sources[this.si];
-      if (c0) { this.iosLive(); return; }
+      if (c0) { this.airEnd(); this.iosLive(); return; } // (what AirPlay had on the server for the channel before)
     }
     if (this.live && this.tshift && this.tshift.url) {
       var ts = this.tshift;
@@ -581,9 +582,9 @@
         return;
       }
       this._cuFresh = false;
-      this._cuSi = this.si;
     }
     if (this.onTv) this.airPick();
+    if (this.item.t === 'catchup') this._cuSi = this.si;
     var src = this.sources[this.si];
     var v = this.video;
     this.airEnd(); // (also its stream on the server: this one takes over)
@@ -873,8 +874,8 @@
   };
   /** Live TV the phone plays through Media Source (mpegts.js) or a raw stream the TV can't take over: needs an HLS. */
   Player.prototype.airNeedsHls = function () {
-    if (!this.live || this.airNative || this.hls || this.item.t === 'catchup' || (this.tshift && this.tshift.url)) return false;
-    return !!this.mp || this.kind !== 'native';
+    if (!this.live || this.airNative || this.item.t === 'catchup' || (this.tshift && this.tshift.url)) return false;
+    return !!this.mp || !!this.hls || this.kind !== 'native'; // (hls.js here: the provider's own list, which the Philips TV went off on)
   };
   /**
    * The channel as HLS from the server (its pause recording: fragmented MP4 the TV fetches itself; on the favourite's
@@ -883,14 +884,17 @@
   Player.prototype.airLiveHls = function () {
     var self = this, v = this.video, item = this.item;
     if (this.errShown || this._airLiveBusy || Date.now() - (this._airLiveAt || 0) < 60000) return; // once a minute: never a loop
+    if (!this.lanify('/pause/x/live.m3u8')) { NS.toast('AirPlay: öppna Norrsken på tv-adressen (http://…:8787), inte från Home Assistant-menyn', 'info'); return; }
     this._airLiveBusy = true;
     this._airLiveAt = Date.now();
+    // this screen's own connection to the channel closes before the server opens one: the account may allow only one
+    var had = !!this.mp || !!this.hls;
+    if (this.hls) { try { this.hls.destroy(); } catch (e) { /* ignore */ } this.hls = null; }
+    if (this.mp) { try { this.mp.pause(); this.mp.unload(); this.mp.detachMediaElement(); this.mp.destroy(); } catch (e) { /* ignore */ } this.mp = null; }
     NS.api.post('api/pause/start' + NS.pq(), { id: item.id, live: true }).then(function (r) { // through memory only: nothing is recorded
       self._airLiveBusy = false;
       if (self.item !== item || self.airNative || self.suspended || self.dead || self.errShown) { if (!r.match) NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
-      var src = self.lanify(r.url);
-      if (!src) { NS.toast('AirPlay: öppna Norrsken på tv-adressen (http://…:8787), inte från Home Assistant-menyn', 'info'); return; }
-      if (self.mp) { try { self.mp.pause(); self.mp.unload(); self.mp.detachMediaElement(); self.mp.destroy(); } catch (e) { /* ignore */ } self.mp = null; }
+      var src = self.airList(self.lanify(r.url)); // the ordinary live playlist: the form an AirPlay TV plays
       self.airNative = true;
       self.airPause = r.id;
       self.airUrl = r.url;
@@ -905,7 +909,7 @@
       NS.diag('AirPlay: live som HLS från servern (' + (r.max || '?') + ' min)');
       clearTimeout(self.airT);
       self.airT = setTimeout(function () { if (self.airNative && !v.webkitCurrentPlaybackTargetIsWireless) self.airBack(); }, 120000);
-    }).catch(function (e) { self._airLiveBusy = false; NS.diag('AirPlay: kunde inte göra HLS av kanalen: ' + (e && e.message)); NS.toast('AirPlay: ' + ((e && e.message) || 'kanalen gick inte att skicka'), 'info'); });
+    }).catch(function (e) { self._airLiveBusy = false; NS.diag('AirPlay: kunde inte göra HLS av kanalen: ' + (e && e.message)); NS.toast('AirPlay: ' + ((e && e.message) || 'kanalen gick inte att skicka'), 'info'); if (had && self.item === item && !self.dead && !self.suspended && !self.mp && !self.hls) self.startSource(0); });
   };
 
   /**
@@ -989,7 +993,8 @@
   /** Another device took the provider's one connection: say so, and leave it to that device until someone presses here. */
   Player.prototype.takenOver = function () {
     NS.diag('live: en annan enhet tog över anslutningen');
-    if (this.tshift) { clearInterval(this.tshift.aliveT); this.tshift = null; }
+    this.airEnd(); // nothing of ours is left on the server behind the message
+    if (this.tshift) { clearInterval(this.tshift.aliveT); this.endTshift(); }
     this.livePausedAt = 0;
     this.taken = true;
     this.teardown();

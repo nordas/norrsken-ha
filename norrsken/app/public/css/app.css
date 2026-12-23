@@ -925,3 +925,6 @@ body.intro-on .profiles .plist, body.intro-on .profiles h1 { animation: none; }
 #intro .in-tap { position: absolute; left: 0; right: 0; bottom: 12vh; text-align: center; color: rgba(255,255,255,.75); font-size: 2.2vmin; letter-spacing: .12em; text-transform: uppercase; opacity: 0; animation: in-tap 1.6s .5s ease-in-out infinite alternate; pointer-events: none; }
 #intro:not(.wait) .in-tap { display: none; }
 @keyframes in-tap { from { opacity: .25; } to { opacity: .9; } }
+
+.emo-x { margin: 3rem auto 0; display: block; }
+@media not all and (hover: hover) { html:not(.m) .emo-x { display: none; } } /* the remote has its own back key */
