@@ -93,7 +93,8 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <h2>Schemalagd förvärmning</h2><div class="box"><div class="head"><i data-i="clock"></i>Schemalagd förvärmning</div><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
 <h2>Starta förvärmning nu</h2><button id="start"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
 <button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut">Starta inte i stängt garage, bensinmotorn kan gå igång.</p>
-<div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
+<h2>Säten, ratt och vindruta</h2><div class="box"><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat" checked> Vänster säte</label><label><input type="checkbox" value="front_right_seat" checked> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Starta värme</button><button data-cmd="heaters_off">Stäng av</button></div><div class="mut" style="margin-top:10px">Bilen bekräftar inte att värmen är på, så känn efter första gången.</div></div>
+<h2>Händelser</h2><div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
 <main class="tab" id="map"></main>
 <main class="tab" id="info">
 <img class="side" src="img/side.png" alt=""><div class="mut center" id="conn">Hämtar…</div>
@@ -106,7 +107,6 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <details style="margin-top:14px"><summary class="sum">Lämnas inte av bilen</summary><div id="allm" class="mut"></div></details><details style="margin-top:14px"><summary class="sum">Övriga fält</summary><div class="mut">Uppgifter som bilen skickar men som saknar beskrivning.</div><div id="allo"></div></details></details>
 <details class="card2" id="ctl"><summary class="sum">Fler reglage</summary><div class="mut" id="cinfo" style="margin-top:8px">Obekräftat på 2022 års modell. Prova när du står vid bilen. Den ska vara låst och nyckeln utanför.</div>
 <p class="mut" id="cnone" hidden></p><div id="cwin"><h4>Rutor och taklucka</h4><div class="ctl"><button data-ask="Öppna alla rutor lite för vädring?" data-cmd="ventilate">Vädra</button><button data-ask="Stänga alla rutor?" data-cmd="windows_close">Stäng rutor</button><button data-ask="Öppna takluckan?" data-cmd="sunroof_open">Öppna taklucka</button><button data-ask="Stänga takluckan?" data-cmd="sunroof_close">Stäng taklucka</button></div></div>
-<div id="cheat"><h4>Extra värme</h4><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Sätt på</button><button data-cmd="heaters_off">Stäng av</button></div></div>
 <div id="cold"><h4>Förvärmning via äldre tjänsten</h4><div class="mut">En annan väg till samma värme, om den vanliga inte startar. Här går det att välja nivå och tid.</div><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div>
 <h4>Bensinmotorn</h4><div class="mut">Startar motorn på plats. Enligt utvecklaren av en liknande app tänker Lynk & Co ta bort funktionen, så den kan sluta fungera.</div><div class="row"><select id="emin" aria-label="Minuter"><option>5</option><option selected>10</option><option>15</option></select> min</div><div class="ctl"><button data-ask="Starta bensinmotorn? Avgaserna är livsfarliga inomhus. Bilen måste stå utomhus." data-cmd="engine_start">Starta motorn</button><button data-cmd="engine_stop">Stäng av</button></div></div></details>
 <details class="card2" id="nope"><summary class="sum">Går inte att nå</summary><div class="mut" style="margin-top:8px">Ingen av de öppna kopplingar till Lynk & Co som appen bygger på har en väg till det här.</div><div id="allu"></div></details>
@@ -199,11 +199,7 @@ function draw(){
   ...old(),
   card('wrench','Mätarställning',(odo!=null?odo.toLocaleString('sv-SE'):'–')+' km totalt'));
  fresh();head(cur);drawCar()}
-// Reglage visas bara när bilen själv lämnar uppgifter om funktionen
-function abilities(){if(!S._at)return;const heat=!S.climate||!!S.climate.heaters,win=!S.doors||!!(S.doors.windowVentilateState||S.doors.windowState||S.doors.sunroofState),leg=!S._old_error;
- $('cheat').hidden=$('jheat').hidden=!heat;$('cwin').hidden=!win;$('cold').hidden=!leg;if(!heat)$('hw').checked=$('hs').checked=false;$('cinfo').hidden=!(heat||win||leg);
- const no=[heat?'':'ratt- och sätesvärme',win?'':'rutor och taklucka'].filter(Boolean);$('cnone').hidden=!no.length&&leg;
- $('cnone').textContent=[no.length?'Din bil lämnar inga uppgifter om '+no.join(' eller ')+'. De går därför troligen inte att styra härifrån, och reglagen är dolda.':'',leg?'':'Motorstart och förvärmning via den äldre tjänsten är dolda, eftersom den tjänsten inte går att nå. '+S._old_error].filter(Boolean).join(' ')}
+function abilities(){const leg=!S._old_error;$('cold').hidden=!leg;$('cnone').hidden=leg;$('cnone').textContent='Motorstart och förvärmning via den äldre tjänsten är dolda, eftersom den tjänsten inte går att nå. '+S._old_error}
 function old(){const o=S.old;if(!o)return [];const t=o.shadow?.vrs?.vehicleTyresStatus||{},m=o.record?.maintenanceStatus||{},v=o.record?.battery||{},n=x=>x==null?null:Number(x).toLocaleString('sv-SE',{maximumFractionDigits:1});
  const p=['driverFrontTyre','passengerFrontTyre','driverRearTyre','passengerRearTyre'].map(k=>t[k]?.pressure),bar=x=>x==null?'–':n(x>=100?x/100:x);
  return [p.some(x=>x!=null)&&card('tyre','Däcktryck','Fram '+bar(p[0])+' / '+bar(p[1])+' • Bak '+bar(p[2])+' / '+bar(p[3])+' bar'),
@@ -298,7 +294,7 @@ D.forEach((n,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;
 let editing=null;
 function leadUi(){const a=$('ja').value==='auto';$('jlr').hidden=a;$('jan').hidden=!a;$('jan').textContent=H.outdoor_now!=null?`Nu ${H.outdoor_now.toLocaleString('sv-SE')}° ute: börjar ${H.auto_lead} min före.`:'10 min vid plusgrader, upp till 30 min vid sträng kyla.'}
 function edit(j){editing=j?.id||null;const h=j?.heaters||[];$('jh').textContent=j?'Ändra tid':'Ny tid';$('jdel').hidden=!j;$('jt').value=j?.time||'07:30';$('ja').value=j&&j.lead!=='auto'?'fix':'auto';$('jl').value=j&&j.lead!=='auto'?j.lead:20;
- $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;$('hw').checked=!$('jheat').hidden&&h.includes('steering_wheel');$('hs').checked=!$('jheat').hidden&&h.includes('front_left_seat');
+ $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;$('hw').checked=h.includes('steering_wheel');$('hs').checked=h.includes('front_left_seat');
  document.querySelectorAll('#days input').forEach(c=>c.checked=j?(j.days||[]).includes(+c.value):c.value<5);leadUi();$('dlg').showModal()}
 $('ja').onchange=leadUi;$('newjob').onclick=()=>edit(null);
 $('jdel').onclick=run(async()=>{await api('jobs/'+editing,'DELETE');$('dlg').close();await jobs()});

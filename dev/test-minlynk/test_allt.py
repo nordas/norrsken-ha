@@ -46,7 +46,7 @@ def test_extra_commands():
         assert await do(action="heaters_on", zones=[]) == 400 and await do(action="heaters_on", zones=["x"]) == 400
         assert await do(action="engine_start", minutes=60) == 400 and await do(action="engine_start", minutes=5) == 200
         assert await do(action="climate_old", level="MAX") == 400 and await do(action="climate_old", level="LOW", minutes=20) == 200
-        assert api.calls == [("close_sunroof",), ("start_heaters", ["defrost"]), ("old_engine_start", 5), ("old_climate_start", "LOW", 20)]
+        assert api.calls == [("close_sunroof",), ("start_heaters", ["DEFROST"]), ("old_engine_start", 5), ("old_climate_start", "LOW", 20)]
         api.data["vehicle"]["honkingPermitted"] = False
         await c.get("/api/status")
         assert await do(action="honk") == 400

@@ -95,6 +95,10 @@ class Car:
             state = await self.api.get_charge_state(self.vin)
         return ((state.get("batteryState") or {}).get("chargeLimit") or {}).get("value")
 
+    async def heat(self, on, zones):
+        """Säten, ratt och vindruta. Lynk vill ha zonerna med versaler."""
+        await self.command("start_heaters" if on else "stop_heaters", [z.upper() for z in zones])
+
     async def command(self, name, *args):
         async with self.lock:
             await self._claim()

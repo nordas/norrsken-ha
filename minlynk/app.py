@@ -198,7 +198,7 @@ async def run_cmd(r, b):
         zones = b.get("zones")
         if not isinstance(zones, list) or not zones or not set(zones) <= ZONES:
             raise UserError("Välj minst en sak att värma.")
-        await car.command("start_heaters" if action == "heaters_on" else "stop_heaters", zones)
+        await car.heat(action == "heaters_on", zones)
     else:
         for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
             await car.command(name)

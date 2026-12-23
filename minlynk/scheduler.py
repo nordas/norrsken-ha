@@ -71,7 +71,7 @@ async def preheat(car, temp, wait=None, heaters=(), notify=None):
                 note(f"Värmen igång ({'via den äldre tjänsten' if old else f'{temp} °C'}), försök {attempt}")
                 if heaters:  # obekräftat på äldre 01
                     try:
-                        await car.command("start_heaters", list(heaters))
+                        await car.heat(True, heaters)
                         note("Ratt/sätesvärme: kommandot skickat (inte bekräftat av bilen)")
                     except Exception as e:
                         note(f"Ratt/sätesvärme misslyckades: {type(e).__name__}")
