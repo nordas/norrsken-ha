@@ -115,7 +115,7 @@ async def fake_ha():
         await ws.send_json({"id": sub["id"], "type": "result", "success": True, "result": None})
         while not ws.closed:
             name = await PRESS.get()
-            await ws.send_json({"id": sub["id"], "type": "event", "event": {"event_type": sub["event_type"], "data": {"kommando": name}}})
+            await ws.send_json({"id": sub["id"], "type": "event", "event": {"event_type": sub["event_type"], "data": name if isinstance(name, dict) else {"kommando": name}}})
         return ws
     app = web.Application()
     app.add_routes([web.get("/api/websocket", socket), web.delete("/api/{p:.+}", delete), web.get("/api/{p:.+}", get), web.post("/api/{p:.+}", post)])

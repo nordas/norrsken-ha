@@ -69,6 +69,9 @@ async def preheat(car, temp, wait=None, heaters=(), notify=None):
                 return True
             if is_active(climate):
                 note(f"Värmen igång ({'via den äldre tjänsten' if old else f'{temp} °C'}), försök {attempt}")
+                got = climate.get("targetTemperature")
+                if not old and isinstance(got, (int, float)) and round(got) != temp:
+                    note(f"Bilen tog inte emot {temp} °C. Den använder {round(got)} °C, som är inställt i bilen")
                 if heaters:  # obekräftat på äldre 01
                     try:
                         await car.heat(True, heaters)

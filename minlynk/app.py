@@ -442,7 +442,7 @@ def buttons(app):
     """Kör det som ett skript i Home Assistant bad om. Ett i taget; ett fel blir en notis."""
     lock = asyncio.Lock()
 
-    async def work(name):
+    async def work(name, data):
         car, r = app["car"], SimpleNamespace(app=app)
         async with lock:
             try:
@@ -451,8 +451,12 @@ def buttons(app):
                     if at and datetime.now().astimezone() - datetime.fromisoformat(at) < timedelta(minutes=1):
                         return
                 elif name == "varm":
+                    try:
+                        temp = temp_of({"temp": data.get("temperatur", 21)})
+                    except (TypeError, ValueError):
+                        raise UserError("Temperaturen ska vara mellan 15 och 28 grader.") from None
                     cancel_preheat(app)
-                    scheduler.spawn(app["tasks"], scheduler.preheat(car, 21, notify=app["ha"].notify))
+                    scheduler.spawn(app["tasks"], scheduler.preheat(car, temp, notify=app["ha"].notify))
                     return
                 elif name == "varm_stopp":
                     await stop(r)
@@ -465,8 +469,8 @@ def buttons(app):
                 scheduler.note(text)
                 await app["ha"].notify(text)
 
-    async def handle(name):
-        scheduler.spawn(app["ha"].tasks, work(name))
+    async def handle(name, data):
+        scheduler.spawn(app["ha"].tasks, work(name, data))
     return handle
 
 async def lifecycle(app):

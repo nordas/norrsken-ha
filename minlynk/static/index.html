@@ -104,7 +104,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 </main>
 <main class="tab" id="heat">
 <div class="car"><img class="lt" src="img/top.png" alt=""><img class="dk" src="img/top-dark.png" alt=""></div>
-<div class="temp"><button id="less" aria-label="Kallare">−</button><output id="t">21°</output><button id="more" aria-label="Varmare">+</button></div><div class="mut center" style="margin-top:8px">Inställd temperatur<span id="cabin"></span></div>
+<div class="temp"><button id="less" aria-label="Kallare">−</button><output id="t">21°</output><button id="more" aria-label="Varmare">+</button></div><div class="mut center" style="margin-top:8px">Önskad temperatur<span id="cabin"></span></div><p class="mut center" id="tnote" style="margin:6px 14px 0"></p>
 <h2>Schemalagd förvärmning</h2><div class="box"><div class="head"><i data-i="clock"></i>Schemalagd förvärmning</div><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
 <h2>Starta förvärmning nu</h2><button id="start"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
 <button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut">Starta inte i stängt garage, bensinmotorn kan gå igång.</p>
@@ -208,8 +208,8 @@ function draw(){
  $('sub').textContent=[sv(lock),hm&&street?.toLowerCase().includes(hm)?'Hemma':street].filter(Boolean).join(' • ')||'Ingen status';$('subi').innerHTML=locked==null?'':icon(locked?'lock':'unlock');
  setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';$('lockb').setAttribute('aria-label',$('lockt').textContent);
  $('stop').hidden=!isOn(cl);$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° '+(when(cl.updatedAt)||'nu'):'';
-  abilities();const own=cl.isTargetTemperatureConfigurable===false;$('less').style.visibility=$('more').style.visibility=own?'hidden':'';$('t').textContent=own?(cl.targetTemperature!=null?Math.round(cl.targetTemperature)+'°':'–'):temp+'°';$('startt').textContent=own?'Värmer till temperaturen som är inställd i bilen':'Värmer kupén till '+temp+'°';
- $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',cl.isTargetTemperatureConfigurable===false?'Din bil tar inte emot temperaturen härifrån. Den använder den som senast ställdes in i bilen.':''].filter(Boolean).join(' ');
+  abilities();setTemp(temp);const own=cl.isTargetTemperatureConfigurable===false;$('tnote').textContent=own?'Lynk uppger att din bil inte tar emot temperaturen'+(cl.targetTemperature!=null?', utan använder '+Math.round(cl.targetTemperature)+'° som är inställt i bilen':'')+'. Ditt val skickas ändå, och loggen visar om bilen ändrade sig.':'';
+ $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
  const lim=b.chargeLimit?.value;if(lim!=null){$('lim').value=lim;$('limv').textContent=lim+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
  const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+'%')+` bensin (${f.remainingRange??'–'} km)`;

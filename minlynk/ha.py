@@ -142,6 +142,10 @@ class HA:
             if on:
                 body = {"alias": alias, "icon": icon, "mode": "single", "description": "Skapat av Min Lynk.",
                         "sequence": [{"event": EVENT, "event_data": {"kommando": name}}]}
+                if name == "varm":
+                    body["sequence"][0]["event_data"]["temperatur"] = "{{ temperatur | default(21) | int(21) }}"
+                    body["fields"] = {"temperatur": {"name": "Temperatur", "description": "Önskad temperatur i kupén.", "default": 21,
+                                                     "selector": {"number": {"min": 15, "max": 28, "unit_of_measurement": "°C"}}}}
                 ok = await self._call("POST", path, body) is not None and ok
             else:
                 await self._call("DELETE", path)
@@ -150,6 +154,8 @@ class HA:
     async def listen(self, handle):
         """Tar emot skriptens händelser så länge knapparna är på. Ansluter igen om kontakten bryts."""
         url = self.base.removesuffix("/api") + ("/websocket" if self.base == BASE else "/api/websocket")
+        if settings()["buttons"]:  # en ny version kan ha ändrat skripten
+            await self.set_buttons(True)
         while self.token:
             if settings()["buttons"]:
                 try:
@@ -162,9 +168,10 @@ class HA:
                         async for m in ws:
                             if m.type != aiohttp.WSMsgType.TEXT:
                                 continue
-                            name = (((m.json().get("event") or {}).get("data")) or {}).get("kommando")
+                            data = ((m.json().get("event") or {}).get("data")) or {}
+                            name = data.get("kommando")
                             if name in SCRIPTS and settings()["buttons"]:
-                                await handle(name)
+                                await handle(name, data)
                 except (aiohttp.ClientError, TimeoutError, ValueError, TypeError) as e:
                     log.warning("händelser: %s", type(e).__name__)
             await asyncio.sleep(self.retry)

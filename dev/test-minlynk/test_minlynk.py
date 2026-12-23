@@ -422,8 +422,24 @@ def test_button_heat_starts_and_stops(monkeypatch):
         await c.put("/api/settings", json={**hass_module.settings(), "buttons": True})
         await asyncio.sleep(.1)
         fake.PRESS.put_nowait("varm"); await asyncio.sleep(.2)
-        assert api.calls[0][0] == "start_conditioning"
+        assert api.calls[0] == ("start_conditioning", 21)
+        fake.PRESS.put_nowait({"kommando": "varm", "temperatur": 24}); await asyncio.sleep(.2)
+        assert api.calls[-1] == ("start_conditioning", 24)
+        n = len(api.calls)
+        for bad in (99, "hej", None):
+            fake.PRESS.put_nowait({"kommando": "varm", "temperatur": bad})
+        await asyncio.sleep(.2)
+        assert len(api.calls) == n and any("mellan 15 och 28" in x for x in notices(posts))
+        made = {p: b for p, b in posts if p == "config/script/config/min_lynk_varm"}
+        assert "temperatur" in made["config/script/config/min_lynk_varm"]["fields"]
         fake.PRESS.put_nowait("varm_stopp"); await asyncio.sleep(.2)
         assert "stop_conditioning" in [x[0] for x in api.calls] and not c.server.app["tasks"]
         await c.put("/api/settings", json={**hass_module.settings(), "buttons": False})
+    with_app(t)
+
+def test_log_says_when_car_ignores_temperature():
+    async def t(c, api, posts):
+        assert await scheduler.preheat(c.app_car, 25, wait=0)
+        texts = [x["text"] for x in store.load("log.json", [])]
+        assert any("tog inte emot 25" in x and "21 °C" in x for x in texts)
     with_app(t)
