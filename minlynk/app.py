@@ -328,8 +328,12 @@ async def chargers(r):
         try:
             found = await route.pois(r.app["http"], "charging_station", [spot], CHARGER_KM * 1000, digits=2)
         except LookupError as e:
-            return web.json_response({"error": str(e)}, status=502)
-        if found:
+            if cache.get("spot") != spot:
+                return web.json_response({"error": str(e)}, status=502)
+            found = cache["found"]  # hellre gårdagens laddare än inga
+        else:
+            cache = {}
+        if found and not cache:
             store.save("chargers.json", {"spot": spot, "at": time.time(), "found": found})
     for c in found:
         c["km"] = round(route.km(here, (c["lat"], c["lon"])), 1)

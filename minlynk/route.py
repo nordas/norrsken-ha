@@ -1,5 +1,6 @@
 """Rutt med tank- och laddställen. Öppna OpenStreetMap-tjänster, ingen nyckel.
 Start och mål skickas till dessa tjänster (inte bilens identitet eller ditt konto)."""
+import asyncio
 import logging
 import math
 import re
@@ -7,10 +8,14 @@ import aiohttp
 
 GEO = "https://nominatim.openstreetmap.org/search"
 OSRM = "https://router.project-osrm.org/route/v1/driving/"
-# Den andra används bara när den första inte svarar
-OVERPASS = ("https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter")
-HEADERS = {"User-Agent": "MinLynk/0.7 (privat bruk)"}
+# Fria servrar som ofta är överbelastade. Nästa frågas när den förra har svarat fel eller dröjt HEDGE sekunder
+OVERPASS = ("https://ovp.dresel.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass-api.de/api/interpreter")
+HEDGE = 5
+# En annan sorts tjänst på samma kartdata. Den saknar öppettider och effekt, men har namn och plats
+PHOTON = "https://photon.komoot.io/reverse"
+HEADERS = {"User-Agent": "MinLynk/0.7.7 (privat bruk)"}
 RESERVE_KM = 60
+DOWN = "Karttjänsten svarar inte just nu. Försök igen om en stund."
 
 def km(a, b):
     la1, lo1, la2, lo2 = map(math.radians, (*a, *b))
@@ -46,12 +51,12 @@ def segment(line, dist, lo, hi, every=8):
 
 async def _json(s, method, url, **kw):
     try:
-        async with s.request(method, url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=25), **kw) as r:
+        async with s.request(method, url, headers=HEADERS, timeout=aiohttp.ClientTimeout(total=20), **kw) as r:
             r.raise_for_status()
             return await r.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError, ValueError) as e:
         logging.warning("karttjänst %s: %s", url.split("/")[2], getattr(e, "status", type(e).__name__))
-        raise LookupError("Karttjänsten svarar inte just nu. Försök igen om en stund.") from e
+        raise LookupError(DOWN) from e
 
 async def geocode(s, text):
     hits = await _json(s, "GET", GEO, params={"q": text, "format": "json", "limit": 1})
@@ -88,18 +93,59 @@ def web_link(t):
     url = t.get("website") or t.get("contact:website") or ""
     return url if re.match(r"https?://", url) else None
 
+PHOTON_TAGS = {"charging_station": ("amenity:charging_station",), "fuel": ("amenity:fuel",),
+               "food": ("amenity:restaurant", "amenity:fast_food"), "cafe": ("amenity:cafe",),
+               "shop": ("shop:supermarket", "shop:convenience"), "parking": ("amenity:parking",), "toilets": ("amenity:toilets",),
+               "hotel": ("tourism:hotel", "tourism:motel", "tourism:hostel", "tourism:guest_house"),
+               "sight": ("tourism:attraction", "tourism:viewpoint", "tourism:museum")}
+
+async def first(calls, wait):
+    """Första lyckade svaret. Nästa anrop startar när det förra har misslyckats eller dröjt wait sekunder."""
+    running, queue, error = set(), list(calls), None
+    try:
+        while running or queue:
+            if queue:
+                running.add(asyncio.ensure_future(queue.pop(0)()))
+            done, running = await asyncio.wait(running, timeout=wait if queue else None, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                try:
+                    return t.result()
+                except LookupError as e:
+                    error = e
+        raise error
+    finally:
+        for t in running:
+            t.cancel()
+
+async def overpass(s, url, q):
+    data = await _json(s, "POST", url, data={"data": q})
+    # Överbelastade servrar svarar ibland 200 utan träffar, med felet i remark
+    if not isinstance(data, dict) or not data.get("elements") and "error" in str(data.get("remark", "")).lower():
+        logging.warning("karttjänst %s: ofullständigt svar", url.split("/")[2])
+        raise LookupError(DOWN)
+    return data.get("elements", [])
+
+async def photon(s, kind, points, radius, digits):
+    """Reserv när ingen Overpass-server svarar. Högst åtta punkter, eftersom servern är till för enstaka frågor."""
+    step = max(1, -(-len(points) // 8))
+    answers = await asyncio.gather(*(_json(s, "GET", PHOTON, params={"lat": f"{a:.{digits}f}", "lon": f"{b:.{digits}f}", "radius": str(max(1, round(radius / 1000))), "limit": "40", "osm_tag": tag})
+                                     for a, b in points[::step] for tag in PHOTON_TAGS[kind]))
+    out = {}
+    for f in (f for a in answers for f in a.get("features", [])):
+        p, (lon, lat) = f.get("properties", {}), f["geometry"]["coordinates"]
+        out[p.get("osm_type"), p.get("osm_id")] = {"lat": lat, "lon": lon, "tags": {k: v for k, v in (
+            ("name", p.get("name")), ("addr:street", p.get("street")), ("addr:housenumber", p.get("housenumber"))) if v}}
+    return list(out.values())
+
 async def pois(s, kind, points, radius, digits=4):
     coords = ",".join(f"{a:.{digits}f},{b:.{digits}f}" for a, b in points)
     q = f'[out:json][timeout:30];nwr[{KINDS[kind]}](around:{radius},{coords});out center 200;'
-    for i, url in enumerate(OVERPASS):
-        try:
-            data = await _json(s, "POST", url, data={"data": q})
-            break
-        except LookupError:
-            if i + 1 == len(OVERPASS):
-                raise
+    try:
+        found = await first([lambda u=url: overpass(s, u, q) for url in OVERPASS], HEDGE)
+    except LookupError:
+        found = await photon(s, kind, points, radius, digits)
     out = []
-    for e in data.get("elements", []):
+    for e in found:
         c = e.get("center", e)
         t = e.get("tags", {})
         if kind == "charging_station" and not type2(t):

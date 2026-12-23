@@ -627,3 +627,40 @@ def test_schedule_paths_and_headers(monkeypatch):
                         ("/kom/vehicle/V/command/stop_charge_schedule", None, "cycle=true", None),
                         ("/kom/vehicle/V/command/set_navigation", None, "", {"destination": "Hem"})]
     asyncio.run(go())
+
+def test_map_search_survives_dead_servers(monkeypatch):
+    import route
+    async def go():
+        asked = []
+        async def fake(s, method, url, **kw):
+            asked.append(url)
+            if url == route.PHOTON:
+                assert kw["params"]["lat"] == "67.13" and kw["params"]["radius"] == "10"
+                f = {"properties": {"osm_type": "N", "osm_id": 1, "name": "Kiosken"}, "geometry": {"coordinates": [20.6, 67.1]}}
+                return {"features": [f, f, {"properties": {"osm_type": "N", "osm_id": 2, "street": "Storgatan"}, "geometry": {"coordinates": [20.7, 67.2]}}]}
+            if url == route.OVERPASS[0]:
+                return {"elements": [], "remark": "runtime error: Query timed out"}
+            raise LookupError("nere")
+        monkeypatch.setattr(route, "_json", fake)
+        got = await route.pois(None, "food", [(67.1342, 20.6598)], 10000, digits=2)
+        assert [(p["name"], p["lat"]) for p in got] == [("Kiosken", 67.1), ("Storgatan", 67.2)]
+        assert asked[:3] == list(route.OVERPASS) and asked[3:] == [route.PHOTON] * 2
+        # en server som hänger får inte hålla upp de andra
+        monkeypatch.setattr(route, "HEDGE", .05)
+        async def slow(s, method, url, **kw):
+            if url == route.OVERPASS[0]: await asyncio.sleep(30)
+            return {"elements": [{"lat": 1, "lon": 2, "tags": {"name": "Snabb"}}]}
+        monkeypatch.setattr(route, "_json", slow)
+        assert (await asyncio.wait_for(route.pois(None, "fuel", [(67, 20)], 10000), 2))[0]["name"] == "Snabb"
+    asyncio.run(go())
+
+def test_old_chargers_are_shown_when_the_map_service_is_down(monkeypatch):
+    import route
+    async def fake(*a, **kw): raise LookupError("nere")
+    monkeypatch.setattr(route, "_json", fake)
+    async def t(c, api, posts):
+        await c.get("/api/status")
+        store.save("chargers.json", {"spot": [67.13, 20.66], "at": 0, "found": [{"name": "Gammal", "lat": 67.14, "lon": 20.66, "kw": 22}]})
+        assert (await (await c.get("/api/chargers")).json())[0]["name"] == "Gammal"
+        assert store.load("chargers.json", {})["at"] == 0
+    with_app(t)
