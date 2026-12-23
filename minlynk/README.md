@@ -6,7 +6,7 @@
 
 - Inofficiell. Officiella appen kan loggas ut när denna används.
 - Exponera inte porten mot internet. Inloggningsnycklar sparas i tilläggets /data (ingår i HA-backup).
-- Ruttplaneringen skickar position och mål till Nominatim, OSRM och Overpass (OpenStreetMap). Svarar ingen Overpass-server används Photon (Komoot). Laddarsökningen skickar positionen avrundad till cirka en kilometer.
+- Sökfältet i kartan skickar det du skriver och bilens position, avrundad till cirka en kilometer, till Photon (Komoot). Hittas inget frågas även Overpass och Nominatim. Ruttplaneringen skickar start, stopp och mål till OSRM och punkter längs vägen till Overpass, med Photon i reserv. Laddarsökningen skickar positionen avrundad till cirka en kilometer.
 - Kartan hämtas från OpenFreeMap, satellitbilder från Esri och terräng från OpenTopoMap. Tjänsterna ser vilket område kartan visar. Utforska skickar kartans mittpunkt, avrundad till cirka en kilometer, till Overpass.
 - Knapparna för vägbeskrivning och laddare i Google Maps öppnar Google Maps med positionen.
 - Rådata döljer position, VIN m.m. Felkoder finns inte i integrationens kod.

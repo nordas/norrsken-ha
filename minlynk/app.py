@@ -1,4 +1,4 @@
-import asyncio, csv, hmac, io, json, logging, os, re, time, uuid
+import asyncio, csv, hmac, io, json, logging, math, os, re, time, uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -418,23 +418,90 @@ async def everything(r):
 async def raw(r):
     return web.json_response(redact(await r.app["car"].status()))
 
-async def plan(r):
-    b = await r.json()
-    s = await r.app["car"].status()
-    fuel = (s.get("fuel") or {}).get("fuelState") or {}
-    batt = (s.get("charge") or {}).get("batteryState") or {}
-    pos = ((s.get("location") or {}).get("vehicleLocation") or {}).get("coordinates") or {}
-    pct, rng = fuel.get("percentageOfRemainingFuel"), fuel.get("remainingRange")
-    factor = min(max(float(b.get("factor", 80)), 50), 110) / 100
-    if not pos.get("latitude") or not pct or not rng:
-        return web.json_response({"error": "bilen lämnar inte position och bränsleräckvidd"}, status=409)
-    now_km = (float(rng) + float(batt.get("remainingRange") or 0)) * factor
-    full_km = float(rng) / (monitor.pct(pct) / 100) * factor if monitor.pct(pct) else 0
+def spot_of(p):
+    """(lat, lon) ur det sidan skickar, eller UserError."""
     try:
-        result = await route.plan(r.app["http"], (pos["latitude"], pos["longitude"]), str(b["to"]), now_km, full_km)
+        lat, lon = float(p["lat"]), float(p["lon"])
+    except (KeyError, TypeError, ValueError):
+        lat = 999
+    if not (abs(lat) <= 90 and abs(lon) <= 180):
+        raise UserError("Platsen saknar position.")
+    return lat, lon
+
+def ranges(s):
+    """(räckvidd nu, räckvidd på full tank) i km, eller None när bilen inte lämnar dem."""
+    fuel, batt = (s.get("fuel") or {}).get("fuelState") or {}, (s.get("charge") or {}).get("batteryState") or {}
+    pct, rng = monitor.pct(fuel.get("percentageOfRemainingFuel")), fuel.get("remainingRange")
+    if not pct or not isinstance(rng, (int, float)):
+        return None
+    return rng + float(batt.get("remainingRange") or 0), rng / (pct / 100)
+
+async def plan(r):
+    """Vägen genom stoppen till målet. Tankställen hämtas för sig, eftersom de tjänsterna är långsammare."""
+    b, s = await r.json(), store.load("last.json", {})
+    pos = ((s.get("location") or {}).get("vehicleLocation") or {}).get("coordinates") or {}
+    if not isinstance(b.get("points"), list) or not 1 <= len(b["points"]) <= 10:
+        raise UserError("Välj ett resmål och högst nio stopp.")
+    points = [spot_of(p) for p in b["points"]]
+    if b.get("start"):
+        start = spot_of(b["start"])
+    elif pos.get("latitude") is None:
+        raise UserError("Bilen lämnar ingen position. Välj var resan börjar.")
+    else:
+        start = pos["latitude"], pos["longitude"]
+    try:
+        trip = await route.drive(r.app["http"], [start, *points])
     except LookupError as e:
-        return web.json_response({"error": str(e)}, status=404)
-    return web.json_response({**result, "range_km": round(now_km)})
+        return web.json_response({"error": str(e)}, status=502)
+    r.app["trip"]["now"] = trip
+    factor, reach = min(max(float(b.get("factor", 80)), 50), 110) / 100, ranges(s)
+    trip["reach"] = [x * factor for x in reach] if reach and not b.get("start") else None
+    return web.json_response({"line": [[round(x, 5) for x in p] for p in trip["line"]], "km": round(trip["km"], 1), "min": trip["min"],
+                              "legs": trip["legs"], "range_km": round(trip["reach"][0]) if trip["reach"] else None})
+
+def planned(r):
+    trip = r.app["trip"].get("now")
+    if not trip:
+        raise UserError("Planera resan igen.")
+    return trip
+
+async def plan_fuel(r):
+    trip = planned(r)
+    if not trip["reach"]:
+        return web.json_response([])
+    try:
+        return web.json_response(await route.fuel_stops(r.app["http"], trip, *trip["reach"]))
+    except LookupError as e:
+        return web.json_response({"error": str(e)}, status=502)
+
+async def search(r):
+    """Sökförslag. Punkten avrundas till ungefär en kilometer innan den skickas. along=1 söker nära den planerade vägen."""
+    text = r.query.get("q", "").strip()
+    here = spot_of(r.query)
+    if not 2 <= len(text) <= 100:
+        return web.json_response([])
+    trip = planned(r) if "along" in r.query else None
+    spots = [here] if not trip else [trip["line"][round(i * (len(trip["line"]) - 1) / 3)] for i in range(4)]
+    try:
+        found = await route.search(r.app["http"], text, [(round(a, 2), round(b, 2)) for a, b in spots], "final" in r.query)
+    except LookupError as e:
+        return web.json_response({"error": str(e)}, status=502)
+    if trip:
+        found = route.beside(trip, route.distances(trip), found, math.inf)
+        # Ett par kilometer hit eller dit från vägen spelar ingen roll, då gäller den man passerar först
+        order = lambda p: (route.rank(p, text), round(p["off"] / 5), p["at"])
+    else:
+        found = [{**p, "km": round(route.km(here, (p["lat"], p["lon"])), 1)} for p in found]
+        order = lambda p: (route.rank(p, text), p["km"])
+    return web.json_response(sorted(found, key=order)[:20])
+
+async def along(r):
+    if r.query.get("kind") not in route.KINDS:
+        return web.json_response({"error": "Ogiltig sökning"}, status=400)
+    try:
+        return web.json_response((await route.along(r.app["http"], planned(r), r.query["kind"]))[:60])
+    except LookupError as e:
+        return web.json_response({"error": str(e)}, status=502)
 
 async def limit(r):
     percent = int((await r.json())["percent"])
@@ -598,7 +665,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
-    app["pace"], app["confirm"], app["supervisor"] = 1, {}, SUPERVISOR
+    app["pace"], app["confirm"], app["trip"], app["supervisor"] = 1, {}, {}, SUPERVISOR
     if car:
         app["car"] = car
     if ha:
@@ -607,7 +674,7 @@ def make_app(key, car=None, ha=None):
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
                     web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
-                    web.post("/api/route", plan), web.post("/api/car/route", car_route), web.get("/api/car/schedules", car_schedules),
+                    web.post("/api/route", plan), web.get("/api/route/fuel", plan_fuel), web.get("/api/route/along", along), web.get("/api/search", search), web.post("/api/car/route", car_route), web.get("/api/car/schedules", car_schedules),
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),

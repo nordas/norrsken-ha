@@ -13,7 +13,7 @@ OVERPASS = ("https://ovp.dresel.systems/api/interpreter", "https://overpass.priv
 HEDGE = 5
 # En annan sorts tjänst på samma kartdata. Den saknar öppettider och effekt, men har namn och plats
 PHOTON = "https://photon.komoot.io/reverse"
-HEADERS = {"User-Agent": "MinLynk/0.7.7 (privat bruk)"}
+HEADERS = {"User-Agent": "MinLynk/0.8.0 (privat bruk)"}
 RESERVE_KM = 60
 DOWN = "Karttjänsten svarar inte just nu. Försök igen om en stund."
 
@@ -34,7 +34,7 @@ def windows(total, now_km, full_km, reserve=RESERVE_KM):
     step = full_km - reserve
     while reach < total:
         if step <= 20 or len(out) >= 8:
-            raise ValueError("räckvidden räcker inte för att planera")
+            raise LookupError("Räckvidden räcker inte för att föreslå tankställen.")
         lo = max(reach - 100, 0)
         if out:
             lo = max(lo, out[-1][1] + 1)
@@ -154,20 +154,105 @@ async def pois(s, kind, points, radius, digits=4):
                     "hours": t.get("opening_hours"), "phone": t.get("phone") or t.get("contact:phone"), "web": web_link(t)})
     return out
 
-async def plan(s, start, dest_text, now_km, full_km):
-    dest, label = await geocode(s, dest_text)
-    url = f"{OSRM}{start[1]},{start[0]};{dest[1]},{dest[0]}"
-    r = (await _json(s, "GET", url, params={"overview": "full", "geometries": "geojson"}))["routes"][0]
-    line = [(la, lo) for lo, la in r["geometry"]["coordinates"]]
-    dist = cumulative(line)
-    total = r["distance"] / 1000
-    stops = []
-    for lo, hi in windows(total, now_km, full_km):
-        found = await pois(s, "fuel", segment(line, dist, lo, hi), 1500)
-        for f in found:
-            f["km"] = round(dist[min(range(0, len(line), 3), key=lambda i: km(line[i], (f["lat"], f["lon"])))])
-        found = sorted((f for f in found if f["km"] <= hi + 2), key=lambda f: -f["km"])[:5]
-        stops.append({"before_km": round(hi), "stations": found})
-    chargers = (await pois(s, "charging_station", [dest], 3000))[:8]
-    return {"dest": label, "km": round(total), "hours": round(r["duration"] / 3600, 1),
-            "stops": stops, "chargers": chargers}
+def thin(line, most=1200):
+    """Glesar ut linjen så att den går snabbt att räkna på och rita. Första och sista punkten är alltid med."""
+    step = max(1, -(-len(line) // most))
+    return line[::step] + ([line[-1]] if (len(line) - 1) % step else [])
+
+async def drive(s, points):
+    """Vägen genom punkterna i ordning: linje, sträcka och tid för hela resan och för varje del."""
+    url = OSRM + ";".join(f"{lo},{la}" for la, lo in points)
+    data = await _json(s, "GET", url, params={"overview": "full", "geometries": "geojson"})
+    if not data.get("routes"):
+        raise LookupError("Hittar ingen väg dit.")
+    r = data["routes"][0]
+    line = thin([(la, lo) for lo, la in r["geometry"]["coordinates"]])
+    legs = [{"km": round(x["distance"] / 1000, 1), "min": round(x["duration"] / 60)} for x in r["legs"]]
+    return {"line": line, "km": r["distance"] / 1000, "min": round(r["duration"] / 60), "legs": legs}
+
+def distances(trip):
+    """Avstånd från starten för varje punkt på linjen. Skalas så att slutet stämmer med vägens längd."""
+    d = cumulative(trip["line"])
+    k = trip["km"] / d[-1] if d[-1] else 1
+    return [x * k for x in d]
+
+def beside(trip, dist, found, most_km):
+    """Lägger till hur långt in på vägen (at) och hur långt från vägen (off) varje plats ligger. Släpper dem som ligger för långt bort."""
+    out = []
+    for f in found:
+        off, i = min((km(p, (f["lat"], f["lon"])), i) for i, p in enumerate(trip["line"]))
+        if off <= most_km:
+            out.append({**f, "at": round(dist[i], 1), "off": round(off, 1)})
+    return sorted(out, key=lambda f: f["at"])
+
+async def along(s, trip, kind):
+    """Platser av en sort nära vägen, i den ordning man passerar dem."""
+    dist = distances(trip)
+    pts = segment(trip["line"], dist, 0, trip["km"], every=max(3, trip["km"] / 50))
+    return beside(trip, dist, await pois(s, kind, pts, 2000), 3)
+
+async def fuel_stops(s, trip, now_km, full_km):
+    """Var man behöver tanka, med mackar före varje gräns."""
+    dist, stops = distances(trip), []
+    for lo, hi in windows(trip["km"], now_km, full_km):
+        found = beside(trip, dist, await pois(s, "fuel", segment(trip["line"], dist, lo, hi), 1500), 3)
+        stops.append({"before_km": round(hi), "stations": sorted((f for f in found if lo - 2 <= f["at"] <= hi + 2), key=lambda f: -f["at"])[:5]})
+    return stops
+
+# Sökning på namn och adress medan man skriver
+SEARCH = "https://photon.komoot.io/api/"
+TOWNS = ("city", "town", "village", "municipality", "suburb", "hamlet")
+
+def words(text):
+    return re.sub(r"[^\w]+", " ", text.lower()).split()
+
+def rank(hit, text):
+    """Orter som börjar på det man skrivit, sedan samma namn, sedan alla ord i namn och adress. Närmast först i varje grupp."""
+    name, want = " ".join(words(hit["name"])), " ".join(words(text))
+    joined, whole = name.replace(" ", ""), words(hit["name"] + " " + hit["where"])
+    if hit["town"] and name.startswith(want):
+        return 0 if hit["town"] in ("city", "town") else 1
+    if joined.startswith(want.replace(" ", "")):
+        return 1
+    return 2 if all(any(x.startswith(w) for x in whole) for w in words(text)) else 3
+
+async def search(s, text, spots, final=False):
+    """Träffar runt punkterna. final är sant när man tryckt på sök: då frågas även reservtjänsterna."""
+    async def ask(spot):
+        return await _json(s, "GET", SEARCH, params={"q": text, "lat": f"{spot[0]:.2f}", "lon": f"{spot[1]:.2f}", "zoom": "10", "limit": "15", "lang": "default"})
+    answers = await asyncio.gather(*map(ask, spots), return_exceptions=True)
+    good, out = [a for a in answers if isinstance(a, dict)], {}
+    for f in (f for a in good for f in a.get("features", [])):
+        p, (lon, lat) = f.get("properties", {}), f["geometry"]["coordinates"]
+        street = " ".join(filter(None, (p.get("street"), p.get("housenumber"))))
+        name = p.get("name") or street
+        if not name:
+            continue
+        where = [x for x in (street, p.get("city") or p.get("district") or p.get("county"), None if p.get("countrycode") == "SE" else p.get("country")) if x and x != name]
+        out[name, round(lat, 3), round(lon, 3)] = {"name": name, "where": ", ".join(where), "lat": lat, "lon": lon, "town": p["osm_value"] if p.get("osm_key") == "place" and p.get("osm_value") in TOWNS else None}
+    found, error = list(out.values()), next((a for a in answers if isinstance(a, Exception)), None)
+    if final and not any(rank(h, text) < 3 for h in found):
+        found += await by_name(s, text, spots[0])
+        if not found:
+            try:
+                (lat, lon), full = await geocode(s, text)
+                name, _, where = full.partition(", ")
+                found = [{"name": name, "where": where, "lat": lat, "lon": lon, "town": None}]
+            except LookupError as e:
+                error = None if good and str(e) != DOWN else e
+    if not found and error:
+        raise error if isinstance(error, LookupError) else LookupError(DOWN)
+    return found
+
+async def by_name(s, text, spot):
+    """Ställen med namnet inom tio mil, även när mellanslagen skiljer. Tyst när ingen server svarar."""
+    name = " ?".join(re.sub(r"[^\w]", "", text))
+    if len(name) < 7:
+        return []
+    q = f'[out:json][timeout:25];nwr["name"~"^{name}",i](around:100000,{spot[0]:.2f},{spot[1]:.2f});out center 40;'
+    try:
+        found = await first([lambda u=url: overpass(s, u, q) for url in OVERPASS], HEDGE)
+    except LookupError:
+        return []
+    return [{"name": e["tags"]["name"], "where": ", ".join(filter(None, (" ".join(filter(None, (e["tags"].get("addr:street"), e["tags"].get("addr:housenumber")))), e["tags"].get("addr:city")))),
+             "lat": (c := e.get("center", e))["lat"], "lon": c["lon"], "town": None} for e in found if e.get("tags", {}).get("name")]

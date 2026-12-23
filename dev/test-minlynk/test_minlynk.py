@@ -714,3 +714,43 @@ def test_lynks_own_reason_is_kept_without_identifiers():
                 await lynk.LynkCoAPI(s, "a.e30.b", "r", "d", None)._request("GET", str(srv.make_url("/x")))
         assert e.value.status == 409 and e.value.message == "VEHICLE_UNLOCKED, Vehicle *** is unlocked"
     asyncio.run(go())
+
+def test_search_ranks_nearest_and_route_takes_stops(monkeypatch):
+    import route
+    asked = []
+    def hit(name, lat, lon, **p): return {"geometry": {"coordinates": [lon, lat]}, "properties": {"name": name, "countrycode": "SE", **p}}
+    async def fake(s, method, url, **kw):
+        asked.append((url, kw.get("params"), kw.get("data")))
+        if url == route.SEARCH:
+            if kw["params"]["q"] == "nere": raise LookupError(route.DOWN)
+            if kw["params"]["q"] == "saknas här": return {"features": []}
+            return {"features": [hit("Dollarstore", 65.6, 22.1, city="Luleå"), hit("Annat", 67.13, 20.66), hit("Dollarstore", 67.2, 20.7, city="Gällivare", street="Storgatan", housenumber="1"),
+                                 hit("Dollarbyn", 60, 15, osm_key="place", osm_value="town")]}
+        if url.startswith(route.OSRM):
+            pts = [[float(x) for x in p.split(",")] for p in url[len(route.OSRM):].split(";")]
+            legs = [{"distance": 50000, "duration": 1800}] * (len(pts) - 1)
+            return {"routes": [{"distance": 50000 * len(legs), "duration": 1800 * len(legs), "legs": legs, "geometry": {"coordinates": pts}}]}
+        if url == route.GEO: return []
+        return {"elements": [{"lat": 67.5, "lon": 20.66, "tags": {"name": "Macken"}}, {"lat": 67.5, "lon": 25, "tags": {"name": "Fel väg"}}]}
+    monkeypatch.setattr(route, "_json", fake)
+    async def t(c, api, posts):
+        async def get(url): r = await c.get("/api/" + url); return r.status, await r.json()
+        await c.get("/api/status")
+        status, got = await get("search?q=dollar&lat=67.1342&lon=20.6598")
+        assert [p["where"] for p in got] == ["", "Storgatan 1, Gällivare", "Luleå", ""] and got[0]["name"] == "Dollarbyn"
+        assert asked[0][1]["lat"] == "67.13" and len(asked) == 1  # avrundat, och reservtjänsten rörs inte medan man skriver
+        _, got = await get("search?q=dollarstore&lat=67.1342&lon=20.6598")
+        assert got[0]["where"] == "Storgatan 1, Gällivare"
+        assert (await get("search?q=nere&lat=67&lon=20"))[0] == 502 and await get("search?q=x&lat=67&lon=20") == (200, [])
+        assert (await get("search?q=abc&lat=nan&lon=20"))[0] == 400
+        _, got = await get("search?q=saknas här&lat=67.1&lon=20.6&final=1")
+        assert got[0]["name"] == "Macken"
+        assert (await get("route/fuel"))[0] == 400 and (await c.post("/api/route", json={"points": []})).status == 400
+        r = await (await c.post("/api/route", json={"points": [{"lat": 67.5, "lon": 20.66}, {"lat": 68, "lon": 20.66}]})).json()
+        assert r["km"] == 100 and len(r["legs"]) == 2 and r["legs"][0] == {"km": 50.0, "min": 30} and len(r["line"]) == 3
+        _, got = await get("route/along?kind=fuel")
+        assert [p["name"] for p in got] == ["Macken"] and 35 < got[0]["at"] < 50
+        assert (await get("route/fuel"))[0] == 200 and (await get("route/along?kind=x"))[0] == 400
+        _, got = await get("search?q=dollarstore&lat=67&lon=20&along=1")
+        assert "at" in got[0] and got[0]["where"] == "Storgatan 1, Gällivare"
+    with_app(t)
