@@ -557,6 +557,9 @@ class LynkCoAPI:
             "POST", f"{LOVE_BASE}/vehicle/{vin}/user_preferences", json={"targetTemperature": float(temp)}
         )
 
+    async def set_car_name(self, vin: str, name: str) -> dict:
+        return await self._request("POST", f"{LOVE_BASE}/vehicle/{vin}/user_preferences", json={"carName": name})
+
     async def start_charging(self, vin: str) -> dict:
         return await self._request(
             "POST", f"{COMMAND_BASE}/vehicle/{vin}/command/charge_start"

@@ -218,3 +218,27 @@ def test_more_fields_without_false_warnings():
     rows = {r["name"]: r["value"] for g in inventory.inventory(s)["groups"] for r in g["rows"]}
     assert rows["Lås förardörr"] == "låst" and rows["Bälte förare"] == "nej" and rows["Släpvagnens bromsljus"] == "inget fel"
     assert inventory.warnings(s) == []
+
+def test_standard_without_rear_window_uses_old_service_everywhere():
+    async def t(c, api, posts):
+        assert await (await c.get("/api/standard")).json() == {"rear": True, "heaters": []}
+        assert (await c.put("/api/standard", json={"rear": False, "heaters": ["x"]})).status == 400
+        assert await (await c.put("/api/standard", json={"rear": False, "heaters": ["steering_wheel"]})).json() == {"rear": False, "heaters": ["steering_wheel"]}
+        api.heats, api.heats_old = False, True
+        await c.post("/api/start", json={"temp": 21}); await settle()
+        assert api.calls == [("old_climate_start", "MEDIUM", 30, False), ("start_heaters", ["STEERING_WHEEL"])]
+        assert "utan bakruta" in (await (await c.get("/api/heat")).json())["text"]
+        # svarar inte den vägen värms bilen ändå, och det sägs
+        api.calls.clear(); api.heats, api.heats_old = True, False
+        api.data["climate"]["status"] = "INACTIVE"
+        await c.post("/api/start", json={"temp": 17}); await settle()
+        assert [x[0] for x in api.calls][:2] == ["old_climate_start", "start_conditioning"]
+        assert "Bakrutan gick inte att välja bort" in (await (await c.get("/api/heat")).json())["text"]
+    with_app(t, old=True)
+
+def test_scheduled_times_follow_the_standard_unless_they_have_their_own():
+    store.save("standard.json", {"rear": False, "heaters": ["defrost"]})
+    std, own = {"rear": False, "heaters": ["defrost"]}, {"rear": True, "heaters": ["front_left_seat"]}
+    assert scheduler.extras({}) == std and scheduler.extras({"heaters": []}) == std
+    assert scheduler.extras({"heaters": ["front_left_seat"]}) == own
+    assert scheduler.extras({"std": True, **own}) == std and scheduler.extras({"std": False, **own}) == own

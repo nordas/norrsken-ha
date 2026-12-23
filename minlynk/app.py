@@ -59,13 +59,24 @@ def temp_of(body):
         raise ValueError
     return t
 
-HEATERS = {"steering_wheel", "front_left_seat", "front_right_seat"}
+HEATERS = {"steering_wheel", "front_left_seat", "front_right_seat", "defrost"}
 
 def heaters_of(body):
     h = body.get("heaters", [])
     if not isinstance(h, list) or not set(h) <= HEATERS:
         raise ValueError
     return h
+
+def extras_of(body):
+    """Vad som värms utöver kupén: {"rear", "heaters"}."""
+    return {"rear": body.get("rear") is not False, "heaters": heaters_of(body)}
+
+async def get_standard(r):
+    return web.json_response(scheduler.standard())
+
+async def put_standard(r):
+    store.save("standard.json", extras_of(await r.json()))
+    return await get_standard(r)
 
 TRIPS = 3000
 
@@ -163,7 +174,6 @@ COMMANDS = {"lock": "lock_door", "unlock": "unlock_door", "flash": "flash_lights
             "sunroof_close": "close_sunroof", "ventilate": "start_ventilate", "windows_close": "close_windows"}
 # via Lynks äldre tjänst
 OLD_COMMANDS = {"engine_start": "engine_start", "engine_stop": "engine_stop", "climate_old": "climate_start", "climate_old_stop": "climate_stop"}
-ZONES = HEATERS | {"defrost"}
 
 NAMES = {"lock": "Lås", "unlock": "Lås upp", "flash": "Blinka", "honk": "Tuta", "find": "Tuta och blinka",
          "charge_start": "Starta laddning", "charge_stop": "Stoppa laddning", "sunroof_open": "Öppna taklucka",
@@ -207,7 +217,7 @@ async def run_cmd(r, b):
         await car.old_command(OLD_COMMANDS[action], *args)
     elif action in ("heaters_on", "heaters_off"):
         zones = b.get("zones")
-        if not isinstance(zones, list) or not zones or not set(zones) <= ZONES:
+        if not isinstance(zones, list) or not zones or not set(zones) <= HEATERS:
             raise UserError("Välj minst en sak att värma.")
         await car.heat(action == "heaters_on", zones)
     else:
@@ -266,6 +276,13 @@ async def car_route(r):
     if not 2 <= len(to) <= 200:
         raise UserError("Skriv ett resmål först.")
     await to_car(r, "Resmål till bilen", "set_navigation", to)
+    return web.json_response({"ok": True})
+
+async def car_name(r):
+    name = str((await r.json()).get("name") or "").strip()
+    if not 1 <= len(name) <= 30:
+        raise UserError("Skriv ett namn på högst 30 tecken.")
+    await to_car(r, "Bilens namn", "set_car_name", name)
     return web.json_response({"ok": True})
 
 async def car_schedules(r):
@@ -373,7 +390,7 @@ def cancel_preheat(app):
 
 async def start(r):
     b = await r.json()
-    temp, heaters = temp_of(b), heaters_of(b)
+    temp, extras = temp_of(b), extras_of(b) if "heaters" in b or "rear" in b else scheduler.standard()
     cancel_preheat(r.app)
     car, wait = r.app["car"], b.get("lock") is True
     if wait:
@@ -387,7 +404,7 @@ async def start(r):
                 car.heat_state = {"state": "failed", "text": "Bilen bekräftade inte att den är låst, så värmen startades inte."}
                 scheduler.note("Förvärmningen startade inte: bilen bekräftade inte låset")
                 return
-        await scheduler.preheat(car, temp, heaters=heaters, notify=r.app["ha"].notify)
+        await scheduler.preheat(car, temp, **extras, notify=r.app["ha"].notify)
     scheduler.spawn(r.app["tasks"], go())
     return web.json_response({"ok": True})
 
@@ -575,7 +592,7 @@ def job_of(b):
         if not 5 <= lead <= 60:
             raise UserError("Starttiden ska vara 5–60 minuter före avresa.")
     return {"time": b["time"], "days": [] if when else days, "date": when, "lead": lead,
-            "temp": temp_of(b), "heaters": heaters_of(b)}
+            "temp": temp_of(b), **extras_of(b), "std": b["std"] is True if "std" in b else not b.get("heaters")}
 
 async def add_job(r):
     job = job_of(await r.json())
@@ -630,7 +647,7 @@ def buttons(app):
                     except (TypeError, ValueError):
                         raise UserError("Temperaturen ska vara mellan 15 och 28 grader.") from None
                     cancel_preheat(app)
-                    scheduler.spawn(app["tasks"], scheduler.preheat(car, temp, notify=app["ha"].notify))
+                    scheduler.spawn(app["tasks"], scheduler.preheat(car, temp, **scheduler.standard(), notify=app["ha"].notify))
                     return
                 elif name == "varm_stopp":
                     await stop(r)
@@ -674,11 +691,11 @@ def make_app(key, car=None, ha=None):
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
                     web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
-                    web.post("/api/route", plan), web.get("/api/route/fuel", plan_fuel), web.get("/api/route/along", along), web.get("/api/search", search), web.post("/api/car/route", car_route), web.get("/api/car/schedules", car_schedules),
+                    web.post("/api/route", plan), web.get("/api/route/fuel", plan_fuel), web.get("/api/route/along", along), web.get("/api/search", search), web.post("/api/car/route", car_route), web.post("/api/car/name", car_name), web.get("/api/car/schedules", car_schedules),
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
-                    web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
+                    web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
                     web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),

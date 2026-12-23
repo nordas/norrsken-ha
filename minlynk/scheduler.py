@@ -51,12 +51,27 @@ def note(text):
     store.save("log.json", entries[:50])
     log.info(text)
 
-async def preheat(car, temp, wait=None, heaters=(), notify=None):
+def standard():
+    """Vad som värms utöver kupén när inget annat är valt."""
+    return {"rear": True, "heaters": [], **store.load("standard.json", {})}
+
+def extras(job):
+    """Valen för en schemalagd tid. En tid utan egna val följer standarden, även när den ändras senare."""
+    own = not job["std"] if "std" in job else bool(job.get("heaters"))
+    return {"heaters": job.get("heaters", []), "rear": job.get("rear", True)} if own else standard()
+
+def level_of(temp):
+    """Den äldre tjänsten tar nivå i stället för temperatur."""
+    return ("LOW", "låg") if temp <= 18 else ("MEDIUM", "mellan") if temp <= 22 else ("HIGH", "hög")
+
+async def preheat(car, temp, wait=None, heaters=(), rear=True, notify=None):
     """Skickar kommandot och följer bilen tills värmen är igång. Utfallet finns i car.heat_state och skickas som notis."""
     car.heat_state = {"state": "waiting", "text": "Skickat. Väntar på att bilen ska börja värma."}
     ok, text = False, "avbruten"
     try:
-        ok, text = await _preheat(car, temp, VERIFY_WAIT if wait is None else wait, heaters)
+        ok, text = await _preheat(car, temp, VERIFY_WAIT if wait is None else wait, heaters, rear)
+        if not ok and "olåst" not in text:
+            text += ". Kontrollera att bilen är låst och att nyckeln inte ligger i den"
     finally:  # även när den avbryts
         car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}
     if notify:
@@ -78,15 +93,18 @@ async def _wait_for_heat(car, wait):
             break
     return climate
 
-async def _preheat(car, temp, wait, heaters):
+async def _preheat(car, temp, wait, heaters, rear):
     """(om värmen är igång, förklaring). Ett omförsök."""
     reason = "värmen är inte igång"
+    works = car.old is not None and car.old.error is None
+    # Bara den äldre tjänsten kan ta emot att bakrutan inte ska värmas. Går det inte är en varm bil viktigare
+    bare = not rear and works
     for attempt in (1, 2):
         # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
-        old = attempt == 2 and car.old is not None and car.old.error is None
+        old = attempt == 1 if bare else attempt == 2 and works
         try:
             if old:
-                await car.old_command("climate_start")
+                await (car.old_command("climate_start", level_of(temp)[0], 30, False) if bare else car.old_command("climate_start"))
             else:
                 await car.start(temp)
             climate = await _wait_for_heat(car, wait)
@@ -104,7 +122,9 @@ async def _preheat(car, temp, wait, heaters):
             got = climate.get("targetTemperature")
             got = round(got) if isinstance(got, (int, float)) else None
             text = "värmen är igång"
-            if old:
+            if old and bare:
+                text += f" på nivå {level_of(temp)[1]} utan bakruta. Bilen bekräftar inte att bakrutan är av"
+            elif old:
                 text += f" via den äldre tjänsten, som inte tar emot temperatur. Ditt val på {temp} °C gäller inte"
             elif got is None:
                 text += f". Du valde {temp} °C, men bilen visar inte vilken temperatur den använder"
@@ -112,13 +132,15 @@ async def _preheat(car, temp, wait, heaters):
                 text += f" på {temp} °C"
             else:
                 text += f", men bilen tog inte emot {temp} °C. Den använder {got} °C, som är inställt i bilen"
+            if not rear and not old:
+                text += ". Bakrutan gick inte att välja bort den här gången"
             note(text[0].upper() + text[1:])
             if heaters:  # obekräftat på äldre 01
                 try:
                     await car.heat(True, heaters)
-                    note("Ratt/sätesvärme: kommandot skickat (inte bekräftat av bilen)")
+                    note("Säten, ratt och vindruta: kommandot skickat (inte bekräftat av bilen)")
                 except Exception as e:
-                    note(f"Ratt/sätesvärme: {why(e)}")
+                    note(f"Säten, ratt och vindruta: {why(e)}")
             return True, text
         if is_unlocked(climate):
             reason = "bilen är olåst, lås den och försök igen"
@@ -148,7 +170,7 @@ async def run_jobs(car, ha, tasks):
             store.save("jobs.json", jobs)
             if job["lead"] == "auto":
                 note(f"Automatisk start inför {job['time']}" + (f" ({outdoor:g} °C ute)" if outdoor is not None else ""))
-            spawn(tasks, preheat(car, job["temp"], heaters=job.get("heaters", []), notify=ha.notify))
+            spawn(tasks, preheat(car, job["temp"], **extras(job), notify=ha.notify))
 
 async def read(car, ha, gentle=False):
     """En bakgrundsavläsning. on_status sköter journal, larm och entiteter. gentle=True lämnar Lynks egen app inloggad."""

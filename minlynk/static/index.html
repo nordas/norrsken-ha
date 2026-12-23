@@ -93,6 +93,7 @@ nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font
 section.box{margin-top:13px}
 dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);padding:20px}dialog::backdrop{background:#0008}
 .days{display:flex;gap:4px;margin-top:12px}.days label{flex:1;text-align:center;font-size:12px}
+.zone5{gap:12px 18px}.zone5[hidden]{display:none}
 #pops{position:fixed;inset:0;z-index:1002;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;pointer-events:none}.pop{pointer-events:auto;width:min(300px,84vw);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:22px 20px 18px;text-align:center;box-shadow:0 14px 50px #0007;animation:popin .18s ease-out}@keyframes popin{from{opacity:0;transform:scale(.94)}}.pop b{display:block;font-size:17px;margin-bottom:6px}.pop .mut{font-size:14px}.pop .mark{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 12px;border-radius:50%;font-style:normal;font-size:26px;font-weight:700;color:#fff;background:#2f9e5f}.pop.bad .mark{background:#c9502b}.pop.sent .mark{background:var(--acc)}.pop.busy .mark{background:none;border:4px solid var(--line);border-top-color:var(--el);animation:spin .9s linear infinite}.pop button{margin-top:16px;width:100%}.pop.busy button{background:none;color:var(--mut);border-color:var(--line)}
 #msg{position:fixed;bottom:calc(var(--sb) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);z-index:1001;display:flex;gap:9px;align-items:center;background:var(--fg);color:var(--bg);border-radius:18px;padding:9px 16px;font-size:14px;box-shadow:0 4px 16px #0004}#msg:empty{display:none}
 #msg.busy::before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
@@ -113,10 +114,11 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <main class="tab" id="heat">
 <div class="car"><img class="lt" src="img/top.png" alt=""><img class="dk" src="img/top-dark.png" alt=""></div>
 <div class="temp"><button id="less" aria-label="Kallare">−</button><output id="t">21°</output><button id="more" aria-label="Varmare">+</button></div><div class="mut center" style="margin-top:8px">Önskad temperatur<span id="cabin"></span></div><p class="mut center" id="tnote" style="margin:6px 14px 0"></p>
+<h2>Värm även</h2><div class="box"><div class="row zone5" id="std" style="margin-top:2px"><label><input type="checkbox" value="rear"> Bakruta</label><label><input type="checkbox" value="defrost"> Vindruta</label><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label></div><div class="mut" id="stdi" style="margin-top:10px"></div></div>
 <h2>Schemalagd förvärmning</h2><div class="box"><div class="head"><i data-i="clock"></i>Schemalagd förvärmning</div><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
 <h2>Schema i bilen</h2><div class="box"><div class="mut">Sparas hos Lynk och körs av bilen själv. Här går det också att förvärma batteriet.</div><div class="row"><label for="cst" style="flex:1">Avresa</label><input type="time" id="cst" value="07:30"></div><div class="row"><label for="cso" style="flex:1">Upprepa</label><select id="cso"><option value="WEEKDAYS">Vardagar</option><option value="WEEKEND">Helger</option><option value="DAILY">Varje dag</option><option value="ONCE">En gång</option></select></div><div class="row"><label><input type="checkbox" id="csk"> Kupén</label><label><input type="checkbox" id="csb" checked> Batteriet</label></div><div class="ctl"><button id="css">Spara i bilen</button><button id="csx">Ta bort</button></div><div class="mut" id="csi" style="margin-top:10px"></div></div>
 <h2>Starta förvärmning nu</h2><button id="start"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
-<button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut">Starta inte i stängt garage, bensinmotorn kan gå igång.</p>
+<button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut">Bilen ska vara låst och nyckeln får inte ligga i den. Andra ägare uppger att bilen använder temperaturen som senast ställdes in i den, så välj gärna rätt temperatur i bilen innan du lämnar den.</p><p class="mut">Starta inte i stängt garage, bensinmotorn kan gå igång.</p>
 <div id="coldh"><h2>Förvärmning med nivå och tid</h2><div class="box"><div class="mut">Går via Lynks äldre tjänst.</div><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="row"><label><input type="checkbox" id="obare"> Utan extra värme (försök)</label></div><div class="mut">Tanken är att bakrutans defroster och sätena förblir av. Det är inte provat på din bil.</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div></div></div>
 <h2>Säten, ratt och vindruta</h2><div class="box"><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat" checked> Vänster säte</label><label><input type="checkbox" value="front_right_seat" checked> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Starta värme</button><button data-cmd="heaters_off">Stäng av</button></div><div class="mut" style="margin-top:10px">Bilen bekräftar inte att värmen är på, så känn efter första gången.</div></div>
 <h2>Händelser</h2><div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
@@ -125,6 +127,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="side"><img src="img/bil.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
 <div id="cards"></div>
 <details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
+<section class="box"><b>Bilens namn hos Lynk</b><div class="row"><input id="cname" maxlength="30" placeholder="Till exempel Blå" aria-label="Bilens namn" style="flex:1;min-width:0"><button id="cnameb">Spara</button></div><div class="mut" style="margin-top:8px">Namnet visas i Lynks egen app. Inte provat på din bil än.</div></section>
 <section class="box"><b>Bilens mjukvara</b><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
 <div class="mut" style="margin-top:8px">Lynk & Co avgör när en uppdatering skickas till bilen. Den går inte att starta härifrån: tjänsten har inget sådant kommando. Finns en uppdatering visas den på bilens skärm, och en auktoriserad verkstad kan installera den mot betalning.</div></section>
 <section class="box"><b>Denna månad</b><div id="month" class="mut">–</div><div class="row"><button id="csv">Ladda ner körjournal</button></div></section>
@@ -172,7 +175,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row"><label for="ja">Börja värma</label><select id="ja"><option value="auto">Automatiskt efter kylan</option><option value="fix">Bestämd tid</option></select><span id="jlr" hidden><input type="number" id="jl" value="20" min="5" max="60" aria-label="Minuter före avresa" style="width:70px"> min före</span></div><div class="mut" id="jan"></div>
 <div class="days" id="days"></div><div class="row">eller en gång <input type="date" id="jd"></div>
 <div class="row">Temperatur <input type="number" id="jtemp" value="21" min="15" max="28" style="width:76px"> °C</div>
-<div id="jheat"><div class="row"><label><input type="checkbox" id="hw" value="steering_wheel"> Rattvärme</label><label><input type="checkbox" id="hs" value="seats"> Sätesvärme fram</label></div><div class="mut">Ratt- och sätesvärme är obekräftat på din modell.</div></div>
+<div id="jheat"><div class="row"><label><input type="checkbox" id="jstd"> Värm även det som är valt som standard</label></div><div class="row zone5" id="jx"><label><input type="checkbox" value="rear"> Bakruta</label><label><input type="checkbox" value="defrost"> Vindruta</label><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label></div></div>
 <div class="row" style="justify-content:space-between"><button id="cancel">Avbryt</button><button id="jdel" hidden>Ta bort</button><button class="p" id="add">Spara</button></div></dialog>
 <div id="pops"></div><div id="msg" role="status"></div>
 <nav><button class="on" data-go="home" data-i="home">Hem</button><button data-go="heat" data-i="fan">Klimat</button><button data-go="map" data-i="pin">Karta</button><button data-go="info" data-i="car">Bil</button><button data-go="set" data-i="person" id="prof">Profil</button></nav>
@@ -314,6 +317,7 @@ async function carSched(){const s=S_=await api('car/schedules'),c=s.climate,h=s.
  $('chx').hidden=!h;$('chi').textContent=h?'Skickat: '+h.cycleStartTime+'–'+h.cycleEndTime+(h.cycle?', varje dag':', en gång')+'. Lynk bekräftar inte laddschemat, så kontrollera första natten.':'Bilen laddar bara mellan tiderna. Inte provat på din bil än.';
  if(h){$('cht').value=h.cycleStartTime;$('che').value=h.cycleEndTime;$('chl').checked=h.useBatteryLimit;$('chc').checked=h.cycle}}
 const send=(path,f,title)=>()=>order(title,async()=>{await api('car/'+path,'POST',f());await carSched();const c=S_.climate;return path==='climate'&&c?.confirmed?['ok','Lynk visar samma tid.']:['sent','Lynk tog emot. Bilen svarar inte på om det är utfört.']});
+$('cnameb').onclick=()=>order('Bilens namn',async()=>{await api('car/name','POST',{name:$('cname').value});return ['sent','Lynk tog emot namnet. Titta i Lynks egen app om det ändrades.']});
 $('css').onclick=send('climate',()=>({time:$('cst').value,occurrence:$('cso').value,cabin:$('csk').checked,battery:$('csb').checked}),'Schema i bilen');
 $('csx').onclick=send('climate',()=>({on:false}),'Ta bort schemat i bilen');
 $('chss').onclick=send('charge',()=>({start:$('cht').value,end:$('che').value,limit:$('chl').checked,cycle:$('chc').checked}),'Laddschema i bilen');
@@ -454,11 +458,19 @@ $('start').onclick=()=>{const lock=locked===false;if(lock&&!confirm('Bilen är o
   while(r.state==='waiting'&&starting&&Date.now()<end){await new Promise(x=>setTimeout(x,2000));r=await api('heat').catch(()=>r);if(r.state==='waiting'&&r.text)p.busy(r.text)}
   if(!starting)return ['sent','Du stoppade värmen.'];S=await api('status').catch(()=>S);return [r.state==='ok'?'ok':'bad',r.state==='waiting'?'Bilen har inte svarat än.':r.text]}finally{starting=false;draw()}})};
 $('stop').onclick=()=>order('Stoppa förvärmning',async p=>{await api('stop','POST',{});starting=false;$('stop').hidden=true;p.busy('Lynk tog emot. Väntar på bilen…');const ok=await watch(()=>!isOn(S.climate));return ok===false?['bad','Lynk tog emot kommandot, men värmen är fortfarande på.']:['ok','Värmen är av.']});
+// Standard: det som värms utöver kupén, för Starta nu, schemat och knapparna i Home Assistant
+let std={rear:true,heaters:[]};
+const boxes=id=>[...document.querySelectorAll('#'+id+' input')],setX=(id,x)=>boxes(id).forEach(c=>c.checked=c.value==='rear'?x.rear!==false:(x.heaters||[]).includes(c.value)),getX=id=>{const on=boxes(id).filter(c=>c.checked).map(c=>c.value);return {rear:on.includes('rear'),heaters:on.filter(v=>v!=='rear')}};
+function stdUi(){setX('std',std);$('stdi').textContent=std.rear?'Sparas som standard för Starta nu, schemat och knapparna i Home Assistant.':'Sparat som standard. Utan bakruta går värmen via Lynks äldre tjänst. Den tar nivå i stället för temperatur: 15–18° blir låg, 19–22° mellan och 23–28° hög. Det är inte provat på din bil. Går det inte startar den vanliga värmen, och då säger appen till.'}
+async function loadStd(){std=await api('standard');stdUi()}
+$('std').onchange=run(async()=>{const old=std;std=getX('std');stdUi();try{await api('standard','PUT',std)}catch(e){std=old;stdUi();throw e}say('Sparat som standard',2500);await jobs()});
+$('jstd').onchange=()=>{$('jx').hidden=$('jstd').checked};
+const own=j=>'std' in j?!j.std:!!(j.heaters||[]).length,XN={defrost:'Vindruta',steering_wheel:'Ratt',front_left_seat:'Vänster säte',front_right_seat:'Höger säte'},xText=x=>[...(x.heaters||[]).map(h=>XN[h]),x.rear===false?'Utan bakruta':null];
 async function jobs(){const d=await api('jobs');
  $('jobs').replaceChildren(...d.jobs.map(j=>{const row=el('div',null,'job'),info=el('div'),k=(j.days||[]).join('');
   const name=j.date||(k==='01234'?'Vardagar':k==='56'?'Helger':k==='0123456'?'Varje dag':j.days.map(i=>D[i]).join(' '));
-  const range=k==='01234'?'Må–Fr':k==='56'?'Lö–Sö':k==='0123456'?'Må–Sö':null,h=j.heaters||[],sw=el('button',null,'sw');
-  info.append(el('b',name+' • '+j.time),el('div',[j.temp+'°',j.lead==='auto'?'Automatisk start':j.lead+' min före',h.includes('steering_wheel')?'Rattvärme':null,h.includes('front_left_seat')?'Sätesvärme':null,range].filter(Boolean).join(' • '),'mut'));
+  const range=k==='01234'?'Må–Fr':k==='56'?'Lö–Sö':k==='0123456'?'Må–Sö':null,sw=el('button',null,'sw');
+  info.append(el('b',name+' • '+j.time),el('div',[j.temp+'°',j.lead==='auto'?'Automatisk start':j.lead+' min före',...xText(own(j)?j:std),range].filter(Boolean).join(' • '),'mut'));
   sw.setAttribute('role','switch');sw.setAttribute('aria-checked',j.enabled);sw.setAttribute('aria-label',name);
   sw.onclick=run(async e=>{e.stopPropagation();await api('jobs/'+j.id,'PATCH',{enabled:!j.enabled});await jobs()});
   row.onclick=()=>edit(j);
@@ -467,15 +479,15 @@ async function jobs(){const d=await api('jobs');
 D.forEach((n,i)=>{const l=el('label'),c=el('input');c.type='checkbox';c.value=i;c.checked=i<5;l.append(c,el('div',n));$('days').append(l)});
 let editing=null;
 function leadUi(){const a=$('ja').value==='auto';$('jlr').hidden=a;$('jan').hidden=!a;$('jan').textContent=H.outdoor_now!=null?`Nu ${H.outdoor_now.toLocaleString('sv-SE')}° ute: börjar ${H.auto_lead} min före.`:'10 min vid plusgrader, upp till 30 min vid sträng kyla.'}
-function edit(j){editing=j?.id||null;const h=j?.heaters||[];$('jh').textContent=j?'Ändra tid':'Ny tid';$('jdel').hidden=!j;$('jt').value=j?.time||'07:30';$('ja').value=j&&j.lead!=='auto'?'fix':'auto';$('jl').value=j&&j.lead!=='auto'?j.lead:20;
- $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;$('hw').checked=h.includes('steering_wheel');$('hs').checked=h.includes('front_left_seat');
+function edit(j){editing=j?.id||null;$('jh').textContent=j?'Ändra tid':'Ny tid';$('jdel').hidden=!j;$('jt').value=j?.time||'07:30';$('ja').value=j&&j.lead!=='auto'?'fix':'auto';$('jl').value=j&&j.lead!=='auto'?j.lead:20;
+ $('jd').value=j?.date||'';$('jtemp').value=j?.temp??temp;const mine=!!j&&own(j);setX('jx',mine?j:std);$('jstd').checked=!mine;$('jx').hidden=!mine;
  document.querySelectorAll('#days input').forEach(c=>c.checked=j?(j.days||[]).includes(+c.value):c.value<5);leadUi();$('dlg').showModal()}
 $('ja').onchange=leadUi;$('newjob').onclick=()=>edit(null);
 $('jdel').onclick=run(async()=>{await api('jobs/'+editing,'DELETE');$('dlg').close();await jobs()});
 $('cancel').onclick=()=>$('dlg').close();
-$('add').onclick=run(async()=>{const heaters=[...($('hw').checked?['steering_wheel']:[]),...($('hs').checked?['front_left_seat','front_right_seat']:[])];
+$('add').onclick=run(async()=>{const x={std:$('jstd').checked,...getX('jx')};
  const id=editing;$('dlg').close();
- try{await api(id?'jobs/'+id:'jobs',id?'PUT':'POST',{time:$('jt').value,lead:$('ja').value==='auto'?'auto':+$('jl').value,temp:+$('jtemp').value,heaters,date:$('jd').value,days:$('jd').value?[]:[...document.querySelectorAll('#days input:checked')].map(c=>+c.value)})}catch(x){$('dlg').showModal();$('jan').hidden=false;$('jan').textContent=x.message;throw x}await jobs()});
+ try{await api(id?'jobs/'+id:'jobs',id?'PUT':'POST',{time:$('jt').value,lead:$('ja').value==='auto'?'auto':+$('jl').value,temp:+$('jtemp').value,...x,date:$('jd').value,days:$('jd').value?[]:[...document.querySelectorAll('#days input:checked')].map(c=>+c.value)})}catch(x){$('dlg').showModal();$('jan').hidden=false;$('jan').textContent=x.message;throw x}await jobs()});
 // Home Assistant
 let H={};
 async function settings(){H=await api('settings');document.querySelectorAll('.ha').forEach(e=>e.hidden=!H.ha);$('habt').textContent=H.ha?'Home Assistant':'Avläsning och larm (visas i loggen)';const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
@@ -581,5 +593,5 @@ $('lc').onclick=()=>copy($('lu').href);$('lsc').onclick=()=>copy(script);
 $('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status();say('Inloggad hos Lynk',3000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S._at&&Date.now()-Date.parse(S._at)>3e5)run(status)()});
 run(async()=>{const last=await api('status?cached=1');if(last._at){S={...last,_stale:true};draw()}
- await Promise.all([status(),jobs(),photo(),settings()]);carSched().catch(()=>{})})();
+ await Promise.all([status(),loadStd().then(jobs),photo(),settings()]);carSched().catch(()=>{})})();
 </script></body></html>
