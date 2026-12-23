@@ -94,12 +94,14 @@ async def _wait_for_heat(car, wait):
     return climate
 
 async def _preheat(car, temp, wait, heaters, rear):
-    """(om värmen är igång, förklaring). Ett omförsök."""
+    """(om värmen är igång, förklaring). Upp till tre försök."""
     reason = "värmen är inte igång"
     works = car.old is not None and car.old.error is None
     # Bara den äldre tjänsten kan ta emot att bakrutan inte ska värmas. Går det inte är en varm bil viktigare
     bare = not rear and works
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
+        if attempt > 1:
+            car.heat_state = {"state": "waiting", "text": f"Värmen startade inte. Försök {attempt} av 3."}
         # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
         old = attempt == 1 if bare else attempt == 2 and works
         try:
@@ -114,6 +116,9 @@ async def _preheat(car, temp, wait, heaters, rear):
             try:  # nekas kommandot är det ofta för att bilen är olåst
                 climate = await car.climate()
             except Exception:
+                climate = {}
+            if not is_active(climate) and not is_driving(climate) and not is_unlocked(climate):
+                await asyncio.sleep(wait / 5)  # ett nekat kommando behöver en stund innan nästa försök
                 continue
         if is_driving(climate):
             note("Bilen körs redan, ingen förvärmning behövs")

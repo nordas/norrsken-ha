@@ -223,10 +223,13 @@ async def cmd(r):
     try:
         return await run_cmd(r, b)
     except (aiohttp.ClientResponseError, LegacyError) as e:
-        scheduler.note(f"{NAMES[b['action']]}: {why(e) if isinstance(e, aiohttp.ClientResponseError) else e}")
+        text = f"{NAMES[b['action']]}: {why(e) if isinstance(e, aiohttp.ClientResponseError) else e}"
+        scheduler.note(text)
+        tell_result(r.app, "Det gick inte. " + text)
         raise
 
-async def run_cmd(r, b):
+async def run_cmd(r, b, quiet=False):
+    """quiet: den som anropar berättar själv hur det gick."""
     action, car, began = b["action"], r.app["car"], time.monotonic()
     if action not in NAMES:
         raise ValueError
@@ -270,35 +273,70 @@ async def run_cmd(r, b):
         if (old := r.app["confirm"].get("task")):
             old.cancel()
         r.app["confirm"] = {"want": "LOCKED" if action == "lock" else "UNLOCKED", "state": "waiting"}
-        r.app["confirm"]["task"] = scheduler.spawn(r.app["ha"].tasks, confirm(r.app, action, r.app["confirm"], time.monotonic() - began))
+        r.app["confirm"]["task"] = scheduler.spawn(r.app["ha"].tasks, confirm(r.app, action, r.app["confirm"], time.monotonic() - began, quiet))
         result["pending"] = True
     else:
         scheduler.note(f"{NAMES[action]}: skickad")
     if action in ("charge_start", "charge_stop"):
-        if (old := r.app["charging"]):
+        if (old := r.app["charging"].get("task")):
             old.cancel()
-        r.app["charging"] = scheduler.spawn(r.app["ha"].tasks, obeyed(r.app, action))
+        job = r.app["charging"] = {"state": "waiting", "text": "Lynk tog emot. Väntar på bilen."}
+        job["task"] = scheduler.spawn(r.app["ha"].tasks, obeyed(r.app, action, job, quiet))
+        result["pending"] = True
+    elif action not in ("lock", "unlock", "flash", "honk", "find") and not quiet:  # blinka och tuta märks ändå
+        tell_result(r.app, f"{NAMES[action]}: Lynk tog emot. Bilen svarar inte på om det är utfört.")
     return web.json_response(result)
 
-async def obeyed(app, action):
-    """Skriver i loggen om bilen gjorde som laddkommandot sa. Den kan ta emot kommandot och ändå fortsätta."""
-    want, status = action == "charge_start", None
-    for pause in (10, 15, 20, 30, 45):
-        await asyncio.sleep(pause * app["pace"])
-        try:
-            status = monitor.dig(await app["car"].charge_state(), "batteryState", "status")
-        except Exception as e:
-            logging.warning("laddningens läge: %s", type(e).__name__)
-            continue
-        if status and (status == "CHARGING") == want:
-            scheduler.note(f"{NAMES[action]}: bekräftad, bilen laddar" + ("" if want else " inte"))
-            return
-    scheduler.note(f"{NAMES[action]}: " + (("bilen laddar fortfarande" if not want else "bilen laddar inte") + ", så den lydde inte" if status else "bilens läge gick inte att läsa"))
+def tell_result(app, text):
+    """Notis om hur ett kommando gick, så att det syns även när telefonen är låst."""
+    if settings()["results"]:
+        scheduler.spawn(app["ha"].tasks, app["ha"].notify(text))
+
+TRIES = 3
+
+async def obeyed(app, action, job, quiet=False):
+    """Följer laddningen efter ett kommando. Startar den inte skickas starten igen, högst tre gånger."""
+    start, status, car = action == "charge_start", None, app["car"]
+
+    def end(state, text):
+        job.update(state=state, text=text)
+        scheduler.note(f"{NAMES[action]}: {text}")
+        if not quiet:
+            tell_result(app, f"{NAMES[action]}: {text}")
+
+    for attempt in range(1, TRIES + 1 if start else 2):
+        if attempt > 1:
+            job["text"] = f"Laddningen startade inte. Försök {attempt} av {TRIES}."
+            try:
+                await car.command("start_charging")
+                scheduler.note(f"{NAMES[action]}, försök {attempt}: skickad")
+            except Exception as e:
+                scheduler.note(f"{NAMES[action]}, försök {attempt}: {why(e)}")
+        for pause in (6, 10, 15, 20, 30):
+            await asyncio.sleep(pause * app["pace"])
+            try:
+                status = monitor.dig(await car.charge_state(), "batteryState", "status") or status
+            except Exception as e:
+                logging.warning("laddningens läge: %s", type(e).__name__)
+                continue
+            if status and (status == "CHARGING") == start:
+                return end("ok", "Bilen laddar." if start else "Bilen laddar inte.")
+        if start and status == "DISCONNECTED":
+            return end("failed", "Laddkabeln är inte ansluten.")
+        if start and status == "FULLY_CHARGED":
+            return end("failed", "Batteriet är redan fulladdat.")
+    if not status:
+        return end("failed", "Kommandot är skickat, men bilens läge gick inte att läsa.")
+    end("failed", f"Bilen laddar inte efter {TRIES} försök." if start else "Bilen laddar fortfarande, så den lydde inte.")
+
+async def charge_result(r):
+    """Hur det går med det senaste laddkommandot."""
+    return web.json_response({k: v for k, v in r.app["charging"].items() if k != "task"})
 
 # Tätt i början, sedan glesare. Tillsammans ungefär en och en halv minut.
 CONFIRM_STEPS = (1, 1.5, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15)
 
-async def confirm(app, action, job, sent):
+async def confirm(app, action, job, sent, quiet=False):
     """Läser låset tills bilen svarar. Kommandot är redan skickat, så ingen väntar på det här."""
     began, car = time.monotonic(), app["car"]
     for pause in CONFIRM_STEPS:
@@ -311,10 +349,14 @@ async def confirm(app, action, job, sent):
         if got == job["want"]:
             job["state"] = "confirmed"
             scheduler.note(f"{NAMES[action]}: bekräftad av bilen efter {time.monotonic() - began + sent:.0f} s (Lynk tog emot efter {sent:.0f} s)")
+            if not quiet:
+                tell_result(app, "Bilen är låst." if action == "lock" else "Bilen är upplåst.")
             await app["ha"].publish(car.lock_seen(got))
             return
     job["state"] = "unconfirmed"
     scheduler.note(f"{NAMES[action]}: skickad, men bilen har inte bekräftat")
+    if not quiet:
+        tell_result(app, f"{NAMES[action]}: skickad, men bilen har inte bekräftat. Kontrollera bilen.")
 
 async def lock_state(r):
     """Hur det går med det senaste låskommandot."""
@@ -455,7 +497,7 @@ async def start(r):
     cancel_preheat(r.app)
     car, wait = r.app["car"], b.get("lock") is True
     if wait:
-        await run_cmd(r, {"action": "lock"})
+        await run_cmd(r, {"action": "lock"}, quiet=True)
     car.heat_state = {"state": "waiting", "text": "Låser bilen först." if wait else "Skickar."}
 
     async def go():
@@ -464,6 +506,7 @@ async def start(r):
             if r.app["confirm"]["state"] != "confirmed":
                 car.heat_state = {"state": "failed", "text": "Bilen bekräftade inte att den är låst, så värmen startades inte."}
                 scheduler.note("Förvärmningen startade inte: bilen bekräftade inte låset")
+                await r.app["ha"].notify(car.heat_state["text"])
                 return
         await scheduler.preheat(car, temp, **extras, notify=r.app["ha"].notify)
     scheduler.spawn(r.app["tasks"], go())
@@ -482,6 +525,7 @@ async def stop(r):
         if car.old and not car.old.error:  # värmen kan ha startats den vägen
             await asyncio.gather(car.old_command("climate_stop"), return_exceptions=True)
     scheduler.note("Förvärmningen stoppad")
+    tell_result(r.app, "Stoppa förvärmning: Lynk tog emot.")
     return web.json_response({"ok": True})
 
 async def locate(r):
@@ -747,7 +791,7 @@ def buttons(app):
                     return
                 elif name.startswith("tryck_"):
                     action = name.removeprefix("tryck_")
-                    await run_cmd(r, {"action": action})
+                    await run_cmd(r, {"action": action}, quiet=True)
                     if action in ("lock", "unlock"):
                         await asyncio.wait({app["confirm"]["task"]})
                         ok = app["confirm"]["state"] == "confirmed"
@@ -755,7 +799,7 @@ def buttons(app):
                 elif name == "varm_stopp":
                     await stop(r)
                 else:
-                    await run_cmd(r, {"action": {"las": "lock", "blinka": "flash"}[name]})
+                    await run_cmd(r, {"action": {"las": "lock", "blinka": "flash"}[name]}, quiet=True)
                     if name == "las":
                         await asyncio.wait({app["confirm"]["task"]})
                 await car.status()
@@ -785,7 +829,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
-    app["charging"] = None
+    app["charging"] = {}
     app["pace"], app["confirm"], app["trip"], app["supervisor"] = 1, {}, {}, SUPERVISOR
     if car:
         app["car"] = car
@@ -802,7 +846,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 

@@ -13,7 +13,7 @@ OVERPASS = ("https://ovp.dresel.systems/api/interpreter", "https://overpass.priv
 HEDGE = 5
 # En annan sorts tjänst på samma kartdata. Den saknar öppettider och effekt, men har namn och plats
 PHOTON = "https://photon.komoot.io/reverse"
-HEADERS = {"User-Agent": "MinLynk/0.8.3 (privat bruk)"}
+HEADERS = {"User-Agent": "MinLynk/0.8.4 (privat bruk)"}
 RESERVE_KM = 60
 DOWN = "Karttjänsten svarar inte just nu. Försök igen om en stund."
 

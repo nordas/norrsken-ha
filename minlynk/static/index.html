@@ -158,6 +158,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp" style="max-width:60%"><option value="g">Var 15:e min, varsamt</option><option value="0">Bara när appen öppnas</option><option value="15">Alltid var 15:e minut</option><option value="30">Alltid var 30:e minut</option><option value="60">Alltid varje timme</option><option value="120">Alltid varannan timme</option></select></div>
 <div class="mut">Varsamt loggar inte ut Lynks egen app. Öppnar du den pausas avläsningen tills du öppnar Min Lynk igen. ”Alltid” loggar ut Lynks app om båda använder samma konto.</div><div class="mut warn" id="spn"></div>
 <div class="row"><span style="flex:1">Larma om bilen står olåst eller öppen, är färdigladdad eller har lite bensin</span><button class="sw" id="sa" role="switch" aria-label="Larm"></button></div>
+<div class="row ha"><span style="flex:1">Notis om hur varje kommando gick, även när telefonen är låst</span><button class="sw" id="sr" role="switch" aria-label="Notis om varje kommando"></button></div>
 <div class="row ha"><label for="st" style="flex:1">Påminn om laddkabeln</label><input type="time" id="st"></div><div class="mut ha">Tomt = av. Läser av bilen den tiden varje dag.</div>
 <div class="row ha"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut ha" id="son"></div>
 <div class="row ha"><label for="sm" style="flex:1">Elmätare för laddning</label><input id="sm" placeholder="sensor.…" autocapitalize="off" style="flex:1;min-width:0"></div>
@@ -432,24 +433,26 @@ function pop(title){const d=el('div',null,'pop'),i=el('i',null,'mark'),b=el('b',
  const set=(state,text)=>{d.className='pop '+state;i.textContent={ok:'✓',bad:'✕',sent:'✓'}[state]||'';if(text)p.textContent=text;if(!d.isConnected)$('pops').append(d)};set('busy');
  return {busy:x=>{if(d.isConnected)p.textContent=x},end:(state,text)=>{set(state,text);if(state!=='bad')setTimeout(()=>d.remove(),state==='ok'?4000:6000)}}}
 // f får rutan och returnerar [utfall, text]. ok = bekräftat av bilen, sent = Lynk tog emot men bilen svarar inte, bad = gick inte
-async function order(title,f){const p=pop(title);say('');try{p.end(...await f(p))}catch(e){p.end('bad',e.message)}jobs().catch(()=>{})}
+async function order(title,f){const p=pop(title);say('');try{const [state,text]=await f(p);p.end(state,text+(H.ha&&H.results&&!H.notify?' Välj din telefon vid Notiser till under Profil, så får du svaret även när den är låst.':''))}catch(e){p.end('bad',e.message)}jobs().catch(()=>{})}
 const TITLE={lock:'Lås bilen',unlock:'Lås upp bilen',flash:'Blinka',honk:'Tuta',find:'Tuta och blinka',charge_start:'Starta laddning',charge_stop:'Stoppa laddning',sunroof_open:'Öppna taklucka',sunroof_close:'Stäng taklucka',ventilate:'Vädra',windows_close:'Stäng rutor',heaters_on:'Värme i säten, ratt och ruta',heaters_off:'Stäng av extra värme',engine_start:'Starta motorn',engine_stop:'Stäng av motorn',climate_old:'Förvärmning med nivå och tid',climate_old_stop:'Stoppa förvärmning',glovebox_lock:'Lås handskfacket',glovebox_unlock:'Lås upp handskfacket',heat_level:'Förvärmning med nivå'};
 const cmd=(a,more,title)=>order(title||TITLE[a],async p=>{const x=more||(a==='engine_start'?{minutes:+$('emin').value}:a==='climate_old'?{level:$('olev').value,minutes:+$('omin').value,extra:!$('obare').checked}:a.startsWith('heaters')?{zones:[...document.querySelectorAll('#zones input:checked')].map(c=>c.value)}:{});
  const lk=a==='lock'||a==='unlock';if(lk){moving={text:a==='lock'?'Låser…':'Låser upp…'};draw()}
  let r;try{r=await api('cmd','POST',{action:a,...x})}catch(e){if(lk){moving=null;draw()}throw e}
- p.busy('Lynk tog emot. Väntar på bilen…');if(r.pending)return follow(a);
+ p.busy('Lynk tog emot. Väntar på bilen…');if(lk)return follow(a);
+ if(r.pending){const mine=++turn;r=await until('charging',p,33e4,()=>mine===turn);if(mine!==turn)return ['sent','Ett nyare kommando tog över.'];S=await api('status').catch(()=>S);draw();return [r.state==='ok'?'ok':'bad',r.state==='waiting'?'Bilen har inte svarat än.':r.text]}
  const w=WATCH[a];if(!w)return ['sent','Lynk tog emot kommandot. Bilen svarar inte på om det är utfört.'];
  const ok=await watch(w[0]);return ok?['ok',w[1]]:ok===null?['sent','Lynk tog emot kommandot.']:['bad','Lynk tog emot kommandot, men bilen har inte bytt läge. '+(w[2]?.()||'')]});
 // Läser av bilen några gånger efter ett kommando, så att sidan visar det nya läget av sig själv
-const charging=()=>S.charge?.batteryState?.status==='CHARGING',cable=()=>S.charge?.batteryState?.status==='DISCONNECTED'?'Laddkabeln är inte ansluten.':'',open_=()=>S.climate?.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Lås den och försök igen.':'';
-const WATCH={charge_start:[charging,'Bilen laddar.',cable],charge_stop:[()=>!charging(),'Bilen laddar inte.'],climate_old:[()=>isOn(S.climate),'Värmen är igång.',open_],climate_old_stop:[()=>!isOn(S.climate),'Värmen är av.']};
+const charging=()=>S.charge?.batteryState?.status==='CHARGING',open_=()=>S.climate?.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Lås den och försök igen.':'';
+const WATCH={climate_old:[()=>isOn(S.climate),'Värmen är igång.',open_],climate_old_stop:[()=>!isOn(S.climate),'Värmen är av.']};
 let turn=0;
+// Följer ett kommando på servern. När telefonen har varit låst står sidan still, så sista läget hämtas alltid innan den ger upp
+async function until(path,p,ms,go=()=>true){let r={state:'waiting'};const end=Date.now()+ms;for(let last=false;r.state==='waiting'&&go()&&!last;){last=Date.now()>end;await new Promise(x=>setTimeout(x,path==='lock'?1000:2000));r=await api(path).catch(()=>r);if(p&&r.state==='waiting'&&r.text)p.busy(r.text)}return r}
 // true när läget stämmer, false när tiden gått ut, null när ett nyare kommando tagit över
 async function watch(done){const mine=++turn;for(const s of [4,6,8,12,20,30]){await new Promise(x=>setTimeout(x,s*1000));if(mine!==turn)return null;try{S=await api('status');draw();fill()}catch(e){continue}if(done())return true}return false}
 // Visar direkt vad som är på gång och byter läge när bilen har svarat
 let moving=null;
-async function follow(a){const mine=moving;let r={state:'waiting'};const end=Date.now()+15e4;
- while(r.state==='waiting'&&Date.now()<end){await new Promise(x=>setTimeout(x,1000));if(moving!==mine)return ['sent','Ett nyare kommando tog över.'];try{r=await api('lock')}catch(e){}}
+async function follow(a){const mine=moving;const r=await until('lock',null,15e4,()=>moving===mine);if(moving!==mine)return ['sent','Ett nyare kommando tog över.'];
  moving=null;if(r.state==='confirmed'){S.vehicle={...S.vehicle,centralLock:{...S.vehicle?.centralLock,status:r.want}};S._stale=false;draw();return ['ok',a==='lock'?'Bilen är låst.':'Bilen är upplåst.']}
  draw();return ['bad','Lynk tog emot kommandot, men bilen har inte bekräftat. Kontrollera bilen.']}
 document.querySelectorAll('[data-cmd]').forEach(x=>x.onclick=()=>{if(x.dataset.ask&&!confirm(x.dataset.ask))return;if(x.dataset.cmd==='find'&&!confirm('Tuta och blinka med bilen?'))return;cmd(x.dataset.cmd)});
@@ -459,8 +462,7 @@ let temp=+(get('temp')||21);
 function setTemp(v){temp=Math.min(28,Math.max(15,v));put('temp',temp);$('t').textContent=temp+'°';$('startt').textContent='Värmer kupén till '+temp+'°'}setTemp(temp);
 $('less').onclick=()=>setTemp(temp-1);$('more').onclick=()=>setTemp(temp+1);
 $('start').onclick=()=>{const lock=locked===false;if(lock&&!confirm('Bilen är olåst och värmer då inte. Vill du låsa den och starta värmen?'))return;
- order('Förvärmning '+temp+'°',async p=>{await api('start','POST',{temp,lock});turn++;starting=true;$('stop').hidden=false;try{let r={state:'waiting'};const end=Date.now()+42e4;
-  while(r.state==='waiting'&&starting&&Date.now()<end){await new Promise(x=>setTimeout(x,2000));r=await api('heat').catch(()=>r);if(r.state==='waiting'&&r.text)p.busy(r.text)}
+ order('Förvärmning '+temp+'°',async p=>{await api('start','POST',{temp,lock});turn++;starting=true;$('stop').hidden=false;try{const r=await until('heat',p,54e4,()=>starting);
   if(!starting)return ['sent','Du stoppade värmen.'];S=await api('status').catch(()=>S);return [r.state==='ok'?'ok':'bad',r.state==='waiting'?'Bilen har inte svarat än.':r.text]}finally{starting=false;draw()}})};
 $('stop').onclick=()=>order('Stoppa förvärmning',async p=>{await api('stop','POST',{});starting=false;$('stop').hidden=true;p.busy('Lynk tog emot. Väntar på bilen…');const ok=await watch(()=>!isOn(S.climate));return ok===false?['bad','Lynk tog emot kommandot, men värmen är fortfarande på.']:['ok','Värmen är av.']});
 // Standard: det som värms utöver kupén, för Starta nu, schemat och knapparna i Home Assistant
@@ -526,7 +528,7 @@ $('trial').ontoggle=()=>{if($('trial').open)run(()=>trials())()};
 let H={};
 async function settings(){H=await api('settings');document.querySelectorAll('.ha').forEach(e=>e.hidden=!H.ha);$('habt').textContent=H.ha?'Home Assistant':'Avläsning och larm (visas i loggen)';const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
  const names=[...new Set([...H.notifiers,...(H.notify?[H.notify]:[])])];
- $('sn').replaceChildren(o('','Home Assistants notislista'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('sp').value=H.poll||(H.gentle?'g':0);$('spn').textContent=H.paused?'Pausad just nu, eftersom Lynks egen app är inloggad.':'';$('sa').setAttribute('aria-checked',H.alerts);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();$('so').value=H.outdoor;$('sm').value=H.meter;
+ $('sn').replaceChildren(o('','Home Assistants notislista'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('sp').value=H.poll||(H.gentle?'g':0);$('spn').textContent=H.paused?'Pausad just nu, eftersom Lynks egen app är inloggad.':'';$('sa').setAttribute('aria-checked',H.alerts);$('sr').setAttribute('aria-checked',!!H.results);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();$('so').value=H.outdoor;$('sm').value=H.meter;
  $('son').textContent=H.outdoor_now!=null?'Just nu '+H.outdoor_now.toLocaleString('sv-SE')+'°. Styr automatisk förvärmning.':'Ingen temperatur hittad.'}
 async function software(){const w=await api('software'),c=w.car,u=w.update,now=S.meta?.vehicle?.softwareVersion;
  $('swcar').textContent=c.length?'Version '+c[0].version+(now?'':' (inte rapporterad vid senaste avläsningen)'):S._at?'Bilen rapporterar ingen version till Lynk & Co. Se den i bilens inställningar.':'Ingen avläsning än';
@@ -534,9 +536,10 @@ async function software(){const w=await api('software'),c=w.car,u=w.update,now=S
  $('swapp').textContent='Version '+w.app+(u?.busy?' • uppdaterar…':u?.available?' • '+u.latest+' finns':u?' • senaste versionen':'');$('swup').hidden=!u?.available||u.busy}
 $('swcheck').onclick=run(async()=>{await status();say('Avläst från Lynk & Co',2500)});
 $('swup').onclick=run(async()=>{if(!confirm('Uppdatera appen? Den startar om och är borta någon minut.'))return;const r=await api('update','POST',{});$('swup').hidden=true;say('Uppdaterar till '+r.version+'. Ladda om om en stund.',8000)});
-const saveSet=()=>api('settings','PUT',{buttons:$('sbt').getAttribute('aria-checked')==='true',old_trust:$('sot').getAttribute('aria-checked')==='true',notify:$('sn').value,poll:+$('sp').value||0,gentle:$('sp').value==='g',alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
+const saveSet=()=>api('settings','PUT',{buttons:$('sbt').getAttribute('aria-checked')==='true',old_trust:$('sot').getAttribute('aria-checked')==='true',notify:$('sn').value,poll:+$('sp').value||0,gentle:$('sp').value==='g',alerts:$('sa').getAttribute('aria-checked')==='true',results:$('sr').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
 const auto=run(async()=>{try{await saveSet()}catch(x){await settings();throw x}await settings();say('Sparat',2000)});
 for(const i of ['sn','sp','st','so','sm'])$(i).onchange=auto;
+$('sr').onclick=e=>{$('sr').setAttribute('aria-checked',$('sr').getAttribute('aria-checked')!=='true');auto(e)};
 $('sa').onclick=e=>{$('sa').setAttribute('aria-checked',$('sa').getAttribute('aria-checked')!=='true');auto(e)};
 $('sbt').onclick=run(async()=>{const on=$('sbt').getAttribute('aria-checked')!=='true';$('sbt').setAttribute('aria-checked',on);try{await saveSet()}catch(x){$('sbt').setAttribute('aria-checked',!on);throw x}say(on?'Knapparna finns nu i Home Assistant':'Knapparna är borttagna',3000)});
 $('sot').onclick=run(async()=>{const on=$('sot').getAttribute('aria-checked')!=='true';$('sot').setAttribute('aria-checked',on);try{await saveSet()}catch(x){$('sot').setAttribute('aria-checked',!on);throw x}H.old_trust=on;$('soe').textContent='';await api('all?old=1');S=await api('status?cached=1');draw();$('soe').textContent=!on?'':S.old?'Klart. Uppgifterna visas under Bil.':S._old_error||'Inga uppgifter.'});

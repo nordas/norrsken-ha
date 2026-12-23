@@ -132,7 +132,7 @@ def test_preheat_failure_notifies_chosen_phone():
         assert (await c.put("/api/settings", json={"notify": "mobile_app_iphone"})).status == 200
         api.heats = False
         await c.post("/api/start", json={"temp": 21}); await settle()
-        assert [x[0] for x in api.calls] == ["start_conditioning"] * 2
+        assert [x[0] for x in api.calls] == ["start_conditioning"] * 3
         assert posts[-1][0] == "services/notify/mobile_app_iphone" and "startade inte" in posts[-1][1]["message"]
     with_app(t)
 

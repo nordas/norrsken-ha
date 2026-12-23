@@ -1,4 +1,5 @@
 import asyncio, time
+import aiohttp
 import fake, ha as hass, scheduler, store, vakt
 from lynk import legacy
 from test_allt import Api, jwt
@@ -84,14 +85,43 @@ def test_alarm_is_read_only_with_a_key_that_is_still_valid():
         assert await old.alarm("V") == "ARMED" and len(asked) == 1
     asyncio.run(go())
 
-def test_log_says_whether_the_car_obeyed_the_charge_command():
+def test_charge_start_is_retried_and_the_outcome_is_notified():
     async def t(c, api, posts):
-        for status, action, text in (("CHARGING", "charge_stop", "Stoppa laddning: bilen laddar fortfarande, så den lydde inte"),
-                                     ("CONNECTED", "charge_stop", "Stoppa laddning: bekräftad, bilen laddar inte"),
-                                     ("CHARGING", "charge_start", "Starta laddning: bekräftad, bilen laddar")):
-            async def state(vin): return {"batteryState": {"status": status}}
-            api.get_charge_state = state
-            assert (await c.post("/api/cmd", json={"action": action})).status == 200
+        async def run(statuses, action):
+            left = list(statuses)
+            async def state(vin): return {"batteryState": {"status": left.pop(0) if len(left) > 1 else left[0]}}
+            api.get_charge_state = state; api.calls.clear(); n = len(notices(posts))
+            assert (await (await c.post("/api/cmd", json={"action": action})).json())["pending"]
             await settle()
-            assert text in str(store.load("log.json", []))
+            got = await (await c.get("/api/charging")).json()
+            assert got["text"] in notices(posts)[-1] and len(notices(posts)) == n + 1
+            return got["state"], got["text"], [x[0] for x in api.calls].count("start_charging")
+        assert await run(["CONNECTED"], "charge_start") == ("failed", "Bilen laddar inte efter 3 försök.", 3)
+        assert await run(["CONNECTED"] * 6 + ["CHARGING"], "charge_start") == ("ok", "Bilen laddar.", 2)
+        assert await run(["DISCONNECTED"], "charge_start") == ("failed", "Laddkabeln är inte ansluten.", 1)
+        assert await run(["CHARGING"], "charge_stop") == ("failed", "Bilen laddar fortfarande, så den lydde inte.", 0)
+        assert await run(["CHARGING", "CONNECTED"], "charge_stop") == ("ok", "Bilen laddar inte.", 0)
+    with_app(t)
+
+def test_every_command_notifies_once_unless_switched_off():
+    async def t(c, api, posts):
+        async def send(action):
+            n = len(notices(posts)); await c.post("/api/cmd", json={"action": action}); await settle(); return notices(posts)[n:]
+        assert await send("lock") == ["Bilen är låst."]
+        assert "Lynk tog emot" in (await send("windows_close"))[0]
+        assert await send("flash") == []
+        async def no(vin): raise aiohttp.ClientResponseError(None, (), status=409, message="NEJ")
+        api.flash_lights = no
+        assert (await send("flash"))[0].startswith("Det gick inte. Blinka")
+        store.save("settings.json", {"results": False})
+        assert await send("lock") == [] and await send("flash") == []
+    with_app(t)
+
+def test_refused_heat_is_tried_three_times():
+    async def t(c, api, posts):
+        n = []
+        async def no(vin, temp): n.append(1); raise aiohttp.ClientResponseError(None, (), status=500, message="X")
+        api.start_conditioning = no; api.data["climate"]["status"] = "INACTIVE"
+        assert await scheduler.preheat(c.app_car, 21, wait=0, notify=c.server.app["ha"].notify) is False
+        assert len(n) == 3 and len(notices(posts)) == 1
     with_app(t)
