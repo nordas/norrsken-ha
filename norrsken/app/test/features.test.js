@@ -1185,6 +1185,9 @@ test('shared channel: a paused place outlives another viewer who leaves; a viewe
     const b2 = await live(B);
     await post('/api/pause/' + a.id + '/stop');
     assert.equal(tsbuf.recording(), 1);
+    // (a viewer that said stop but goes on asking, as a page Safari brings back does, is told to join again)
+    const g = await post('/api/pause/' + a.id + '/alive');
+    assert.deepEqual([g.status, g.json.taken], [404, false]);
     old(b2.id, 4 * 60e3);
     tsbuf.sweep();
     assert.equal(tsbuf.recording(), 0);

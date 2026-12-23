@@ -1295,6 +1295,7 @@
     if (this.live) sticky = false; // live TV: the controls always leave by themselves after 5 s without a touch
     var was = this.osdOn;
     this.osdOn = true;
+    this.el.classList.remove('still');
     if (!was) this.liftCues();
     this.osd.classList.add('on');
     this.tick();
@@ -1310,6 +1311,7 @@
     this.osdOn = false;
     this.liftCues();
     this.osd.classList.remove('on');
+    this.el.classList.toggle('still', !!this.livePausedAt); // on a phone the controls carry the pause sign: without them, show it
     if (!this.live) { this.zone = 'bar'; this.paintZone(); }
   };
 
@@ -1809,6 +1811,7 @@
       if (old.id) NS.api.post('api/pause/' + old.id + '/stop', {}).catch(function () {});
     }
     this.teardown();
+    this.buffering(false); // paused, not loading
     if (arc) { this.tshift = { mode: 'arc', at: at, prog: e.now }; this.paintTshift(); return; }
     var ts = this.tshift = { mode: 'rec', at: at, max: st.max };
     this.paintTshift();
@@ -1905,7 +1908,7 @@
         self.startRec(0);
       }, [0, 1500, 4000, 8000][n]);
     };
-    NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { again(!!a.done); }).catch(function (e) {
+    NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { again(!!a.done || !!ts.lost); }).catch(function (e) {
       if (e && e.data && e.data.taken && here()) {
         self.takenOver();
         return;

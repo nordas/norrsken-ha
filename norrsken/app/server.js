@@ -1863,7 +1863,8 @@ route('POST', '/api/pause/:id/alive', (req, res, q, p) => {
   const s = tsbuf.get(id);
   if (s && v) tsbuf.seen(s, v);
   if (s && !s.match) lastStreamAt = Date.now(); // someone is paused on a channel: still watching
-  if (!s) return send(res, 404, { error: 'slut', taken: tsbuf.taken(id) });
+  // (a viewer the server has forgotten, back after a long silence or from Safari's page cache: it joins again)
+  if (!s || (v && !s.match && !s.viewers.has(v))) return send(res, 404, { error: 'slut', taken: !s && tsbuf.taken(id) });
   ok(res, { ok: true, sec: tsbuf.length(s), full: s.full, done: s.done });
 });
 route('POST', '/api/pause/:id/stop', (req, res, q, p) => {
@@ -1874,7 +1875,7 @@ route('POST', '/api/pause/:id/stop', (req, res, q, p) => {
 });
 route('GET', '/pause/:id/index.m3u8', async (req, res, q, p) => {
   const s = tsbuf.get(p.id);
-  if (!s) return bad(res, 'Inspelningen finns inte längre', 404);
+  if (!s || (q.get('v') && !s.viewers.has(q.get('v')))) return bad(res, 'Inspelningen finns inte längre', 404);
   if (q.get('v')) tsbuf.seen(s, q.get('v')); // (a locked phone or a TV over AirPlay only fetches)
   try { send(res, 200, await tsbuf.playlist(s, ingressBase(req) + '/pause', { edge: q.get('edge') === '1' }), 'application/vnd.apple.mpegurl', { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); } catch (e) { bad(res, e.message, 502); }
 });
