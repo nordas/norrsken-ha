@@ -18,6 +18,7 @@
 - Automatisk förvärmning börjar 10 min före avresa vid minst 5 °C, 15 vid 0, 20 vid −10, 25 vid −18 och 30 min vid kallare.
 - Valen på Klimat (säten, ratt, rutor, batteri) sparas i `standard.json`. Batteriet värms med en engångstid 20 min fram i bilens eget schema (`heat_battery`), aldrig ovanpå ett schema som redan ligger där. Obekräftat på bilen.
 - 12 V: bilen lämnar bara spänningen. Varje avläsning sparas i `volt.json` (`volt.py`), fylls en gång från HA-historiken och ger larm under 12,2 V.
+- Medan bilen laddar hemma visas effekt, spänning och ström från husets elmätare (`battery.live`), för 01 från 2022 lämnar ingen effekt.
 - Elmätaren anges som prefix: `sensor.apparat_bil` läser `_effekt`, `_energi_manad` och `_kostnad_manad`.
 - Styr bilen från en automation:
 ```yaml

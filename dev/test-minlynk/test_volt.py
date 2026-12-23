@@ -36,3 +36,18 @@ def test_empty_12v_fields_are_listed_as_missing():
     names = [x["name"] for g in got["groups"] for x in g["rows"]]
     assert "12 V spänning" in names and not {"12 V hälsa", "12 V laddning", "12 V effektnivå", "12 V energinivå", "12 V laddnivå"} & set(names)
     assert "12 V hälsa" in [x["name"] for x in got["missing"]] and got["other"] == []
+
+def test_live_charging_is_what_the_car_adds_to_the_phase():
+    import battery
+    class Ha:
+        now = {"sensor.p1_effekt_fas_3": 2310, "sensor.p1_spanning_fas_3": 231}
+        async def state(self, e): return {"state": str(self.now[e])} if e in self.now else None
+        async def history(self, e, start):
+            t = datetime.now(timezone.utc) - timedelta(hours=40)
+            return [{"state": "180" if i < 20 else "2310", "last_changed": (t + timedelta(hours=i)).isoformat()} for i in range(40)]
+    ha = Ha()
+    assert asyncio.run(battery.live(ha, "sensor.p1_effekt_fas_3")) == {"kw": 2.1, "volts": 231, "amps": 9.2}
+    ha.now = {"sensor.p1_effekt_fas_3": 900}
+    assert asyncio.run(battery.live(ha, "sensor.p1_effekt_fas_3")) is None and asyncio.run(battery.live(ha, "")) is None
+    ha.now = {"sensor.p1_effekt_fas_3": 2310}
+    assert asyncio.run(battery.live(ha, "sensor.p1_effekt_fas_3"))["volts"] is None

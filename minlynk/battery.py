@@ -79,6 +79,32 @@ def points(rows):
             continue
     return out
 
+_floor = {}
+
+async def live(ha, sensor):
+    """Vad bilen drar ur uttaget just nu: fasens effekt minus det som huset brukar dra på den. None när ingen laddning syns."""
+    now, load = await ha.state(sensor), None
+    try:
+        load = float(now["state"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if _floor.get("sensor") != sensor or time.time() - _floor["at"] > 900:
+        start = (datetime.now(timezone.utc) - timedelta(days=LOOK)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        low = sorted(bins(points(await ha.history(sensor, start))).values())
+        _floor.update(sensor=sensor, at=time.time(), watts=low[len(low) // 20] if low else 0)
+    watts = load - _floor["watts"]
+    if watts < 1000:
+        return None
+    volts = None
+    for a, b in (("effekt", "spanning"), ("power", "voltage")):
+        if volts is None and a in sensor:
+            try:
+                volts = float((await ha.state(sensor.replace(a, b)))["state"])
+            except (KeyError, TypeError, ValueError):
+                pass
+    volts = volts if volts and 180 < volts < 280 else None
+    return {"kw": round(watts / 1000, 1), "volts": volts and round(volts), "amps": volts and round(watts / volts, 1)}
+
 async def check(ha, sensor):
     """Letar efter en ny laddning att räkna på. Sparar varje laddning en gång."""
     known = store.load("battery.json", {"list": []})

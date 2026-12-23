@@ -540,7 +540,7 @@ function head(id){if(id!==cur){if(UP[cur]!==id)from=cur;cur=id}const h=id==='hom
  else btn($('right'),id==='set'||UP[id]?null:'gear','Inställningar',()=>go('set'));
  btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('mset').showModal())}
 const roof=id=>{while(UP[id])id=UP[id];return id};
-function go(id,back){at[cur]=scrollY;head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===roof(id)));say('');scrollTo(0,back?at[id]||0:0);if(id==='info'||id==='p_guard')guard().catch(()=>{});if(id==='p_all'||id==='p_nope')run(()=>all())();if(id==='p_trial')run(()=>trials())();if(id==='charge')loadCost().catch(()=>{});if(id==='p_batt')run(health)();if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
+function go(id,back){at[cur]=scrollY;head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===roof(id)));say('');scrollTo(0,back?at[id]||0:0);if(id==='info'||id==='p_guard')guard().catch(()=>{});if(id==='p_all'||id==='p_nope')run(()=>all())();if(id==='p_trial')run(()=>trials())();if(id==='charge'){loadCost().catch(()=>{});plugged()}if(id==='p_batt')run(health)();if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 $('trip').onclick=e=>{go('map');$('plan').click()};
 // Egen fråga i stället för webbläsarens. Svarar true eller false
@@ -700,7 +700,14 @@ function sec(title,names){const r=names.map(x=>Array.isArray(x)?x:[x,x]).filter(
 const verdict=(a,b)=>{const d=el('div',a,'verdict');if(b)d.append(el('div',b,'mut'));return d};
 const bar=(name,big,p,low)=>{const d=el('div',null,'meter'),h=el('div'),o=el('div',null,'bar'),i=el('i',null,p<=low?'low':'');i.style.width=Math.max(0,Math.min(100,p||0))+'%';h.append(el('span',name),el('b',big));o.append(i);d.append(h,o);return d};
 const three=a=>{const d=el('div',null,'tiles');a.forEach(([v,n])=>{const x=el('div');x.append(el('b',v??'–'),el('span',n,'mut'));d.append(x)});return d};
-const chargeTiles=()=>{const b=S.charge?.batteryState||{},l=b.remainingChargingTime,on=b.status==='CHARGING';return three([[(b.remainingRange??'–')+' km','räckvidd'],[on&&b.chargingSpeed?.kW?b.chargingSpeed.kW.toLocaleString('sv-SE')+' kW':'–','effekt'],[on&&l>0?Math.floor(l/60)+' h '+l%60+' min':'–','kvar']])};
+// Medan bilen laddar: Lynks effekt om den finns, annars det som husets elmätare visar
+let plug={};
+const chargeTiles=()=>{const b=S.charge?.batteryState||{},on=b.status==='CHARGING',own=b.chargingSpeed?.kW,kw=on?own||plug.kw:0,s=pct(b.stateOfCharge),l=b.remainingChargingTime>0?b.remainingChargingTime:kw&&s!=null?Math.round(FULL*(100-s)/kw*.6):0,d=el('div');
+ d.append(three([[(b.remainingRange??'–')+' km','räckvidd'],[kw?kr(kw,1)+' kW':'–','effekt'],[on&&l>0?(b.remainingChargingTime>0?'':'ca ')+Math.floor(l/60)+':'+String(l%60).padStart(2,'0'):'–','timmar kvar']]));
+ if(on&&plug.volts)d.append(three([[plug.volts+' V','spänning'],[kr(plug.amps,1)+' A','ström'],cost.power!=null?[kr(plug.kw*cost.power,2)+' kr','per timme']:[kr(plug.kw,1)+' kW','ur uttaget']]),el('div','Mätt med husets elmätare. Annat som går igång på samma fas räknas också in.','mut center'));
+ else if(on&&!own)d.append(el('div',plug.kw?'Mätt med husets elmätare. Annat som går igång på samma fas räknas också in.':'Bilen lämnar inte effekten till appen. Hemma visas den från elmätaren.','mut center'));return d};
+async function plugged(){if(!H.ha||S.charge?.batteryState?.status!=='CHARGING'){plug={};return}plug=await api('charge/live').catch(()=>({}));drawCharge()}
+setInterval(()=>{if(cur==='charge'&&!document.hidden)plugged()},10000);
 function drawCharge(){const b=S.charge?.batteryState||{},p=pct(b.stateOfCharge);$('chnow').replaceChildren(bar(sv(b.status)||'Batteri',p!=null?p+' %':'–',p,15),chargeTiles(),el('div',S._at?'Avläst '+when(S._at):'Ingen avläsning än','mut center'),...(cost.power!=null?[el('div','El hemma '+kr(cost.power)+' kr/kWh'+(p<95?' • ladda fullt ca '+Math.round(FULL*(100-p)/100*cost.power)+' kr':''),'mut center')]:[]))}
 $('chmap').onclick=()=>{go('map');seek('charging_station')};$('chmore').onclick=()=>detail('charge');
 const jump=(text,f)=>{const b=el('button',text,'wide');b.onclick=()=>{$('det').close();f()};return b};
