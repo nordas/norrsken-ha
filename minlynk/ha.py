@@ -1,14 +1,14 @@
 """Kopplingen till Home Assistant: notiser, utetemperatur, laddmätare och bilens entiteter.
 Som tillägg sköts kopplingen av Supervisor. Fristående anges HA_URL och HA_TOKEN. Utan HA är alla anrop tysta."""
-import asyncio, logging, os, re, time
+import asyncio, logging, os, re, secrets, time
 import aiohttp
-import monitor, store
+import monitor, store, vakt
 
 BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False}
 POLLS = (0, 15, 30, 60, 120)
 
 def connection(env=os.environ):
@@ -28,7 +28,7 @@ def check_settings(b):
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
-          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool)
+          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
           and re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s["meter"]))
@@ -48,13 +48,19 @@ SCRIPTS = {"las_av": ("Läs av bilen", "mdi:refresh"), "las": ("Lås bilen", "md
            "varm": ("Värm bilen", "mdi:car-defrost-front"), "varm_stopp": ("Stoppa värmen i bilen", "mdi:fan-off"),
            "blinka": ("Blinka med bilen", "mdi:car-light-high")}
 
+# Skriptet låser aldrig upp själv. Det skickar en notis till den valda telefonen, och där krävs att telefonen är upplåst
+KEY = {"nyckel": ("Bilnyckel", "mdi:car-key")}
+TAPPED = "mobile_app_notification_action"
+ACTIONS = {"unlock": {"title": "Lås upp", "authenticationRequired": True}, "lock": {"title": "Lås"},
+           "find": {"title": "Blinka och tuta", "authenticationRequired": True}}
+
 class HA:
     retry = 5  # sekunder mellan försöken att lyssna
 
     def __init__(self, session, token=None, base=BASE):
         self.session = session
         self.token, self.base = connection() if token is None else (token, base)
-        self.tasks = set()
+        self.tasks, self.asked = set(), {}
         self.forget()
 
     def forget(self):
@@ -84,14 +90,30 @@ class HA:
                 return sorted(k for k in d.get("services", {}) if k != "send_message")
         return []
 
-    async def notify(self, text):
+    async def notify(self, text, data=None):
         """Notis till vald telefon, annars i Home Assistants egen notislista. True om den gick fram till HA."""
         body = {"title": "Min Lynk", "message": text}
         target = settings()["notify"]
-        if target and await self._call("POST", f"services/notify/{target}", body) is not None:
+        if target and await self._call("POST", f"services/notify/{target}", {**body, **({"data": data} if data else {})}) is not None:
             return True
         return await self._call("POST", "services/persistent_notification/create",
                                 {**body, "notification_id": "min_lynk"}) is not None
+
+    async def ask(self, text, actions, minutes=5):
+        """Notis med knappar. Varje knapp har en hemlig engångskod, så att bara den som fick notisen kan trycka."""
+        now, group = time.monotonic(), secrets.token_urlsafe(8)
+        self.asked = {k: v for k, v in self.asked.items() if v[1] > now}
+        codes = {name: "MINLYNK_" + secrets.token_urlsafe(24) for name in actions}
+        self.asked.update({code: (name, now + minutes * 60, group) for name, code in codes.items()})
+        return await self.notify(text, {"actions": [{"action": code, **ACTIONS[name]} for name, code in codes.items()],
+                                        "push": {"interruption-level": "time-sensitive"}, "tag": "min_lynk_fraga"})
+
+    def answer(self, code):
+        """Vilken knapp koden hör till, en gång. None när den är okänd, använd eller för gammal."""
+        name, until, group = self.asked.get(code, (None, 0, None))
+        if name:
+            self.asked = {k: v for k, v in self.asked.items() if v[2] != group}
+        return name if until > time.monotonic() else None
 
     async def outdoor(self):
         """Utetemperatur från vald sensor, annars från första väderentiteten. Sparas i 10 minuter."""
@@ -134,10 +156,10 @@ class HA:
         """HA svarar först när uppdateringen är klar, och då har den här processen redan bytts ut."""
         await self._call("POST", "services/update/install", {"entity_id": entity})
 
-    async def set_buttons(self, on):
+    async def set_buttons(self, on, scripts=None):
         """Lägger upp eller tar bort skripten. Sant när Home Assistant tog emot alla."""
         ok = True
-        for name, (alias, icon) in SCRIPTS.items():
+        for name, (alias, icon) in (scripts or SCRIPTS).items():
             path = f"config/script/config/min_lynk_{name}"
             if on:
                 body = {"alias": alias, "icon": icon, "mode": "single", "description": "Skapat av Min Lynk.",
@@ -152,12 +174,14 @@ class HA:
         return ok
 
     async def listen(self, handle):
-        """Tar emot skriptens händelser så länge knapparna är på. Ansluter igen om kontakten bryts."""
+        """Tar emot skriptens händelser och tryck på notisernas knappar. Ansluter igen om kontakten bryts."""
         url = self.base.removesuffix("/api") + ("/websocket" if self.base == BASE else "/api/websocket")
         if settings()["buttons"]:  # en ny version kan ha ändrat skripten
             await self.set_buttons(True)
+        if settings()["key"]:
+            await self.set_buttons(True, KEY)
         while self.token:
-            if settings()["buttons"]:
+            if settings()["buttons"] or settings()["key"] or self.asked or vakt.load()["on"]:
                 try:
                     async with self.session.ws_connect(url, heartbeat=30) as ws:
                         await ws.receive_json(timeout=15)
@@ -165,12 +189,18 @@ class HA:
                         if (await ws.receive_json(timeout=15)).get("type") != "auth_ok":
                             raise ValueError("nyckeln godkändes inte")
                         await ws.send_json({"id": 1, "type": "subscribe_events", "event_type": EVENT})
+                        await ws.send_json({"id": 2, "type": "subscribe_events", "event_type": TAPPED})
                         async for m in ws:
                             if m.type != aiohttp.WSMsgType.TEXT:
                                 continue
-                            data = ((m.json().get("event") or {}).get("data")) or {}
+                            event = m.json().get("event") or {}
+                            data = event.get("data") or {}
+                            if event.get("event_type") == TAPPED:
+                                if name := self.answer(data.get("action")):
+                                    await handle("tryck_" + name, {})
+                                continue
                             name = data.get("kommando")
-                            if name in SCRIPTS and settings()["buttons"]:
+                            if name in SCRIPTS and settings()["buttons"] or name in KEY and settings()["key"]:
                                 await handle(name, data)
                 except (aiohttp.ClientError, TimeoutError, ValueError, TypeError) as e:
                     log.warning("händelser: %s", type(e).__name__)

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
-import monitor, store
+import monitor, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
 UTC = ZoneInfo("UTC")
@@ -212,7 +212,8 @@ async def plug_reminder(car, ha, now):
 
 async def run(car, ha, tasks):
     background = set()
-    polled, published = time.monotonic(), float("-inf")
+    polled, published, looked = time.monotonic(), float("-inf"), float("-inf")
+    guard = set()
     while True:
         try:
             await run_jobs(car, ha, tasks)
@@ -221,6 +222,9 @@ async def run(car, ha, tasks):
             if every and time.monotonic() - polled >= every * 60 and not background:
                 polled = time.monotonic()
                 spawn(background, read(car, ha, gentle=not wish["poll"]))
+            if vakt.load()["on"] and time.monotonic() - looked >= vakt.EVERY - 5 and not guard:
+                looked = time.monotonic()
+                spawn(guard, vakt.look(car, ha, note))
             if time.monotonic() - published >= REPUBLISH:  # entiteterna försvinner när HA startas om
                 published = time.monotonic()
                 spawn(background, ha.publish(store.load("last.json", None)))

@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import aiohttp
 from aiohttp import web
 from car import Car, NotLoggedIn, why
-from ha import HA, SCRIPTS, check_settings, settings
+from ha import HA, KEY, SCRIPTS, check_settings, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import inventory, monitor, route, scheduler, store
+import inventory, monitor, route, scheduler, store, vakt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -102,7 +102,9 @@ def observer(ha):
     return on_status
 
 async def tell(ha, texts, s):
-    if texts:
+    if any("olåst" in x for x in texts) and settings()["notify"].startswith("mobile_app_"):
+        await ha.ask(" ".join(texts), ("lock",), minutes=60)
+    elif texts:
         await ha.notify(" ".join(texts))
     await ha.publish(s)
 
@@ -164,6 +166,34 @@ async def put_settings(r):
         store.save("pins.json", {})
     return web.json_response({"ok": True})
 
+def phone():
+    if not settings()["notify"].startswith("mobile_app_"):
+        raise UserError("Välj först din telefon vid Notiser till, under Profil.")
+
+async def get_guard(r):
+    g = vakt.load()
+    return web.json_response({**{k: g[k] for k in ("on", "state", "at", "last")}, "key": settings()["key"]})
+
+async def put_guard(r):
+    on = (await r.json())["on"] is True
+    if on:
+        phone()
+    vakt.save({**vakt.load(), "on": on, "state": "waiting" if on else "off", "base": None, "prev": None, "silent": 0})
+    scheduler.note("Vaktläget är " + ("på" if on else "av"))
+    return await get_guard(r)
+
+async def put_key(r):
+    """Skriptet Bilnyckel i Home Assistant. Det frågar telefonen och låser aldrig upp av sig självt."""
+    on = (await r.json())["on"] is True
+    if on:
+        phone()
+        if not await r.app["ha"].set_buttons(True, KEY):
+            raise UserError("Home Assistant tog inte emot bilnyckeln.")
+    else:
+        await r.app["ha"].set_buttons(False, KEY)
+    store.save("settings.json", {**settings(), "key": on})
+    return await get_guard(r)
+
 async def test_notify(r):
     if not await r.app["ha"].notify("Testnotis. Så här ser det ut när bilen behöver din uppmärksamhet."):
         raise UserError("Home Assistant tog inte emot notisen.")
@@ -204,6 +234,8 @@ async def run_cmd(r, b):
     last = store.load("last.json", {})
     if path and monitor.dig(last, *path) is False and datetime.now().astimezone() - datetime.fromisoformat(last["_at"]) < timedelta(minutes=15):
         raise UserError(blocked)
+    if action in ("unlock", "ventilate", "sunroof_open", "engine_start"):
+        vakt.expect()
     if action in OLD_COMMANDS:
         args = []
         if action == "engine_start":
@@ -242,7 +274,26 @@ async def run_cmd(r, b):
         result["pending"] = True
     else:
         scheduler.note(f"{NAMES[action]}: skickad")
+    if action in ("charge_start", "charge_stop"):
+        if (old := r.app["charging"]):
+            old.cancel()
+        r.app["charging"] = scheduler.spawn(r.app["ha"].tasks, obeyed(r.app, action))
     return web.json_response(result)
+
+async def obeyed(app, action):
+    """Skriver i loggen om bilen gjorde som laddkommandot sa. Den kan ta emot kommandot och ändå fortsätta."""
+    want, status = action == "charge_start", None
+    for pause in (10, 15, 20, 30, 45):
+        await asyncio.sleep(pause * app["pace"])
+        try:
+            status = monitor.dig(await app["car"].charge_state(), "batteryState", "status")
+        except Exception as e:
+            logging.warning("laddningens läge: %s", type(e).__name__)
+            continue
+        if status and (status == "CHARGING") == want:
+            scheduler.note(f"{NAMES[action]}: bekräftad, bilen laddar" + ("" if want else " inte"))
+            return
+    scheduler.note(f"{NAMES[action]}: " + (("bilen laddar fortfarande" if not want else "bilen laddar inte") + ", så den lydde inte" if status else "bilens läge gick inte att läsa"))
 
 # Tätt i början, sedan glesare. Tillsammans ungefär en och en halv minut.
 CONFIRM_STEPS = (1, 1.5, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15)
@@ -667,6 +718,8 @@ async def login_script(r):
 async def index(r):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
+BUTTON_NAMES = {"nyckel": "Bilnyckel", "tryck_unlock": "Lås upp", "tryck_lock": "Lås", "tryck_find": "Blinka och tuta"}
+
 def buttons(app):
     """Kör det som ett skript i Home Assistant bad om. Ett i taget; ett fel blir en notis."""
     lock = asyncio.Lock()
@@ -687,6 +740,18 @@ def buttons(app):
                     cancel_preheat(app)
                     scheduler.spawn(app["tasks"], scheduler.preheat(car, temp, **scheduler.standard(), notify=app["ha"].notify))
                     return
+                elif name == "nyckel":
+                    phone()
+                    if not await app["ha"].ask("Vad vill du göra med bilen?", ("unlock", "lock")):
+                        raise UserError("Notisen gick inte att skicka.")
+                    return
+                elif name.startswith("tryck_"):
+                    action = name.removeprefix("tryck_")
+                    await run_cmd(r, {"action": action})
+                    if action in ("lock", "unlock"):
+                        await asyncio.wait({app["confirm"]["task"]})
+                        ok = app["confirm"]["state"] == "confirmed"
+                        await app["ha"].notify(("Bilen är låst." if action == "lock" else "Bilen är upplåst.") if ok else "Kommandot är skickat, men bilen har inte bekräftat.")
                 elif name == "varm_stopp":
                     await stop(r)
                 else:
@@ -696,7 +761,7 @@ def buttons(app):
                 await car.status()
             except Exception as e:
                 logging.warning("knapp %s: %s", name, type(e).__name__)
-                text = f"{SCRIPTS[name][0]}: det gick inte. " + (str(e) if isinstance(e, UserError) else "Öppna Min Lynk och försök igen.")
+                text = f"{BUTTON_NAMES.get(name) or SCRIPTS[name][0]}: det gick inte. " + (str(e) if isinstance(e, UserError) else "Öppna Min Lynk och försök igen.")
                 scheduler.note(text)
                 await app["ha"].notify(text)
 
@@ -720,6 +785,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
+    app["charging"] = None
     app["pace"], app["confirm"], app["trip"], app["supervisor"] = 1, {}, {}, SUPERVISOR
     if car:
         app["car"] = car
@@ -733,7 +799,7 @@ def make_app(key, car=None, ha=None):
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
-                    web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
+                    web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
                     web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
