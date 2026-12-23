@@ -186,6 +186,36 @@ test('vod: range through proxy, probe, remux, subtitles', async () => {
   assert.equal(none.status, 409);
 });
 
+test('a film is made ready while its page is open: Play takes it over, closing the page ends it, another stream ends it', async () => {
+  app.store.config.options.matchRec = false; // the mock's team always plays now: nothing would be made ready
+  const ff = require('../lib/ffmpeg');
+  // (an earlier test may have the library loading again)
+  const go = async (id) => { for (let i = 0; ; i++) { app._streamIdle(); const r = (await post('/api/prepare/movie/' + id + '?warm=1&ss=0&caps=vp9,opus&dev=aaaaaaaa', {})).json; if (!r.skipped || i > 40) return r; await new Promise(x => setTimeout(x, 250)); } };
+  const ready = async () => { for (let i = 0; i < 100 && ![...ff._sessions.values()].some(s => fs.existsSync(path.join(s.dir, 's00000.m4s'))); i++) await new Promise(r => setTimeout(r, 100)); return [...ff._sessions.values()]; };
+  assert.equal((await go('1001')).skipped, false);
+  let s = await ready();
+  assert.equal(s.length, 1); assert.equal(s[0].warm, true);
+  const st = (await get('/api/stream/movie/1001?caps=vp9,opus')).json;
+  assert.equal(st.sources[0].kind, 'remux');
+  assert.equal(s[0].dead, false, 'Play does not end what was made ready');
+  const t0 = Date.now();
+  const pl = await (await fetch(base + st.sources[0].url + '&ss=0&a=0&caps=vp9,opus')).text();
+  assert.match(pl, /EXTINF/);
+  assert.ok(Date.now() - t0 < 400, 'at once: ' + (Date.now() - t0) + ' ms');
+  assert.equal(ff._sessions.size, 1); assert.equal([...ff._sessions.values()][0], s[0]); assert.equal(s[0].warm, false);
+  await post('/api/prepare/stop?dev=aaaaaaaa', {});
+  assert.equal(s[0].dead, false, 'what plays is not ended by a page that closes');
+  await go('1001'); s = await ready();
+  await post('/api/prepare/stop?dev=aaaaaaaa', {});
+  assert.equal(s[0].dead, true); assert.equal(ff._sessions.size, 0);
+  await go('1001'); s = await ready();
+  await get('/api/stream/live/100?dev=aaaaaaaa');
+  assert.equal(s[0].dead, true, 'a channel takes the connection');
+  assert.equal((await post('/api/prepare/movie/1001?warm=1&caps=vp9,opus', {})).json.skipped, true, 'a channel plays: nothing is made ready');
+  delete app.store.config.options.matchRec;
+  app._streamIdle();
+});
+
 test('progress, continue watching and next episode', async () => {
   const s = (await get('/api/info/series/5000')).json;
   const ep = s.seasons[0].eps[0];
@@ -387,3 +417,50 @@ test('a profile chooses its emoji: one emoji only, kept when the profiles are sa
   assert.equal((await set('p1', '')).status, 200);
   assert.equal(await of('p1'), '');
 });
+
+test('a profile chooses a picture: only one that ships with the app, instead of the emoji, and /setup keeps it', async () => {
+  const set = (id, b) => post('/api/profile/' + id + '/emoji', b);
+  const of = async (id) => { const p = (await get('/api/status')).json.profiles.find(x => x.id === id); return [p.avatar, p.emoji]; };
+  assert.equal((await set('p1', { emoji: '🦊' })).status, 200);
+  assert.equal((await set('p1', { avatar: 'alien' })).status, 200);
+  assert.deepEqual(await of('p1'), ['alien', '']);
+  for (const a of ['finns-inte', '../js/core', 'alien.svg', 'Alien', '<b>']) assert.equal((await set('p1', { avatar: a })).status, 400, a);
+  assert.deepEqual(await of('p1'), ['alien', '']);
+  await post('/api/setup', { profiles: (await get('/api/status')).json.profiles.map(p => ({ id: p.id, name: p.name, color: p.color, kids: p.kids })) });
+  assert.deepEqual(await of('p1'), ['alien', '']);
+  assert.equal((await fetch(base + '/avatars/alien.svg')).headers.get('content-type').split(';')[0], 'image/svg+xml');
+  assert.equal((await set('p1', { emoji: '' })).status, 200);
+  assert.deepEqual(await of('p1'), ['', '']);
+});
+
+test('every picture in the list exists, and has a name', () => {
+  const win = {}; new Function('window', fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'avatars.js'), 'utf8'))({ NS: win });
+  const all = win.AVATARS.flatMap(g => g[1].split(';').map(x => x.split('|')));
+  assert.ok(all.length >= 300, String(all.length));
+  for (const [id, name] of all) assert.ok(name && fs.existsSync(path.join(__dirname, '..', 'public', 'avatars', id + '.svg')), id);
+  assert.equal(new Set(all.map(x => x[0])).size, all.length);
+});
+
+test('ffmpeg is looked for, not run: a server slow at starting does not lose it (every film failed until the next restart)', () => {
+  const ff = require('../lib/ffmpeg');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nsk-ff-'));
+  const slow = path.join(dir, 'ffslow');
+  fs.writeFileSync(slow, '#!/bin/sh\nsleep 20\n', { mode: 0o755 });
+  const t0 = Date.now();
+  assert.equal(ff._installed(slow), true);
+  assert.ok(Date.now() - t0 < 500, 'the program is not run');
+  assert.equal(ff._installed(path.join(dir, 'saknas')), false);
+  assert.equal(ff._installed(dir), false, 'a folder is not a program');
+  assert.equal(ff.has(), true);
+});
+
+test('names and lengths from the provider: what is left of a prefix, and minutes sent as hours', () => {
+  const { cleanName } = require('../lib/util');
+  const { durSecs } = require('../lib/provider');
+  assert.equal(cleanName('-NC:Superman', true), 'Superman');
+  assert.equal(cleanName('300: Rise of an Empire', true), '300: Rise of an Empire');
+  assert.equal(durSecs({ duration: '129:20:00' }), 129 * 60 + 20);
+  assert.equal(durSecs({ duration_secs: 465600 }), 7760);
+  assert.equal(durSecs({ duration_secs: 7760 }), 7760);
+});
+

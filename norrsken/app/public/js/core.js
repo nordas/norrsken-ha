@@ -55,6 +55,7 @@
     settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
     play: '<path d="M7 4.5v15l12.5-7.5z"/>',
     pause: '<path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z"/>',
+    mute: '<path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5H4z"/><path d="M20.6 9.4l-1.2-1.2-2 2-2-2-1.2 1.2 2 2-2 2 1.2 1.2 2-2 2 2 1.2-1.2-2-2z"/>',
     audio: '<path d="M4 9.5v5h3.6L12.5 19V5L7.6 9.5H4z"/><path d="M15.5 8.6a5 5 0 0 1 0 6.8l-1.1-1.2a3.4 3.4 0 0 0 0-4.4zM18.3 6a8.6 8.6 0 0 1 0 12l-1.1-1.2a7 7 0 0 0 0-9.6z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -67,6 +68,7 @@
     left: '<path d="M14.5 6l-6 6 6 6"/>',
     right: '<path d="M9.5 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+    pen: '<path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19z"/><path d="M14.5 6l3.5 3.5"/>',
     smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2M9 9.6v.4M15 9.6v.4"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"/>',
@@ -168,6 +170,12 @@
   }
   /** The profile (and PIN token) as a query string, for POSTs that start playback. */
   NS.pq = function () { return q(''); };
+  /** The N of the start animation: the same shape and the same northern-lights colours. */
+  var nN = 0;
+  NS.nMark = function () {
+    var id = 'nG' + (++nN);
+    return NS.h('span', { class: 'n-aurora', 'aria-hidden': 'true', html: '<svg viewBox="4 2 92 116"><defs><linearGradient id="' + id + '" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4ff0b4"/><stop offset=".55" stop-color="#5fd0ff"/><stop offset="1" stop-color="#8f7bff"/></linearGradient></defs><path d="M16 106V14L84 106V14" fill="none" stroke="url(#' + id + ')" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/></svg>' });
+  };
   NS.api = {
     get: function (p, t) { return req('GET', q(p), null, t); },
     post: function (p, b) { return req('POST', p, b); },
@@ -259,6 +267,8 @@
       if (s.needs && !probe.canPlayType(s.needs)) return false;
       return true;
     });
+    // iPhone, iPad and Safari never play these files as they are: trying one last would only hide why the conversion failed
+    if (NS.iosNative() && out.some(function (s) { return s.kind === 'remux'; })) out = out.filter(function (s) { return s.kind !== 'file' || !/\.(mkv|avi|wmv|flv)(\?|$)/i.test(s.url); });
     return out.length ? out : list;
   };
 

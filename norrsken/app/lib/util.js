@@ -13,7 +13,8 @@ function hashId(s) {
 }
 
 // "SE| SVT1", "|SE| SVT1", "[SE] SVT1", "SE: SVT1", "SE - SVT1", "NORDIC| Viaplay"
-const PREFIX_RE = /^\s*(?:\[[A-Z0-9+]{2,7}\]|\|[A-Z0-9+]{2,7}\||[A-Z0-9+]{2,7}\s*[|:]|[A-Z]{2,3}\s+-\s+|[A-Z]{2,3}\s*»)\s*(?:[-|:»]\s*)?/;
+// also "-NC:Superman"; a number alone is a title ("300: Rise of an Empire", "24: Legacy")
+const PREFIX_RE = /^\s*(?:[-–]\s*(?=[A-Z0-9+]{2,7}\s*[|:]))?(?![0-9+]+\s*[|:])(?:\[[A-Z0-9+]{2,7}\]|\|[A-Z0-9+]{2,7}\||[A-Z0-9+]{2,7}\s*[|:]|[A-Z]{2,3}\s+-\s+|[A-Z]{2,3}\s*»)\s*(?:[-|:»]\s*)?/;
 
 function cleanName(name, on) {
   const n = String(name || '').trim();

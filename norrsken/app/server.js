@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
 const { Store } = require('./lib/store');
-const { Catalog, Xtream, xtreamFromM3uUrl, normServer, dedupe } = require('./lib/provider');
+const { Catalog, Xtream, xtreamFromM3uUrl, normServer, dedupe, stripQuality } = require('./lib/provider');
 const { Proxy } = require('./lib/proxy');
 const ff = require('./lib/ffmpeg');
 const qr = require('./lib/qr');
@@ -508,7 +508,7 @@ function publicConfig() {
 
 /** Profiles as shown to devices: never the PIN itself. */
 function publicProfiles() {
-  return (store.config.profiles || []).map(p => ({ id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: !!p.kids, hasPin: !!p.pin }));
+  return (store.config.profiles || []).map(p => ({ id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', avatar: p.avatar || '', kids: !!p.kids, hasPin: !!p.pin }));
 }
 
 /**
@@ -558,6 +558,9 @@ function checkPin(req, res) {
 const EMOJI = /^(?:[0-9#*]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\u{E0020}-\u{E007F}\p{Emoji_Modifier}\uFE0F]*(?:\u200D\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]*)*)$/u;
 const cleanEmoji = (x) => { const e = String(x || '').trim(); return e.length <= 40 && EMOJI.test(e) ? e : ''; };
 
+/** One of the pictures that come with the app (public/avatars), or nothing. */
+const cleanAvatar = (x) => (typeof x === 'string' && /^[a-z0-9-]{2,40}$/.test(x) && fs.existsSync(path.join(PUBLIC, 'avatars', x + '.svg')) ? x : '');
+
 function cleanProfiles(list) {
   const out = [];
   const used = new Set();
@@ -570,7 +573,7 @@ function cleanProfiles(list) {
     const old = (store.config.profiles || []).find(o => o.id === id) || {};
     let pin = p.pin === undefined || p.pin === null ? old.pin || '' : String(p.pin).replace(/\D/g, '').slice(0, 4);
     if (pin && pin.length !== 4) pin = '';
-    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', emoji: p.emoji === '' ? '' : cleanEmoji(p.emoji) || cleanEmoji(old.emoji), kids: !!p.kids, pin });
+    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', emoji: p.emoji === '' ? '' : cleanEmoji(p.emoji) || cleanEmoji(old.emoji), avatar: cleanAvatar(p.avatar === undefined ? old.avatar : p.avatar), kids: !!p.kids, pin });
     if (out.length >= 8) break;
   }
   return out.length ? out : [{ id: 'p1', name: 'Jag', color: '#35d0a0', kids: false }];
@@ -945,7 +948,7 @@ route('POST', '/api/state/:profile/recent', async (req, res, q, p) => {
   ok(res, { ok: true });
 });
 
-/* The profile's picture: an emoji, or '' for its own drawn face. Chosen on any screen, shown on all of them. */
+/* The profile's picture: { avatar } one of the app's own, { emoji } an emoji, or neither for its own drawn face. Chosen on any screen, shown on all of them. */
 route('POST', '/api/profile/:id/emoji', async (req, res, q, p) => {
   const b = await readBody(req);
   const prof = (store.config.profiles || []).find(x => x.id === p.id);
@@ -954,9 +957,13 @@ route('POST', '/api/profile/:id/emoji', async (req, res, q, p) => {
   const want = (b && b.emoji) || '';
   const e = cleanEmoji(want);
   if (want && !e) return bad(res, 'Välj en enda emoji', 400);
-  prof.emoji = e;
+  const pic = (b && b.avatar) || '';
+  const a = cleanAvatar(pic);
+  if (pic && !a) return bad(res, 'Bilden finns inte', 400);
+  prof.emoji = a ? '' : e;
+  prof.avatar = a;
   store.saveConfig();
-  ok(res, { ok: true, emoji: e });
+  ok(res, { ok: true, emoji: prof.emoji, avatar: a });
 });
 route('POST', '/api/profile/:id/unlock', async (req, res, q, p) => {
   const b = await readBody(req);
@@ -1126,10 +1133,7 @@ async function serviceSeeds(st) {
     const mt = type === 'series' ? 'tv' : 'movie';
     let id = info.tmdb;
     if (!id) {
-      try {
-        const r = await services.get('/search/' + mt, { query: it.n, year: mt === 'movie' ? it.y : '', first_air_date_year: mt === 'tv' ? it.y : '', language: 'sv-SE' }, 7 * 86400e3);
-        id = r.results && r.results[0] && r.results[0].id;
-      } catch (e) { if (/nyckeln/.test(e.message)) throw e; }
+      try { id = await services.findId(mt, it.n, it.y); } catch (e) { if (/nyckeln/.test(e.message)) throw e; }
     }
     if (id) out.push({ mt, id: String(id), n: it.n });
   }
@@ -1169,6 +1173,28 @@ route('GET', '/api/extras/:mt/:id', async (req, res, q, p) => {
     if (profileOf(q).kids) x.videos = []; // no YouTube links from a kids profile
     ok(res, x);
   } catch (e) { ok(res, { cast: [], videos: [], error: e.message }); }
+});
+
+/** The YouTube trailers of a film or a series, best first: TMDB's (looked up by name when the provider has no id), then the provider's own. */
+const ytKey = (s) => { const m = /(?:v=|youtu\.be\/|embed\/|^)([\w-]{11})(?:[?&#].*)?$/.exec(String(s || '').trim()); return m ? m[1] : ''; };
+route('GET', '/api/trailer/:type/:id', async (req, res, q, p) => {
+  const prof = profileOf(q);
+  const id = decodeURIComponent(p.id);
+  const it = ['movie', 'series'].includes(p.type) && catalog.ready() ? catalog.get(p.type, id) : null;
+  if (!it || prof.kids) return ok(res, { keys: [] }); // nothing from YouTube in a kids profile
+  let info = {};
+  try { info = (p.type === 'series' ? await catalog.seriesInfo(id) : await catalog.movieInfo(id)) || {}; } catch (_) { /* go on with the name */ }
+  const keys = [];
+  if (services.enabled()) {
+    try {
+      const mt = p.type === 'series' ? 'tv' : 'movie';
+      const tid = /^\d+$/.test(String(info.tmdb || '')) ? String(info.tmdb) : await services.findId(mt, stripQuality(it.n) || it.n, it.y || info.y);
+      if (tid) for (const v of (await services.extras(mt, tid)).videos) if (v.kind === 'Trailer' || v.kind === 'Teaser') keys.push(v.key);
+    } catch (_) { /* TMDB does not answer: the provider's own */ }
+  }
+  const own = ytKey(info.trailer);
+  if (own) keys.push(own);
+  ok(res, { keys: [...new Set(keys)].slice(0, 4) });
 });
 
 route('GET', '/api/services', (req, res) => ok(res, { enabled: services.enabled(), chosen: services.chosen(), info: serviceInfo(), error: services.lastError }));
@@ -1241,7 +1267,7 @@ route('POST', '/api/watching', async (req, res) => {
   let b = {};
   try { b = await readBody(req); } catch (_) { /* nothing */ }
   // a device playing straight from the provider (the server can't see that connection): a download gives way to it
-  if (!b.dl) dlYield('en enhet spelar');
+  if (!b.dl) { dlYield('en enhet spelar'); lastPlayDev = devOf(b.dev); }
   // another device wants this channel too: play it through the server instead of holding the connection
   const dev = devOf(b.dev);
   setDirect(dev, b.direct ? b.ch : '');
@@ -1262,21 +1288,60 @@ route('POST', '/api/watching', async (req, res) => {
   ok(res, { ok: true, recNow, matchOn, share });
 });
 
+/*
+ * "Made ready before Play": while a title's page is open the server reads the file and, when it has to be converted for
+ * that screen, begins the conversion. It holds the provider's one connection, so it counts as a stream from its first
+ * byte: never started when anything else may be using the connection, and ended by everything that does (dlYield).
+ */
+let prep = null; // { dev, tok, url } while the file is read
+let warmDev = ''; // the device the last one was for
+let lastPlayDev = ''; // the device that played last (it closed its own film: the connection is free at once)
+function cancelPrep(keep) {
+  if (prep && prep.tok !== keep) prep = null;
+  ff.stopWarmProbe(keep ? proxy.untoken(keep) : '');
+  ff.stopWarm(keep);
+}
+/** Is something using the provider's connection, or did it a moment ago? dev: the device that asks (its own film just ended). */
+function providerBusy(dev, alone) {
+  const now = Date.now();
+  return now - lastStreamAt < (alone && dev && dev === lastPlayDev ? 2000 : 20000) || (now - lastPlayAt < 3 * 60e3 && !(alone && dev && dev === lastPlayDev))
+    || downloads.active() > 0 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || tsbuf.pauseActive() > 0 || proxy.activeCount() > 0 || !!tsbuf.matchSession() || !!dueAny() || directLive();
+}
 route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
-  // Read the file's format in the background so pressing Play starts faster – but never at the cost of a
-  // provider connection someone needs: one at a time, not while anything plays, not on 1–2 connection accounts.
-  const maxConn = (catalog.data && catalog.data.maxConn) || 0;
-  const busy = preparing || Date.now() - lastStreamAt < 20000 || downloads.active() > 0 || ff.activeSessions() > 0 || tsbuf.pauseActive() > 0 || proxy.activeCount() > 0 || tsbuf.matchSession() || (maxConn && maxConn <= 2);
-  if (!busy && catalog.ready() && ff.has() && (p.type === 'movie' || p.type === 'episode')) {
-    const src = catalog.streamUrl(p.type, decodeURIComponent(p.id), q.get('ext'));
-    if (src && src.primary) {
-      preparing = true;
-      proxy.allow(src.primary);
-      ff.probe(src.primary, catalog.ua()).catch(() => {}).then(() => { preparing = false; });
-    }
-  }
-  ok(res, { ok: true, skipped: busy });
+  const id = decodeURIComponent(p.id);
+  const skip = () => ok(res, { ok: true, skipped: true });
+  if (!catalog.ready() || !ff.has() || (p.type !== 'movie' && p.type !== 'episode')) return skip();
+  const prof = profileOf(q);
+  if (prof.kids && !catalog.allowed(p.type, id, prof)) return bad(res, 'Det här finns inte i barnprofilen', 403);
+  if (!pinOk(q, prof)) return bad(res, 'Profilen är låst – välj den igen och ange PIN-koden', 401);
+  const alone = q.get('warm') === '1'; // the title's own page is open: Play is the likely next step
+  const dev = devOf(q.get('dev'));
+  const maxConn = (catalog.data && catalog.data.maxConn) || 1;
+  if (!alone && maxConn <= 2) return skip();
+  if (downloads.doneFor(p.type, id)) return skip(); // played from the disk
+  const src = catalog.streamUrl(p.type, id, q.get('ext'));
+  if (!src || !src.primary) return skip();
+  const tok = proxy.token(src.primary);
+  if (prep && prep.dev === dev && prep.tok !== tok) cancelPrep(); // the same device looks at another title now
+  if (prep || preparing || providerBusy(dev, alone)) return skip();
+  preparing = true;
+  proxy.allow(src.primary);
+  warmDev = dev;
+  const mine = prep = { dev, tok, url: src.primary };
+  const caps = parseCaps(q.get('caps'));
+  ff.probe(src.primary, catalog.ua(), { warm: true }).then((info) => {
+    const o = store.config.options;
+    const a = Math.max(0, info.audio.findIndex(x => x.def));
+    if (!alone || prep !== mine || providerBusy(dev, alone) || ff.playsAsIs(info, caps, { a, audioMode: o.audioMode, maxRes: o.maxRes })) return null;
+    return ff.hlsSession(src.primary, { group: tok, ss: Math.max(0, +q.get('ss') || 0), a, ua: catalog.ua(), audioMode: o.audioMode, maxRes: o.maxRes, caps, warm: true });
+  }).catch((e) => { if (prep === mine) console.log('[förbered] gick inte:', redactAcct(e.message)); }).then(() => { preparing = false; if (prep === mine) prep = null; });
+  ok(res, { ok: true, skipped: false });
 });
+/** The title's page was closed without playing: what this device had made ready ends, and the connection is free. */
+route('POST', '/api/prepare/stop', (req, res, q) => { if (warmDev && warmDev === devOf(q.get('dev'))) cancelPrep(); ok(res, { ok: true }); });
+/** Does a device play a channel straight from the provider now? Then its connection is taken, though not through here. */
+function directLive() { for (const x of directOn.values()) if (Date.now() - x.at < DIRECT_MS) return true; return false; }
+function warmToken(type, id, ext) { const s = catalog.streamUrl(type, id, ext); return s && s.primary ? proxy.token(s.primary) : ''; }
 
 route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   if (!catalog.ready()) return bad(res, 'inte redo', 503);
@@ -1311,8 +1376,9 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   const share = type === 'live' && !air && !q.get('pv') && !q.get('start') && sharedWith(id, dev);
   if (!air && !share && !q.get('pv')) setDirect(dev, type === 'live' && !q.get('start') ? id : '');
   if (type === 'live' && dev && !air) tsbuf.renew(id);
-  if (!air && !share) takeConnection('ny ström'); // and a film being converted (the newest stream wins, as when a film starts)
-  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) lastPlayAt = lastStreamAt; }
+  const warm = type === 'live' || q.get('pv') ? '' : warmToken(type, id, q.get('ext'));
+  if (!air && !share) takeConnection('ny ström', warm); // and a film being converted (the newest stream wins, as when a film starts)
+  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) { lastPlayAt = lastStreamAt; lastPlayDev = dev; } }
   let src = catalog.streamUrl(type, id, q.get('ext'));
   if (type === 'live' && q.get('start')) src = catalog.timeshiftUrl(id, +q.get('start'), +q.get('dur') || 60) || src;
   if (!src || !src.primary) return bad(res, 'Kunde inte hitta strömmen', 404);
@@ -1458,12 +1524,13 @@ const matchWait = new Map(); // team|start → when the recording last had to wa
 
 /** A match is being recorded on another channel: the reason to refuse a new stream (the provider gives one). */
 /** A download holds a provider connection: on accounts with one or two, whatever else wants one goes first. */
-function dlYield(why) { if (((catalog.data && catalog.data.maxConn) || 1) <= 2) downloads.yieldTo(why); }
+/** Something is about to use the provider: a download gives way, and so does a film being made ready (keep: unless it is that film). */
+function dlYield(why, keep) { if (((catalog.data && catalog.data.maxConn) || 1) <= 2) downloads.yieldTo(why); cancelPrep(keep); }
 /** A new stream takes the provider's one connection: a paused channel, a conversion and proxied streams end. */
-function takeConnection(why) {
-  dlYield(why); // a download uses a connection too
+function takeConnection(why, keep) {
+  dlYield(why, keep); // a download uses a connection too, and a film being made ready
   tsbuf.stopPauses(why);
-  ff.stopAll();
+  ff.stopAll(keep); // a film made ready while its page was open goes on
   proxy.abortAll();
 }
 
@@ -1695,7 +1762,7 @@ function recChannel(m, had, now = Date.now()) {
 function startMatchRec(m, key, had, ch, now = Date.now()) {
   const src = catalog.streamUrl('live', ch.id);
   if (!src || !src.primary) throw new Error('kanalen saknas: ' + (ch.n || ch.id));
-  downloads.yieldTo('matchinspelning');
+  downloads.yieldTo('matchinspelning'); cancelPrep();
   const chName = (m.chans && m.chans[0] === ch && m.chName) || ch.n;
   const sess = tsbuf.start(src.primary, { ua: catalog.ua(), maxMin: Math.ceil((matchEnd(m) + MATCH_TAIL_MS - now) / 60e3), ch: m.title + ' på ' + chName, match: true });
   if (had) {
@@ -1932,7 +1999,7 @@ route('GET', '/pause/:id/:name', async (req, res, q, p) => {
 
 /* ------------------------------------------------------------------ downloads (to the storage disk) */
 downloads.configure({
-  busy: () => Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
+  busy: () => !!prep || preparing || Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
   maxConn: () => (catalog.data && catalog.data.maxConn) || 1,
   probe: (u, ua) => ff.probe(u, ua),
   url: (type, id, ext) => catalog.streamUrl(type, id, ext),
@@ -2183,7 +2250,7 @@ route('GET', '/rx/play.m3u8', async (req, res, q) => {
   if (!proxy.isAllowed(url)) return bad(res, 'forbidden', 403);
   const busy = matchRecBusy('movie', '');
   if (busy) return bad(res, busy, 409);
-  dlYield('film startad'); tsbuf.stopPauses('film startad'); proxy.abortAll(); // one connection (other conversions are replaced by hlsSession; the same one is kept)
+  dlYield('film startad', t); tsbuf.stopPauses('film startad'); proxy.abortAll(); // one connection (other conversions are replaced by hlsSession; the same one is kept)
   const o = store.config.options;
   try {
     const s = await ff.hlsSession(url, { group: t, ss: Math.max(0, +q.get('ss') || 0), a: +q.get('a') || 0, ua: catalog.ua(),
@@ -2269,7 +2336,7 @@ function vttTime(sec) {
 
 route('POST', '/api/diag', async (req, res) => {
   const b = await readBody(req);
-  console.log('[spelare ' + String(b.d || '?').slice(0, 30) + ']', String(b.m || '').replace(/[\r\n]/g, ' ').slice(0, 300));
+  console.log('[spelare ' + String(b.d || '?').slice(0, 30) + ']', redactAcct(String(b.m || '')).replace(/[\r\n]/g, ' ').slice(0, 300));
   ok(res, { ok: true });
 });
 
@@ -2493,7 +2560,7 @@ function serveStatic(req, res, pathname) {
     const headers = {
       'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
       'Last-Modified': mtime,
-      'Cache-Control': /\/(vendor|fonts)\//.test(file) ? 'public, max-age=604800' : 'no-cache',
+      'Cache-Control': /\/(vendor|fonts|avatars)\//.test(file) ? 'public, max-age=604800' : 'no-cache',
     };
     if (req.headers['if-modified-since'] === mtime) { res.writeHead(304, headers); return res.end(); }
     // styles go out with fallbacks for older Safari added (old iPads: no aspect-ratio, inset or flex gap) – see csscompat
@@ -2542,7 +2609,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
     const px = /^\/px\/([A-Za-z0-9_-]+)(?:\/.*)?$/.exec(pathname);
-    if (px && (req.method === 'GET' || req.method === 'HEAD')) { if (proxy.isAllowed(proxy.untoken(px[1]))) { lastStreamAt = lastPlayAt = Date.now(); dlYield('ström'); } return await proxy.handle(req, res, px[1], catalog.ua(), ingressBase(req)); }
+    if (px && (req.method === 'GET' || req.method === 'HEAD')) { if (proxy.isAllowed(proxy.untoken(px[1]))) { lastStreamAt = lastPlayAt = Date.now(); dlYield('ström', px[1]); } return await proxy.handle(req, res, px[1], catalog.ua(), ingressBase(req)); }
     for (const r of routes) {
       if (r.method !== req.method && !(r.method === 'GET' && req.method === 'HEAD')) continue;
       const m = r.re.exec(pathname);
@@ -2605,4 +2672,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { store.flush(); 
 
 if (require.main === module) start();
 
-module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = 0; ff.stopAll(); } };
+module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); cancelPrep(); ff.stopAll(); } };

@@ -184,7 +184,7 @@
     avatar.innerHTML = NS.avatarSvg(p);
     // the phone: a small mark and the page's name, as the phone apps do
     this.mTitle = h('span', { class: 'm-title', text: 'Hem' });
-    var mBrand = btn('m-brand', [h('span', { class: 'm-mark', text: (appName.charAt(0) || 'N').toUpperCase() }), this.mTitle], function () { self.navTo('home'); }, { 'aria-label': appName });
+    var mBrand = btn('m-brand', [h('span', { class: 'm-mark' }, NS.nMark()), this.mTitle], function () { self.navTo('home'); }, { 'aria-label': appName });
     this.header.appendChild(h('div', { class: 'brand-group' }, [logo, mBrand, this.nav]));
     this.header.appendChild(h('div', { class: 'header-actions' }, [this.searchBox, this.clockEl, this.airBtn, avatar]));
     // under the header: the page's name and its categories (computer, iPad, TV) / quick choices (phone)
@@ -199,6 +199,7 @@
     this.main.addEventListener('scroll', function () {
       var y = self.main.scrollTop;
       self.header.classList.toggle('scrolled', y > 24);
+      if (y > 400 && self.heroTr && !self.modalItem) NS.trailer.stop(self.heroTr.bg);
       // the phone's chips go away while scrolling down and come back on the way up
       if (Math.abs(y - lastY) > 6) { self.chips.classList.toggle('away', y > 60 && y > lastY); lastY = y; }
     }, { passive: true });
@@ -214,6 +215,8 @@
     this.modal = h('div', { class: 'detail-modal', role: 'dialog', 'aria-modal': 'true' });
     this.modalBg.appendChild(this.modal);
     this.modalBg.addEventListener('click', function (e) { if (e.target === self.modalBg) self.closeModal(); });
+    // scrolled down to the episodes: the trailer is out of sight, so it ends (and is not heard)
+    this.modal.addEventListener('scroll', function () { if (self.artEl && self.modal.scrollTop > self.artEl.clientHeight) NS.trailer.stop(self.artEl); }, { passive: true });
 
     this.el.appendChild(this.side);
     this.el.appendChild(this.main);
@@ -249,7 +252,7 @@
   };
 
   /** All the categories of films or series, in a list over the page (finger, mouse and remote alike). */
-  Stream.prototype.pickCat = function (type, cats) {
+  Stream.prototype.pickCat = function (type, cats, pick, on) {
     var self = this;
     if (!cats || !cats.length) return;
     var list = h('div', { class: 'cat-list' });
@@ -260,11 +263,13 @@
     bg.addEventListener('click', function (e) { if (e.target === bg || e.target === list) close(); });
     var mixed = type === 'home';
     cats.forEach(function (c) {
-      list.appendChild(btn('cat-item', niceCat(c.label) + (mixed ? (c.type === 'series' ? '  · serier' : '  · filmer') : ''), function () { close(); NS.router.push(new NS.Grid(c.type, c.id, niceCat(c.label))); }));
+      list.appendChild(btn('cat-item', niceCat(c.label) + (mixed ? (c.type === 'series' ? '  · serier' : '  · filmer') : ''), function () { close(); if (pick) pick(c.id); else NS.router.push(new NS.Grid(c.type, c.id, niceCat(c.label))); }));
+      if (on && c.id === on) list.lastChild.classList.add('on');
     });
     bg.appendChild(btn('cat-close', '✕', close, { 'aria-label': 'Stäng' }));
     this.el.appendChild(bg);
-    var first = list.querySelector('[data-f]');
+    var here = list.querySelector('.on'), first = here || list.querySelector('[data-f]');
+    if (here) here.scrollIntoView({ block: 'center' });
     if (first && (this.tv || this._keys)) this.focusEl(first, true);
   };
 
@@ -308,6 +313,9 @@
     var self = this;
     if (page === 'movies') page = 'movie';
     this.page = page;
+    clearTimeout(this._heroT);
+    if (this.heroTr) NS.trailer.stop(this.heroTr.bg);
+    this.heroTr = null;
     this.markTab(page);
     var tok = this._tok = {};
     if (page === 'search') { this.renderSearch(null, this.searchInput.value); if (this.searchInput.value) this.search(this.searchInput.value); return Promise.resolve(); }
@@ -352,11 +360,24 @@
       if (pick) hero = this.titleHero(pick);
     }
     if (hero) this.view.appendChild(hero);
+    this.heroTr = hero && hero._trailer || null;
+    this.heroTrailer();
     var box = h('div', { class: 'rows-container' + (hero ? '' : ' flat') });
     rows.forEach(function (r) { box.appendChild(self.row(r)); });
     if (!rows.length && !hero) box.appendChild(h('div', { class: 'epg-section' }, h('p', { class: 'empty', text: this.page === 'home' ? 'Utbudet laddas fortfarande, eller så är alla kategorier dolda.' : 'Inget att visa här.' })));
     this.view.appendChild(box);
     this.paintLive();
+  };
+
+  /** The trailer of the billboard's title, by itself, in its backdrop (not on the phone: a poster is there). Stops when scrolled past. */
+  Stream.prototype.heroTrailer = function () {
+    var self = this, x = this.heroTr;
+    clearTimeout(this._heroT);
+    if (!x) return;
+    this._heroT = setTimeout(function () {
+      if (self.heroTr !== x || NS.router.top() !== self || self.modalItem || self._air || !x.bg.clientWidth || self.main.scrollTop > 200) return;
+      NS.trailer.start(x.it, x.bg);
+    }, 2000);
   };
 
   /** The billboard: a film or series, its backdrop behind, its text fetched when it comes. */
@@ -383,7 +404,7 @@
       var meta = function () { return h('div', { class: 'hero-meta' }, compact([ratingEl(d), yearOf(d) ? h('span', { text: yearOf(d) }) : null, d.age ? h('span', { class: 'age-badge', text: d.age }) : null, d.dur ? h('span', { text: durText(d.dur) }) : null, d.q ? h('span', { class: 'age-badge', text: d.q }) : null, d.g ? h('span', { text: String(d.g).split(',').slice(0, 2).join(' • ') }) : null])); };
       var inList = NS.inList(d.k);
       content.innerHTML = '';
-      content.appendChild(h('div', { class: 'hero-badge' }, [h('span', { class: 'n-mark', text: 'N' }), kind === 'Serie' ? 'Serie' : 'Utvald film']));
+      content.appendChild(h('div', { class: 'hero-badge' }, [NS.nMark(), kind === 'Serie' ? 'Serie' : 'Utvald film']));
       content.appendChild(h('h1', { class: 'hero-title', text: d.n }));
       content.appendChild(meta());
       if (d.p) content.appendChild(h('p', { class: 'hero-desc', text: d.p }));
@@ -391,8 +412,9 @@
         btn('btn-play', [svgIcon('play'), progressOf(d) ? 'Fortsätt' : 'Spela'], function () { self.play(d); }),
         btn('btn-info', [svgIcon('info'), 'Mer info'], function () { self.openDetail(d); })
       ]));
+      NS.trailer.tvButton();
       card.innerHTML = '';
-      card.appendChild(h('div', { class: 'hero-badge' }, [h('span', { class: 'n-mark', text: 'N' }), kind]));
+      card.appendChild(h('div', { class: 'hero-badge' }, [NS.nMark(), kind]));
       card.appendChild(h('h1', { class: 'hero-title', text: d.n }));
       card.appendChild(meta());
       if (newLabel(d)) card.appendChild(h('div', { class: 'hero-note', text: newLabel(d) }));
@@ -402,6 +424,7 @@
       ]));
     };
     paint(it);
+    sec._trailer = { it: it, bg: bg };
     if (it.t === 'movie' || it.t === 'series') NS.infoFor(it).then(function (info) { if (sec.isConnected !== false) paint(Object.assign({}, it, info)); }).catch(function () {});
     return sec;
   };
@@ -585,7 +608,8 @@
   Stream.prototype.renderLive = function (res) {
     var self = this;
     this.view.innerHTML = '';
-    var rows = (res.rows || []).filter(function (r) { return r.items && r.items.length; });
+    // the server sends the channels of the first categories only: the others have a total, and are fetched when chosen
+    var rows = (res.rows || []).filter(function (r) { return r.items && (r.items.length || (r.cat && r.total)); });
     var matchRow = rows.filter(function (r) { return r.id === 'matches'; })[0];
     var cats = rows.filter(function (r) { return r.id !== 'matches'; });
     var key = NS.pkey('ns2LiveCat');
@@ -595,19 +619,38 @@
     this.paintNav('live');
     var sec = h('section', { class: 'epg-section' });
     var pills = h('div', { class: 'epg-pills' });
+    var goCat = function (id) { self.liveCat = id; NS.store.set(key, id); self.renderLive(res); var a = self.view.querySelector('.epg-pill.active'); if (a) { try { a.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { /* old browser */ } if (self.tv || self._keys) self.focusEl(a, true); } };
+    // hundreds of categories: all of them in one list as well
+    // (beside the scrolling row, never over it: the remote walks through the row)
+    var bar = h('div', { class: 'epg-bar' });
+    if (cats.length > 4) bar.appendChild(btn('epg-pill all', ['Alla kategorier', h('span', { class: 'chev', text: ' ▾' })], function () { self.pickCat('live', cats.map(function (r) { return { id: r.id, label: r.title }; }), goCat, cur && cur.id); }));
     cats.forEach(function (r) {
-      var b = btn('epg-pill' + (r === cur ? ' active' : ''), niceCat(r.title), function () { self.liveCat = r.id; NS.store.set(key, r.id); self.renderLive(res); var a = self.view.querySelector('.epg-pill.active'); if (a && (self.tv || self._keys)) self.focusEl(a, true); });
+      var b = btn('epg-pill' + (r === cur ? ' active' : ''), niceCat(r.title), function () { goCat(r.id); });
       pills.appendChild(b);
     });
     sec.appendChild(h('div', { class: 'epg-header' }, [
       h('div', {}, [h('h1', { text: 'Live-tv' }), h('p', { text: 'Kanalerna och vad som går nu' })]),
       h('div', { style: 'display:flex;gap:10px;align-items:center;flex-wrap:wrap' }, [btn('btn-info', [svgIcon('guide'), 'Tv-guide'], function () { NS.router.push(new NS.Guide({ cat: cur && cur.cat })); })])
     ]));
-    sec.appendChild(pills);
+    bar.appendChild(pills);
+    sec.appendChild(bar);
     if (matchRow) { var mr = this.row(matchRow); mr.className += ' in-sec'; sec.appendChild(mr); }
     var grid = h('div', { class: 'epg-grid', style: 'margin-top:18px' });
     var items = cur ? cur.items : [];
     var all = cur && cur.total > items.length;
+    if (cur && !items.length) {
+      grid.appendChild(h('div', { class: 'spinner' }));
+      NS.api.list('live', cur.cat, 0, 40).then(function (r) {
+        cur.items = r.items || [];
+        if (!cur.items.length) cur.total = 0;
+        if (self.liveCat !== cur.id || !grid.isConnected) return;
+        var a = document.activeElement, back = a && a.classList && a.classList.contains('epg-pill');
+        var x = pills.scrollLeft;
+        self.renderLive(res);
+        var np = self.view.querySelector('.epg-pills'); if (np) np.scrollLeft = x;
+        var act = self.view.querySelector('.epg-pill.active'); if (back && act && (self.tv || self._keys)) self.focusEl(act, true);
+      }).catch(function () { grid.innerHTML = ''; grid.appendChild(btn('btn-info', 'Försök igen', function () { self.renderLive(res); })); });
+    }
     items.forEach(function (ch) { grid.appendChild(self.chRow(ch, function () { NS.playItem(ch, { list: items, cat: cur.cat || null }); })); });
     sec.appendChild(grid);
     if (all) sec.appendChild(h('div', { style: 'margin-top:18px' }, btn('btn-info', 'Alla ' + cur.total + ' kanaler ›', function () { NS.router.push(new NS.Grid('live', cur.cat, niceCat(cur.title))); })));
@@ -731,27 +774,40 @@
     this.modal.scrollTop = 0;
     this.modalBg.classList.add('open');
     this.modalItem = it;
+    if (NS.preview && NS.preview.stop) NS.preview.stop(); // the page behind: quiet, and off the provider's connection
+    this.artEl = h('div', { class: 'mh-art' });
+    this.heroEl = h('div', { class: 'modal-hero' }, this.artEl); // stays through every repaint: the trailer in it goes on
+    this.modal.appendChild(this.heroEl);
     this.paintDetail(it, null);
-    NS.infoFor(it).then(function (info) { if (self.modalItem === it) self.paintDetail(it, info); }).catch(function () { /* keep what the list had */ });
+    NS.trailer.start(it, this.artEl);
+    var warm = function (d) {
+      var v = d.t === 'movie' ? NS.bestVersion(d.versions) : null;
+      var e = d.t === 'movie' ? Object.assign({}, d, v && v.id !== d.id ? { vid: v.id, ext: v.ext || d.ext } : {}) : self.nextEpisode(d);
+      if (e) NS.warm(d.t === 'movie' ? e : Object.assign({}, e, { t: 'episode' }), NS.resumePos(e));
+    };
+    NS.infoFor(it).then(function (info) { if (self.modalItem === it) { self.paintDetail(it, info); warm(Object.assign({}, it, info)); } }).catch(function () { /* keep what the list had */ });
   };
   Stream.prototype.paintDetail = function (it, info) {
     var self = this;
     var d = info ? Object.assign({}, it, info) : it;
     var keepScroll = this.modal.scrollTop;
-    this.modal.innerHTML = '';
-    this.modal.appendChild(btn('modal-close', '×', function () { self.closeModal(); }, { 'aria-label': 'Stäng' }));
+    var hero = this.heroEl;
+    Array.prototype.slice.call(this.modal.children).forEach(function (x) { if (x !== hero) x.remove(); });
+    this.modal.insertBefore(btn('modal-close', '×', function () { self.closeModal(); }, { 'aria-label': 'Stäng' }), hero);
     var art = d.bd || d.img || '';
     var inList = NS.inList(d.k);
     var pct = progressOf(d);
     var heroBtns = [
-      btn('btn-play', [svgIcon('play'), d.t === 'series' ? 'Spela' : pct ? 'Fortsätt' : 'Spela'], function () { self.closeModal(); self.play(d); }),
+      btn('btn-play', [svgIcon('play'), d.t === 'series' ? 'Spela' : pct ? 'Fortsätt' : 'Spela'], function () { self.closeModal(true); self.play(d); }),
       btn('btn-info', [svgIcon(inList ? 'check' : 'plus'), inList ? 'I min lista' : 'Min lista'], function () { NS.toggleList(d).then(function () { self.paintDetail(it, info); }); })
     ];
-    if (pct && d.t === 'movie') heroBtns.splice(1, 0, btn('btn-info', [svgIcon('restart'), 'Från början'], function () { self.closeModal(); NS.playItem(d, { start: 0 }); }));
+    if (pct && d.t === 'movie') heroBtns.splice(1, 0, btn('btn-info', [svgIcon('restart'), 'Från början'], function () { self.closeModal(true); NS.playItem(d, { start: 0 }); }));
     // everything else the classic page has (versions, download, trailer, actors, rating): one step away
     heroBtns.push(btn('btn-info', [svgIcon('more'), 'Mer'], function () { self.closeModal(); NS.router.push(new NS.Detail(it)); }));
-    this.modal.appendChild(h('div', { class: 'modal-hero', style: art ? 'background-image:url("' + String(art).replace(/"/g, '%22') + '")' : '' },
-      h('div', { class: 'modal-hero-content' }, [h('h2', { text: d.n }), h('div', { class: 'hero-buttons' }, heroBtns)])));
+    if (art) this.artEl.style.backgroundImage = 'url("' + String(art).replace(/"/g, '%22') + '")';
+    var old = hero.querySelector('.modal-hero-content');
+    if (old) old.remove();
+    hero.appendChild(h('div', { class: 'modal-hero-content' }, [h('h2', { text: d.n }), h('div', { class: 'hero-buttons' }, heroBtns)]));
     var body = h('div', { class: 'modal-body' });
     var facts = compact([
       d.g ? h('div', {}, [h('b', { text: 'Genre: ' }), d.g]) : null,
@@ -769,6 +825,7 @@
     ]));
     if (d.seasons && d.seasons.length) body.appendChild(this.episodes(d));
     this.modal.appendChild(body);
+    NS.trailer.tvButton();
     this.modal.scrollTop = keepScroll;
     if (this.tv || this._keys) {
       var f = this.modal.querySelector('.btn-play');
@@ -802,12 +859,15 @@
         h('div', { class: 'ep-num', text: seen ? '✓' : String(ep.ep || '') }),
         thumb,
         h('div', { class: 'ep-text' }, [h('div', { class: 'ep-line' }, [h('span', { text: ep.n || ('Avsnitt ' + ep.ep) }), h('span', { text: ep.dur ? durText(ep.dur) : '' })]), ep.p ? h('p', { text: ep.p }) : null].filter(Boolean))
-      ], function () { self.closeModal(); NS.playItem(Object.assign({}, ep, { sn: d.n, bd: d.bd }), { start: NS.resumePos(ep) }); }));
+      ], function () { self.closeModal(true); NS.playItem(Object.assign({}, ep, { sn: d.n, bd: d.bd }), { start: NS.resumePos(ep) }); }));
     });
     return box;
   };
-  Stream.prototype.closeModal = function () {
+  Stream.prototype.closeModal = function (played) {
     if (!this.modalBg.classList.contains('open')) return false;
+    NS.trailer.stop();
+    NS.cool(played);
+    this.heroEl = null;
     this.modalBg.classList.remove('open');
     this.modal.innerHTML = '';
     this.modalItem = null;
@@ -860,7 +920,7 @@
     var kids = !!(NS.profile && NS.profile.kids);
     var items = [
       { label: 'Byt profil', icon: 'user', value: 'profiles' },
-      NS.canEmoji() ? { label: 'Välj emoji', icon: 'smile', value: 'emoji' } : null,
+      { label: 'Välj profilbild', icon: 'smile', value: 'avatar' },
       kids ? null : { label: 'Favoritlag', icon: 'star', value: 'team' },
       { label: 'Tv-guide', icon: 'guide', value: 'guide' },
       NS.openDownloads ? { label: 'Nedladdningar', icon: 'download', value: 'downloads' } : null,
@@ -869,7 +929,7 @@
     ].filter(Boolean);
     NS.menu((NS.profile && NS.profile.name) || 'Profil', items).then(function (v) {
       if (v === 'profiles') NS.router.push(new NS.Profiles(NS.status.profiles, true));
-      else if (v === 'emoji') NS.pickEmoji(NS.profile);
+      else if (v === 'avatar') NS.pickAvatar(NS.profile);
       else if (v === 'guide') NS.router.push(new NS.Guide());
       else if (v === 'downloads') NS.openDownloads();
       else if (v === 'settings') NS.router.push(NS.touch && NS.MMe ? new NS.MMe() : new NS.Settings());
@@ -1060,10 +1120,11 @@
       });
     } else if (!first) {
       this.paintLive();
+      this.heroTrailer();
       if (this._focus && (this.tv || this._keys)) this.focusEl(this._focus, true);
     }
   };
-  Stream.prototype.deactivate = function () { clearInterval(this._clk); clearInterval(this._live); clearInterval(this._sportT); };
+  Stream.prototype.deactivate = function () { clearTimeout(this._heroT); NS.trailer.stop(); clearInterval(this._clk); clearInterval(this._live); clearInterval(this._sportT); };
   Stream.prototype.destroy = function () {
     this.deactivate();
     document.removeEventListener('nsk-epg', this._epg);

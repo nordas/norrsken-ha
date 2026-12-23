@@ -10,7 +10,7 @@ Adresserna gäller så länge Home Assistant har IP-adressen 192.168.85.51. Ge d
 ## Kom igång
 
 1. Öppna inställningarna i mobilen och fyll i uppgifterna från din IPTV-leverantör (Xtream Codes eller M3U-länk). Tryck *Testa anslutningen* och sedan *Spara och hämta utbudet*.
-2. Bocka ur kategorier du inte vill se och lägg upp profiler. Profilbilden kan vara en emoji: välj den här, eller i appen under profilbilden → **Välj emoji**.
+2. Bocka ur kategorier du inte vill se och lägg upp profiler. Profilbilden väljer du i appen, med pennan vid profilen på första sidan: 300 figurer, djur, hjältar och robotar, eller en egen emoji.
 3. Lägg in tv-appens adress i Titan OS Partner Portal (DevView → Sandbox), para tv:n med koden i DevView-appen och starta Norrsken.
 
 ## Om något inte fungerar

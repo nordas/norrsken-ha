@@ -1,4 +1,13 @@
-# Norrsken – överlämning (1.22.0, 23 dec 2026)
+# Norrsken – överlämning (1.23.0, 24 dec 2026)
+
+## Nytt i 1.23.0: filmer som inte startade, alla kanalkategorier, trailers och profilbilder
+- **"Det går inte att spela upp" på alla filmer:** vid start kördes `ffmpeg -version` med 5 s gräns. Gick starten segt sparades "saknas" tills nästa omstart. `ff.has()` letar nu efter programmen utan att köra dem och sparar aldrig ett nej. Spelarens fel loggas (`FEL: …`).
+- Leverantören nekar: konverteringen försöker upp till fyra gånger till (0,7–5 s emellan).
+- **Snabbare start:** medan en titels sida är öppen läser servern filmen och börjar konvertera den om skärmen kräver det (`NS.warm/cool`, `/api/prepare?warm=1`, `session.warm`). Det använder leverantörens enda anslutning, så det görs aldrig när något annat kan använda den (`providerBusy`) och allt annat avbryter det, även medan filen läses (`cancelPrep` i `dlYield`, `ff.stopWarmProbe`). Slutar när sidan stängs eller efter 60 s. Tester: test/warm.test.js, mot en låtsasleverantör som räknar anslutningar.
+- **Kanalkategorier:** `.m-chips` doldes även i den klassiska mobilvyn och tv-guiden, och Kanaler visade bara de kategorier vars kanaler skickats med (de sex första). Nu hämtas resten när man väljer dem, och "Alla kategorier" visar hela listan.
+- **Trailers** (`trailer.js`, `/api/trailer`): YouTubes spelare i filmens och seriens bild och på startsidan (inte på telefonens startsida). TMDB först (kräver TMDB-nyckel i /setup), sedan leverantörens egen. Ljud från start där webbläsaren tillåter det, annars ett tryck. Aldrig i barnprofil. Följer inställningen för förhandsvisningar.
+- 300 profilbilder (`dev/avatars/build.mjs`, `public/avatars`, licenser i LICENSE.txt), väljs med pennan på första sidan.
+- Inställningar går att lämna och får plats på telefonen. Rader går att dra i sidled med mus.
 
 ## Nytt i 1.22.0: emoji som profilbild, AirPlay och layout
 - Varje profil kan ha en emoji (`NS.pickEmoji`, `POST /api/profile/:id/emoji`, även i /setup). När man väljer profil glider bilden upp till sin plats på startsidan (`NS.enterProfile`, `NS.flyFrom`).

@@ -11,17 +11,25 @@ const { DEFAULT_UA, LRU } = require('./util');
  */
 const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const FP = process.env.FFPROBE_PATH || 'ffprobe';
-let available = null;
+let available = false;
 const probes = new LRU(300, 3600e3);
 const BROWSER_AUDIO = new Set(['aac', 'mp3', 'ac3', 'eac3']);
 const TEXT_SUBS = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text', 'microdvd', 'subviewer', 'subviewer1', 'sami', 'realtext', 'jacosub', 'mpl2', 'pjs', 'stl', 'vplayer']);
 
+/**
+ * Are ffmpeg and ffprobe installed? Looks for the programs, never runs them: on a server that is busy starting, running
+ * them took more than five seconds, that was taken for "not installed" until the next restart, and every film failed.
+ */
+function installed(cmd) {
+  const dirs = cmd.includes('/') ? [''] : String(process.env.PATH || '/usr/local/bin:/usr/bin:/bin').split(path.delimiter).filter(Boolean);
+  return dirs.some((d) => { try { const f = d ? path.join(d, cmd) : cmd; fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch (_) { return false; } });
+}
+let missAt = 0;
 function has() {
-  if (available === null) {
-    try {
-      available = spawnSync(FF, ['-version'], { timeout: 5000 }).status === 0 && spawnSync(FP, ['-version'], { timeout: 5000 }).status === 0;
-    } catch (_) { available = false; }
-  }
+  if (available) return true;
+  if (missAt && Date.now() - missAt < 5000) return false; // a "no" is never kept: looked up again
+  available = installed(FF) && installed(FP);
+  missAt = available ? 0 : Date.now();
   return available;
 }
 
@@ -36,14 +44,21 @@ function langName(code) { return LANGS[String(code || '').toLowerCase()] ?? Stri
 
 const probing = new Map();
 /** Read a file's streams. Concurrent calls for the same file share one ffprobe (providers often allow one connection). */
-function probe(url, ua) {
+function probe(url, ua, { warm = false } = {}) {
   const c = probes.get(url);
   if (c) return Promise.resolve(c);
-  if (probing.has(url)) return probing.get(url);
-  const pr = probeOnce(url, ua).finally(() => probing.delete(url));
-  probing.set(url, pr);
-  return pr;
+  const on = probing.get(url);
+  if (on) { if (!warm) on.warm = false; return on.pr; }
+  const e = { warm, kill: null, pr: null };
+  e.pr = probeOnce(url, ua, (kill) => { e.kill = kill; }).finally(() => { if (probing.get(url) === e) probing.delete(url); });
+  probing.set(url, e);
+  return e.pr;
 }
+/** End the reading of a file nobody waits for (only made ready): something else needs the provider's connection. */
+function stopWarmProbe(keepUrl) {
+  for (const [u, e] of [...probing]) if (e.warm && u !== keepUrl) { probing.delete(u); if (e.kill) e.kill(); }
+}
+function warmProbing() { for (const e of probing.values()) if (e.warm) return true; return false; }
 
 /** HDR kind of a video stream from ffprobe: 'Dolby Vision', 'HDR10', 'HLG' or ''. */
 function hdrOf(vs) {
@@ -59,7 +74,10 @@ function hdrOf(vs) {
 let bsfs = null;
 function hasBsf(name) {
   if (bsfs === null) {
-    try { bsfs = new Set(String(spawnSync(FF, ['-hide_banner', '-bsfs'], { timeout: 5000 }).stdout || '').split(/\s+/)); } catch (_) { bsfs = new Set(); }
+    let out = '';
+    try { out = String(spawnSync(FF, ['-hide_banner', '-bsfs'], { timeout: 5000 }).stdout || ''); } catch (_) { /* below */ }
+    if (!out) return false; // too slow just now: asked again for the next film
+    bsfs = new Set(out.split(/\s+/));
   }
   return bsfs.has(name);
 }
@@ -77,11 +95,12 @@ function aspectArgs(info, p) {
   return out;
 }
 
-function probeOnce(url, ua) {
+function probeOnce(url, ua, onKill) {
   return new Promise((resolve, reject) => {
     // only the start of the file: enough for codecs and tracks, and seconds faster on big MKVs over the internet
     const args = ['-v', 'error', '-probesize', '8M', '-analyzeduration', '4M', '-print_format', 'json', '-show_streams', '-show_format', '-user_agent', ua || DEFAULT_UA, '-rw_timeout', '15000000', url];
     const p = spawn(FP, args);
+    if (onKill) onKill(() => p.kill('SIGKILL'));
     let out = '';
     p.stdout.on('data', d => { out += d; });
     p.stderr.on('data', () => {});
@@ -264,7 +283,7 @@ function stopSession(s) {
 
 setInterval(() => {
   const now = Date.now();
-  for (const s of sessions.values()) if (now - s.last > 90e3) stopSession(s);
+  for (const s of sessions.values()) if (now - s.last > (s.warm ? 60e3 : 90e3)) stopSession(s);
 }, 15e3).unref();
 
 const segFile = (s, n) => path.join(s.dir, 's' + String(n).padStart(5, '0') + '.m4s');
@@ -321,15 +340,17 @@ function hlsSession(url, opts) {
   const { group, ss = 0, a = 0, safe = false, caps = {} } = opts;
   const key = group + '|' + Math.floor(ss) + '|' + a + '|' + (safe ? 's' : Object.keys(caps).sort().join(','));
   const s = sessions.get(key);
-  if (s && !s.dead) { s.last = Date.now(); return Promise.resolve(s); }
+  if (s && !s.dead) { s.last = Date.now(); if (!opts.warm) s.warm = false; return Promise.resolve(s); }
   // a second request for the same thing while the first is still being set up (hls.js retries, double taps)
-  if (starting.has(key)) return starting.get(key);
-  const pr = startSession(url, key, opts).finally(() => starting.delete(key));
-  starting.set(key, pr);
-  return pr;
+  const on = starting.get(key);
+  if (on && !on.dead) { if (!opts.warm) on.warm = false; return on.pr; }
+  const st = { group, warm: !!opts.warm, dead: false, pr: null };
+  st.pr = startSession(url, key, opts, st).finally(() => { if (starting.get(key) === st) starting.delete(key); });
+  starting.set(key, st);
+  return st.pr;
 }
 
-async function startSession(url, key, opts) {
+async function startSession(url, key, opts, st) {
   const { group, ss = 0, a = 0, ua, audioMode = 'auto', maxRes = 'orig', caps = {}, safe = false } = opts;
   let s;
   // the memory first: a film that can't start doesn't stop the one that plays (whose memory it takes over)
@@ -338,8 +359,10 @@ async function startSession(url, key, opts) {
   if (!sessions.size && freeBytes(HLS_ROOT) < LOW_ROOM * 2) throw new Error('För lite ledigt minne för att konvertera filmen');
   // the provider gives one connection: a new conversion ends every other one (another film, another device)
   for (const o of sessions.values()) stopSession(o);
+  for (const x of starting.values()) if (x !== st) x.dead = true;
   let info = null;
-  try { info = await probe(url, ua); } catch (_) { /* go blind */ }
+  try { info = await probe(url, ua, { warm: st.warm }); } catch (_) { /* go blind */ }
+  if (st.dead) throw new Error('Något annat började spela'); // it took the connection while the file was read
   const p = plan(info, safe ? {} : caps, { a, audioMode, maxRes: safe ? '1080' : maxRes });
   if (safe && !p.videoCopy) p.scale = true;
   for (const o of sessions.values()) stopSession(o); // started meanwhile (the probe takes a moment)
@@ -347,7 +370,7 @@ async function startSession(url, key, opts) {
   const dir = path.join(HLS_ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
   console.log('[remux]', info ? info.video + ' ' + (info.width ? info.width + 'x' : '') + info.height + 'p ' + (info.pix || '') + (info.sar && info.sar !== '1:1' ? ' sar ' + info.sar : '') + (info.hdr ? ' ' + info.hdr : '') + ' ' + (info.audio[a] || {}).codec : 'okänd fil', '→ bild', p.videoCopy ? 'orörd' : 'H.264' + (p.scale ? ' 1080p' : ''), '· ljud', p.audio.copy ? 'orört' : p.audio.codec + ' ' + p.audio.ch + 'ch', '· från', Math.floor(ss) + 's', '(HLS)');
-  s = { key, group, id, dir, proc: null, last: Date.now(), dead: false, err: '', done: false, tries: 0, ss: Math.max(0, +ss || 0), subs: textSubs(info).map(sb => sb.i) };
+  s = { key, group, id, dir, proc: null, last: Date.now(), dead: false, err: '', done: false, warm: st.warm, tries: 0, ss: Math.max(0, +ss || 0), subs: textSubs(info).map(sb => sb.i) };
   const start = () => {
     const proc = s.proc = spawn(FF, argsFor(info, p, url, ss, a, ua, dir));
     proc.stderr.on('data', d => { if (s.err.length < 3000) s.err += d; });
@@ -376,13 +399,14 @@ async function startSession(url, key, opts) {
     });
     proc.on('close', (code) => {
       if (s.dead) return;
-      // the provider answered with an error page (often: the previous stream's connection hadn't closed yet): try once more
+      // the provider answered with an error page (often: the previous stream's connection hadn't closed yet): a few more times,
+      // a little longer apart each time
       const nothing = !fs.existsSync(path.join(dir, 'init.mp4'));
-      if (code && code !== 255 && nothing && s.tries < 1) {
+      if (code && code !== 255 && nothing && s.tries < 4) {
         s.tries++;
         console.log('[remux] leverantören svarade inte med video – försöker igen');
         s.err = '';
-        setTimeout(() => { if (!s.dead) start(); }, 1500);
+        setTimeout(() => { if (!s.dead) start(); }, [700, 1500, 3000, 5000][s.tries - 1]);
         return;
       }
       s.done = true;
@@ -413,7 +437,7 @@ async function hlsPlaylist(s, prefix) {
     }
     if (s.done || s.dead) throw new Error(hideLinks(s.err.split('\n').filter(Boolean).slice(-1)[0]) || 'Konverteringen avbröts');
     if (Date.now() - t0 > 45000) throw new Error('Konverteringen kom inte igång');
-    await new Promise(ok => setTimeout(ok, 300));
+    await new Promise(ok => setTimeout(ok, 80));
   }
 }
 
@@ -431,9 +455,21 @@ function hlsFile(id, name) {
 }
 
 function activeSessions() { return sessions.size + starting.size; }
-function stopAll() { for (const o of sessions.values()) stopSession(o); }
+/** End every conversion, also those still being set up (they would open a connection later); keep: the title to leave alone. */
+function stopAll(keep) {
+  for (const o of sessions.values()) if (!keep || o.group !== keep) stopSession(o);
+  for (const x of starting.values()) if (!keep || x.group !== keep) x.dead = true;
+}
+/** End what was only made ready (nobody has asked for it yet). */
+function stopWarm(keep) {
+  for (const o of sessions.values()) if (o.warm && (!keep || o.group !== keep)) stopSession(o);
+  for (const x of starting.values()) if (x.warm && (!keep || x.group !== keep)) x.dead = true;
+}
 /** The player was closed: free the provider connection at once instead of after 90 s. */
-function stopGroup(group) { for (const o of sessions.values()) if (o.group === group) stopSession(o); }
+function stopGroup(group) {
+  for (const o of sessions.values()) if (o.group === group) stopSession(o);
+  for (const x of starting.values()) if (x.group === group) x.dead = true;
+}
 
 /** How a conversion keeps up: { speed: film seconds per second, out: seconds made, from: where what is kept begins } (newest session of the film). */
 function sessionStat(group) {
@@ -442,4 +478,4 @@ function sessionStat(group) {
   return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, stopWarmProbe, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };

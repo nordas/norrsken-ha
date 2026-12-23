@@ -263,7 +263,7 @@
     this.every(500, function () { if (self.cuSeek) self.cuCatch(); });
     this.every(15000, function () { self.saveProgress(); if (self.hls && self.airBase && !self.airNative) self.addAirSource(); });
     // tell the server something is playing (direct streams included): a match recording waits for it
-    this.every(60000, function () { if (!self.live && self.played && !self.suspended && !self.video.paused) NS.api.post('api/watching', { dl: !!self.downloaded }).then(function (r) { self.onWatching(r); }).catch(function () {}); });
+    this.every(60000, function () { if (!self.live && self.played && !self.suspended && !self.video.paused) NS.api.post('api/watching', { dl: !!self.downloaded, dev: NS.dev }).then(function (r) { self.onWatching(r); }).catch(function () {}); });
     // watching the channel the favourite's match is about to start on: the server records it, and this player
     // switches to the recording's live edge (same picture, but "from the start" works and only one connection is used)
     // (on an account with one connection a device that plays straight from the provider asks more often: another one
@@ -2631,6 +2631,8 @@
   /* ------------------------------------------------------------ errors */
   Player.prototype.showError = function (why) {
     var self = this;
+    var es = this.sources && this.sources[this.si];
+    NS.diag('FEL: ' + (why || 'okänt') + ' · ' + (this.item && this.item.t || '') + (this.item && this.item.ext ? ' .' + this.item.ext : '') + ' · ' + (es ? es.kind + (es.direct ? ' direkt' : ' via servern') : 'ingen källa') + (this.media ? ' · ' + (this.media.v || '') + ' ' + (this.media.h || '') + 'p ' + (this.media.a || '') : ' · filen gick inte att läsa på servern'));
     this.errShown = true;
     this.airEnd();
     clearTimeout(this.lpT);

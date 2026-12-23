@@ -70,6 +70,9 @@ input:focus, select:focus { border-color: var(--violett); }
 .sw input:checked + i { background: var(--gron); }
 .sw input:checked + i::after { transform: translateX(20px); background: var(--natt); }
 .prof { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.home { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: var(--is); font-weight: 700; text-decoration: none; }
+.home svg { width: 22px; height: 22px; }
+.prof .av img { width: 100%; height: 100%; border-radius: inherit; display: block; }
 .prof .av { width: 48px; height: 48px; border-radius: 12px; border: 0; flex: none; font: inherit; font-weight: 800; font-size: 20px; color: var(--natt); cursor: pointer; }
 .prof input[type=text] { flex: 1; min-width: 0; }
 .prof input.emo { flex: 0 0 52px; width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
@@ -108,6 +111,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
 </head>
 <body>
 <main>
+  <a class="home" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Tillbaka till Norrsken</a>
   <header>
     <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3 17c3-8 6-11 9-11s6 3 9 11" stroke="#4ff0b4" stroke-width="2.4"/><path d="M6 19c2-5 4-7 6-7s4 2 6 7" stroke="#8f7bff" stroke-width="1.6"/></svg>
     <h1 id="appTitle">Norrsken</h1>
@@ -337,15 +341,17 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
       var row = document.createElement('div');
       row.className = 'prof';
       var av = document.createElement('button');
-      av.type = 'button'; av.className = 'av'; av.style.background = p.color; av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase();
+      av.type = 'button'; av.className = 'av'; av.style.background = p.color;
+      var face = function () { av.textContent = p.avatar ? '' : p.emoji || (p.name || '?').charAt(0).toUpperCase(); if (p.avatar) { var im = document.createElement('img'); im.alt = ''; im.src = 'avatars/' + p.avatar + '.svg'; av.appendChild(im); } };
+      face();
       av.title = 'Byt färg';
       av.onclick = function () { p.color = COLORS[(COLORS.indexOf(p.color) + 1) % COLORS.length]; renderProfiles(); };
       var name = document.createElement('input');
       name.type = 'text'; name.value = p.name; name.maxLength = 24; name.placeholder = 'Namn';
-      name.oninput = function () { p.name = name.value; av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase(); };
+      name.oninput = function () { p.name = name.value; face(); };
       var emo = document.createElement('input');
       emo.type = 'text'; emo.className = 'emo'; emo.value = p.emoji || ''; emo.maxLength = 40; emo.placeholder = '🙂'; emo.title = 'Emoji (lämna tomt för profilens ansikte)'; emo.setAttribute('aria-label', 'Emoji');
-      emo.oninput = function () { p.emoji = emo.value.trim(); av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase(); };
+      emo.oninput = function () { p.emoji = emo.value.trim(); p.avatar = ''; face(); };
       var kid = document.createElement('label');
       kid.className = 'kid';
       kid.innerHTML = '<span class="sw"><input type="checkbox"' + (p.kids ? ' checked' : '') + '><i></i></span>Barn';
@@ -390,7 +396,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
       xtream: { server: $('xServer').value.trim(), username: $('xUser').value.trim(), password: $('xPass').value },
       m3u: { url: $('mUrl').value.trim(), epgUrl: $('mEpg').value.trim() },
       // the PIN is only sent when it was changed here; otherwise the server keeps the old one
-      profiles: profiles.filter(function (p) { return p.name.trim(); }).map(function (p) { var o = { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: p.kids }; if (p.pin !== undefined) o.pin = p.pin; return o; }),
+      profiles: profiles.filter(function (p) { return p.name.trim(); }).map(function (p) { var o = { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', avatar: p.avatar || '', kids: p.kids }; if (p.pin !== undefined) o.pin = p.pin; return o; }),
       options: {
         appName: $('appName').value.trim(), hideAdult: $('hideAdult').checked, cleanNames: $('cleanNames').checked,
         liveFormat: $('liveFormat').value, maxRes: $('maxRes').value, previews: $('previews').value, directPlay: $('directPlay').value, audioMode: $('audioMode').value, userAgent: $('ua').value.trim(),
@@ -571,7 +577,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
     $('tmdbKey').value = '';
     $('tmdbKey').dataset.saved = o.tmdbKey ? '1' : '';
     $('tmdbKey').placeholder = o.tmdbKey ? 'En nyckel är sparad – lämna tomt för att behålla den' : 'API-nyckel eller läsnyckel';
-    profiles = (cfg.profiles || []).map(function (p) { return { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: p.kids, hasPin: p.hasPin }; });
+    profiles = (cfg.profiles || []).map(function (p) { return { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', avatar: p.avatar || '', kids: p.kids, hasPin: p.hasPin }; });
     renderProfiles();
     setSource(cfg.source || 'xtream');
   }

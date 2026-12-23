@@ -286,6 +286,8 @@
       var chips = h('div', { class: 'm-chips m-live-cats' });
       var list = h('div', { class: 'm-chlist' });
       var spot = h('div');
+      var catbar = h('div', { class: 'm-catbar' }, chips); // the button beside the scrolling row, never over it
+      self.body.appendChild(catbar);
       self.body.appendChild(spot);
       NS.api.get('api/sport').then(function (r) {
         if (tok !== self._tok) return;
@@ -293,7 +295,6 @@
         var ml = matchList((r.upcoming || []).filter(function (m) { return !(r.match && r.match.ch && m.s === r.match.s && m.title === r.match.title); })); // the one in the card above is not listed again
         if (ml) spot.appendChild(ml);
       }).catch(function () {});
-      self.body.appendChild(chips);
       self.body.appendChild(list);
       var show = function (id) {
         cur = id;
@@ -313,8 +314,13 @@
           NS.needEpg(items.slice(0, 80).map(function (x) { return x.id; }));
         }).catch(function () { list.innerHTML = ''; });
       };
-      cats.forEach(function (c) { var b = h('button', { class: 'm-chip', onclick: function () { show(c.id); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } }, c.name); b._id = c.id; chips.appendChild(b); });
-      if (cur) show(cur);
+      var center = function (id) { Array.prototype.forEach.call(chips.children, function (b) { if (b._id === id) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }); };
+      // hundreds of categories: all of them in one list as well
+      if (cats.length > 5) catbar.insertBefore(h('button', { class: 'm-chip all', onclick: function () {
+        NS.menu('Kategorier', cats.map(function (c) { return { label: c.name, value: c.id, on: c.id === cur }; })).then(function (id) { if (id) { show(id); center(id); } });
+      } }, 'Alla ▾'), chips);
+      cats.forEach(function (c) { var b = h('button', { class: 'm-chip', onclick: function () { show(c.id); center(c.id); } }, c.name); b._id = c.id; chips.appendChild(b); });
+      if (cur) { show(cur); center(cur); }
     }).catch(function () { self.body.innerHTML = ''; });
   };
   var chanRows = {};
@@ -529,7 +535,7 @@
     el.addEventListener('click', function (e) {
       e.stopPropagation();
       var x = NS.dl.get(kind, extraFn().id);
-      if (NS.preview && NS.preview.stop) NS.preview.stop(); // the trailer holds the provider's connection
+      NS.preview.stop(); NS.trailer.stop(); // one at a time
       if (x && x.status === 'error') NS.dl.retry(x); else NS.dl.tap(it, extraFn());
     });
     paint();
@@ -579,7 +585,9 @@
     var d = this.data();
     var t = d.t === 'series' ? this.target() : null;
     if (d.t === 'series' && !t) return;
-    NS.preview.start(t ? Object.assign({}, t, { t: 'episode' }) : d, this.art, { delay: 1800 });
+    var self = this, e = t ? Object.assign({}, t, { t: 'episode' }) : d;
+    NS.warm(this.ver && !t ? Object.assign({}, d, { vid: this.ver.id, ext: this.ver.ext || d.ext }) : e, NS.resumePos(e));
+    NS.trailer.start(d, this.art, function () { if (NS.router.top() !== self) return; NS.cool(); NS.preview.start(e, self.art, { delay: 600 }); }); // no trailer: a piece of the film itself, which needs the connection
   };
 
   MDetail.prototype.target = function () {
@@ -725,8 +733,8 @@
     restoreY(this);
     NS.loadState().then(function () { self.render(); self.preview(); });
   };
-  MDetail.prototype.deactivate = function () { saveY(this); NS.preview.stop(); };
-  MDetail.prototype.destroy = function () { NS.preview.stop(); if (this._unDl) this._unDl(); window.removeEventListener('scroll', this._onScroll); };
+  MDetail.prototype.deactivate = function () { saveY(this); NS.preview.stop(); NS.trailer.stop(); NS.cool(NS.warmKeep); };
+  MDetail.prototype.destroy = function () { NS.preview.stop(); NS.trailer.stop(); NS.cool(); if (this._unDl) this._unDl(); window.removeEventListener('scroll', this._onScroll); };
 
   /* ---------------------------------------------------------------- search */
   function MSearch() {
@@ -861,8 +869,8 @@
     var body = h('div', { class: 'm-body' });
     this.el.appendChild(body);
     this.el.appendChild(tabbar('me'));
-    var meAv = h('button', { class: 'm-prof-av big pav', 'data-p': p.id, 'aria-label': 'Välj emoji', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
-    var choose = function () { NS.pickEmoji(p); };
+    var meAv = h('button', { class: 'm-prof-av big pav', 'data-p': p.id, 'aria-label': 'Välj profilbild', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
+    var choose = function () { NS.pickAvatar(p); };
     body.appendChild(h('div', { class: 'm-me' }, [meAv, h('h2', { text: p.name })]));
     var list = h('div', { class: 'm-profiles' });
     ((NS.status && NS.status.profiles) || []).forEach(function (q) {
@@ -884,7 +892,7 @@
     NS.dl.refresh().then(paintDlV);
     var paintSet = function () { teamV.textContent = NS.teamNames(); subV.textContent = NS.pref('sub') ? NS.langName(NS.pref('sub')) : 'Av'; };
     body.appendChild(h('div', { class: 'm-sets' }, [
-      h('button', { class: 'm-set', onclick: function () { choose(); } }, [NS.icon('smile'), h('span', { text: 'Välj emoji' }), h('span', { class: 'm-set-v' }), NS.icon('right')]),
+      h('button', { class: 'm-set', onclick: function () { choose(); } }, [NS.icon('smile'), h('span', { text: 'Välj profilbild' }), h('span', { class: 'm-set-v' }), NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('star'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickSubLang().then(function (ch) { if (ch) paintSet(); }); } }, [NS.icon('sub'), h('span', { text: 'Undertexter' }), subV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.router.push(new MDownloads()); } }, [NS.icon('download'), h('span', { text: 'Nedladdningar' }), dlV, NS.icon('right')])
