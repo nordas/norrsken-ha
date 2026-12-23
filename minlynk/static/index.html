@@ -22,7 +22,7 @@ header .logo{height:24px;display:block;margin:0 auto}:root[data-theme=dark] head
 .lined{border-bottom:1px solid var(--line)}
 .tab{display:none;padding:0 12px}.tab.on{display:block}
 #home{padding:0 17px}
-#photo{display:block;width:110%;aspect-ratio:329/200;object-fit:contain;margin:26px 0 12px -5%;filter:drop-shadow(0 16px 16px #0007)}
+#photo{display:block;width:110%;aspect-ratio:329/200;object-fit:contain;margin:26px 0 12px -5%}
 .name{font-size:62px;font-weight:700;letter-spacing:-1px;line-height:1;margin-top:8px}
 .state{display:flex;gap:7px;align-items:center;font-size:17px;color:var(--mut);margin-top:12px}.state svg.i{width:17px;height:17px}
 .power{display:flex;justify-content:space-between;margin-top:24px;font-size:16px}
@@ -92,7 +92,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 </style></head><body>
 <header><button class="ic" id="left"></button><div><b id="title"></b><div class="mut" id="subtitle"></div></div><button class="ic" id="right"></button><button class="ic" id="right2" hidden></button></header>
 <main class="tab on" id="home">
-<img id="photo" src="img/hero.png" alt="Din Lynk &amp; Co 01">
+<img id="photo" src="img/bil.png" alt="Din Lynk &amp; Co 01">
 <div class="name">01</div><div class="state"><span id="sub">Hämtar…</span><span id="subi"></span></div>
 <div class="power"><span><span style="color:var(--mut)"><span id="chs">Laddning</span> •</span> <span id="soc">–</span> <i data-i="batt"></i></span><span><i data-i="plug"></i> <span id="er">– km</span></span></div><div class="bar"><div id="fill"></div></div>
 <div class="round">
@@ -113,7 +113,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <h2>Händelser</h2><div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
 <main class="tab" id="map"></main>
 <main class="tab" id="info">
-<div class="side"><img src="img/hero.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
+<div class="side"><img src="img/bil.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
 <div id="cards"></div>
 <details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
 <section class="box"><b>Bilens mjukvara</b><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
