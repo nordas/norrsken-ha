@@ -377,3 +377,13 @@ def test_places_round_position_widen_and_cache(monkeypatch):
         await c.get(url)
         assert len(asked) == 2
     with_app(t)
+
+def test_slow_old_service_does_not_block_status(monkeypatch):
+    import asyncio, car
+    monkeypatch.setattr(car, "OLD_WAIT", 0.05)
+    async def t(c, api, posts):
+        async def slow(vin, force=False): await asyncio.sleep(30)
+        c.server.app["car"].old.read = slow
+        s = await (await asyncio.wait_for(c.get("/api/status"), 5)).json()
+        assert s["old"] is None and "i tid" in s["_old_error"] and s["charge"]
+    with_app(t, old=True)

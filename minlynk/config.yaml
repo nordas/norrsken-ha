@@ -1,5 +1,5 @@
 name: Min Lynk
-version: "0.7.2"
+version: "0.7.3"
 slug: minlynk
 description: Egen app för Lynk & Co 01
 arch: [amd64, aarch64]

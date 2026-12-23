@@ -176,8 +176,10 @@ let mem=get('k')||'';
 let asking=null;
 function key(){if(mem)return mem;return asking??=new Promise(ok=>{$('ki').value='';$('kd').showModal();$('kf').onsubmit=e=>{e.preventDefault();mem=$('ki').value;put('k',mem);asking=null;$('kd').close();ok(mem)}})}
 $('kd').oncancel=e=>e.preventDefault();
+// Avbryter efter s sekunder, så att appen aldrig blir stående på Arbetar…
+function late(s){const c=new AbortController();setTimeout(()=>c.abort(Error('Det tog för lång tid att få svar. Försök igen om en stund.')),s*1e3);return c.signal}
 async function api(path,method='GET',body){
- const used=mem,r=await fetch('api/'+path,{method,headers:{'X-App-Key':used,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ const used=mem,r=await fetch('api/'+path,{signal:late(90),method,headers:{'X-App-Key':used,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
  if(r.status===401){if(mem===used){mem='';put('k','')}await key();return api(path,method,body)}
  const j=await r.json();if(!r.ok)throw new Error(j.error);return j}
 const run=f=>async e=>{try{say('Arbetar…');await f(e);if($('msg').textContent==='Arbetar…')say('')}catch(x){say(x.message,6000)}};

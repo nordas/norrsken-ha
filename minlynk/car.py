@@ -1,8 +1,10 @@
-import asyncio, logging
+import asyncio, logging, time
 from datetime import datetime, timezone
 from lynk.api import LynkCoAPI
 from lynk.legacy import Legacy
 import store
+
+OLD_WAIT = 20  # sekunder
 
 class NotLoggedIn(Exception):
     pass
@@ -71,7 +73,13 @@ class Car:
         return s
 
     async def _old(self, force):
-        return await self.old.read(self.vin, force) if self.old else None
+        if not self.old:
+            return None
+        try:  # den nya tjänstens värden ska inte vänta på en seg äldre tjänst
+            return await asyncio.wait_for(self.old.read(self.vin, force), OLD_WAIT)
+        except TimeoutError:
+            self.old.error, self.old.failed = "Lynks äldre tjänst svarade inte i tid.", time.monotonic()
+            return None
 
     async def old_command(self, name, *args):
         """Kommando via Lynks äldre tjänst (förvärmning med tid och nivå, motorstart)."""
