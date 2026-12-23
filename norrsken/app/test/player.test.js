@@ -154,6 +154,16 @@ test('another channel while the TV shows one made from a direct channel: the old
   assert.deepEqual(posts, ['api/pause/gammal/stop']);
 });
 
+test('a press on AirPlay always tries, also right after a failed one; by itself at most once a minute', () => {
+  const p = player();
+  let tries = 0, picker = 0;
+  Object.assign(p, { tshift: null, kind: 'ts', airNative: false, _airLiveAt: Date.now(), lanify: () => 'http://tv/x', video: { webkitShowPlaybackTargetPicker() { picker++; } } });
+  const real = NS.api.post;
+  NS.api.post = () => { tries++; return new Promise(() => {}); };
+  try { p.airLiveHls(); assert.equal(tries, 0); p.airplay(); } finally { NS.api.post = real; }
+  assert.deepEqual([tries, picker], [1, 1]);
+});
+
 test('behind the message that another device took over, this one holds no stream on the server', () => {
   const p = player();
   Object.assign(p, { airPause: 'a3' });

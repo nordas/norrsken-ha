@@ -505,10 +505,14 @@
     }).catch(function (e) { if (req === self.reqId) { self.recBlock = e && e.status === 409 && /spelas in/.test(e.message || ''); self.fail(e.message); } });
   };
 
-  Player.prototype.teardown = function () {
-    var v = this.video;
+  /** hls.js or mpegts.js lets go of the video and closes its connection; the video element itself is left alone (AirPlay). */
+  Player.prototype.dropEngine = function () {
     if (this.hls) { try { this.hls.destroy(); } catch (e) { /* ignore */ } this.hls = null; }
     if (this.mp) { try { this.mp.pause(); this.mp.unload(); this.mp.detachMediaElement(); this.mp.destroy(); } catch (e) { /* ignore */ } this.mp = null; }
+  };
+  Player.prototype.teardown = function () {
+    var v = this.video;
+    this.dropEngine();
     try { v.pause(); } catch (e) { /* ignore */ }
     v.removeAttribute('src');
     // a left-over AirPlay <source> would otherwise be loaded by load() below: a second stream nobody watches
@@ -789,7 +793,7 @@
     try {
       // live TV played through mpegts.js (Media Source) on the phone: AirPlay would get only the sound. Pick the TV
       // now (Safari wants the tap), and hand it the server's own HLS of the channel as soon as it is there.
-      if (this.airNeedsHls()) { NS.diag('AirPlay: live via mpegts – byter till serverns HLS'); this.airLiveHls(); v.webkitShowPlaybackTargetPicker(); return; }
+      if (this.airNeedsHls()) { NS.diag('AirPlay: live via mpegts – byter till serverns HLS'); this._airLiveAt = 0; this.airLiveHls(); v.webkitShowPlaybackTargetPicker(); return; }
       if (!this.airToNative()) return;
       v.webkitShowPlaybackTargetPicker();
     } catch (e) { NS.toast('AirPlay gick inte att starta', 'info'); }
@@ -889,11 +893,11 @@
     this._airLiveAt = Date.now();
     // this screen's own connection to the channel closes before the server opens one: the account may allow only one
     var had = !!this.mp || !!this.hls;
-    if (this.hls) { try { this.hls.destroy(); } catch (e) { /* ignore */ } this.hls = null; }
-    if (this.mp) { try { this.mp.pause(); this.mp.unload(); this.mp.detachMediaElement(); this.mp.destroy(); } catch (e) { /* ignore */ } this.mp = null; }
+    this.dropEngine();
     NS.api.post('api/pause/start' + NS.pq(), { id: item.id, live: true }).then(function (r) { // through memory only: nothing is recorded
       self._airLiveBusy = false;
       if (self.item !== item || self.airNative || self.suspended || self.dead || self.errShown) { if (!r.match) NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
+      self.dropEngine(); // (a watchdog may have started this screen's own again meanwhile)
       var src = self.airList(self.lanify(r.url)); // the ordinary live playlist: the form an AirPlay TV plays
       self.airNative = true;
       self.airPause = r.id;

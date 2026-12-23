@@ -335,6 +335,7 @@
    */
   NS.enterProfile = function (from, screen, make) {
     NS.entering = true; // one profile at a time: a second press on the way in does nothing
+    NS.state.myList = {}; NS.state.progress = {}; NS.state.seen = {}; NS.state.likes = {}; NS.state.reminders = []; NS.state.prefs = {}; // never the last one's
     var fly = NS.flyFrom(from);
     if (fly && screen) screen.classList.add('leaving');
     return Promise.all([Promise.race([NS.loadState(), new Promise(function (ok) { setTimeout(ok, 4000); })]), new Promise(function (ok) { setTimeout(ok, fly ? 220 : 0); })]).then(function () {

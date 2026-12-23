@@ -265,7 +265,9 @@
   /* ---------------------------------------------------------------- profile state cache */
   NS.state = { myList: {}, progress: {}, dirty: false };
   NS.loadState = function () {
+    var who = NS.profile && NS.profile.id;
     return NS.api.state().then(function (s) {
+      if ((NS.profile && NS.profile.id) !== who) return; // a slow answer for the profile before
       NS.state.myList = {};
       (s.myList || []).forEach(function (k) { NS.state.myList[k] = true; });
       NS.state.progress = s.progress || {};
