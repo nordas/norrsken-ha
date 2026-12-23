@@ -1200,7 +1200,7 @@ catalog.isBusy = () => Date.now() - lastStreamAt < 15 * 60e3 || ff.activeSession
  * before 1.21) never share.
  */
 const directOn = new Map(); // device → { ch, at }: plays this channel straight from the provider
-const DIRECT_MS = 20e3;
+const DIRECT_MS = 10e3; // (such a device asks /api/watching every 2.5 s)
 const devOf = (x) => (/^[a-z0-9]{6,20}$/.test(String(x || '')) ? String(x) : '');
 const oneConn = () => ((catalog.data && catalog.data.maxConn) || 1) <= 1;
 function setDirect(dev, ch) {
@@ -1228,7 +1228,7 @@ route('POST', '/api/watching', async (req, res) => {
   // another device wants this channel too: play it through the server instead of holding the connection
   const dev = devOf(b.dev);
   setDirect(dev, b.direct ? b.ch : '');
-  const run = b.ch && b.direct && dev && oneConn() ? tsbuf.sharedOn(b.ch) : null;
+  const run = b.ch && (b.direct || b.ask) && dev && oneConn() ? tsbuf.sharedOn(b.ch) : null;
   const share = !!(run && tsbuf.others(run, dev));
   if (b.quick) return ok(res, { ok: true, share }); // asked every few seconds: no look through the guide for matches
   // watching the channel of a match whose recording is due: the player asks for the channel again and gets the recording
@@ -1836,10 +1836,10 @@ route('POST', '/api/pause/start', async (req, res, q) => {
   // the same channel on another device: one stream for both. A pause can't take it over – it would end for the other
   const dev = devOf(q.get('dev'));
   setDirect(dev, '');
-  const answer = (s) => { const v = tsbuf.join(s, dev); return ok(res, { id: s.id + '.' + v, url: ingressBase(req) + '/pause/' + s.id + '/index.m3u8?v=' + v, max: s.maxMin, relay: !!s.ring }); };
+  const answer = (s) => { const v = tsbuf.join(s, dev, !b.live); return ok(res, { id: s.id + '.' + v, url: ingressBase(req) + '/pause/' + s.id + '/index.m3u8?v=' + v, max: s.maxMin, relay: !!s.ring }); };
   const run = dev ? tsbuf.sharedOn(id) : null;
   if (run && tsbuf.others(run, dev)) {
-    if (!b.live) return send(res, 409, { error: 'Pausen kan inte spelas in medan en annan enhet tittar på samma kanal – du fortsätter live', shared: true });
+    if (!b.live) return send(res, 409, { error: 'Pausen kan inte spelas in medan en annan enhet tittar på samma kanal. Tryck på Spela så fortsätter det live', shared: true });
     console.log('[live]', (catalog.get('live', id) || {}).n || id, '– en enhet till tittar, samma ström');
     return answer(run);
   }

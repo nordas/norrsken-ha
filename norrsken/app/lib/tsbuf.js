@@ -580,9 +580,9 @@ async function fileReady(id, name) {
  * own, and the stream ends when the last of them has left. viewers: token → { dev, at } (at = last heard from).
  */
 const VIEWER_MS = +process.env.NSK_VIEWER_MS || 90e3; // checks in every 30 s
-function join(s, dev) {
+function join(s, dev, own = false) {
   const v = crypto.randomBytes(6).toString('hex');
-  s.viewers.set(v, { dev: String(dev || ''), at: Date.now() });
+  s.viewers.set(v, { dev: String(dev || ''), at: Date.now(), own });
   s.last = Date.now();
   return v;
 }
@@ -592,7 +592,8 @@ function others(s, dev) { for (const x of s.viewers.values()) if (x.dev !== dev 
 /** One viewer leaves. The stream ends with the last one. Returns true when it ended. */
 function leave(s, v, why) {
   s.viewers.delete(v);
-  for (const x of s.viewers.values()) if (Date.now() - x.at < VIEWER_MS) return false;
+  // (own: whose pause this is – a locked phone is silent for long, and must find its pause where it was)
+  for (const x of s.viewers.values()) if (Date.now() - x.at < (x.own ? PAUSE_IDLE_MS : VIEWER_MS)) return false;
   stop(s, why);
   return true;
 }
@@ -753,13 +754,19 @@ function length(s) {
   } catch (_) { return 0; }
 }
 
-setInterval(() => {
+function sweep() {
   const now = Date.now();
   for (const s of [...sessions.values()]) {
     if (now - s.started > (s.match ? KEEP_MATCH_DIR_MS : KEEP_MS)) { stop(s, s.match ? 'en vecka gången' : 'ett dygn gånget'); continue; } // hard: never longer
-    if (!s.match && now - s.last > (s.ring ? IDLE_MS : PAUSE_IDLE_MS)) stop(s, 'ingen tittar');
+    if (s.match) continue;
+    if (now - s.last > (s.ring ? IDLE_MS : PAUSE_IDLE_MS)) { stop(s, 'ingen tittar'); continue; }
+    // viewers that vanished without a word; when only such were left, nobody watches
+    const n = s.viewers.size;
+    for (const [v, x] of s.viewers) if (now - x.at > (x.own ? PAUSE_IDLE_MS : IDLE_MS)) s.viewers.delete(v);
+    if (n && !s.viewers.size) stop(s, 'ingen tittar');
   }
-}, 20e3).unref();
+}
+setInterval(sweep, 20e3).unref();
 // and on the Time Capsule: every hour, whatever no running recording owns goes (a crash or a reboot left it behind)
 setInterval(() => { sweepRemote(); }, 3600e3).unref();
 // an answer "it is away" is never left standing: asked again every minute until it is back (it wakes up by itself)
@@ -794,4 +801,4 @@ function _forget(id) {
   fs.rmSync(s.dir, { recursive: true, force: true });
 }
 
-module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, join, seen, others, leave, renew, sharedOn, stop, taken, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };
+module.exports = { _keep: () => ({ pause: KEEP_MS, match: KEEP_MATCH_DIR_MS }), giveUp, stageInfo: () => ({ dir: tcMode() ? stageRoot() : rootDir(), mem: tcMode(), shmMb: Math.round(shmTotal() / 1e6), freeMb: (f => isFinite(f) ? Math.round(f / 1e6) : null)(freeBytes(fs.existsSync(rootDir()) ? rootDir() : path.dirname(rootDir()))) }), livePlaylist, _forget, wakeTC, sweepRemote, recoverTC, protect, recording, preflight, list, restore, playlistMulti, _hideLinks: hideLinks, start, get, join, seen, others, leave, sweep, renew, sharedOn, stop, taken, stopAll, stopPauses, matchSession, playlist, file, fileReady, length, active, pauseActive, cleanStart, rootDir };

@@ -292,7 +292,7 @@
   Player.prototype.shareOr = function (then) {
     var self = this, item = this.item, src = this.si;
     if (this.errShown) return;
-    if (!this.live || this.tshift || this.share || !this.played || item.t === 'catchup' || this._shareAsk) { then(); return; }
+    if (!this.live || this.tshift || this.share || !(this.played || this._oneConn) || item.t === 'catchup' || this._shareAsk) { then(); return; }
     this._shareAsk = true;
     var done = function (r) {
       self._shareAsk = false;
@@ -300,6 +300,18 @@
       if (r && r.share) self.onWatching(r); else then();
     };
     this.askWatching(true).then(done, function () { done(null); });
+  };
+  /** Live leaves the server for the provider's own address – unless another device shares the stream: that would throw it out. */
+  Player.prototype.goDirect = function (then, shared) {
+    var self = this, item = this.item;
+    var done = function (r) {
+      if (self.item !== item || self.suspended || self.dead) return;
+      if (r && r.share) { shared(); return; }
+      self.share = false;
+      self.iosLiveOff = true;
+      then();
+    };
+    NS.api.post('api/watching', { ch: item.id, dev: NS.dev, ask: true, quick: true }).then(done, function () { done(null); });
   };
   Player.prototype.onWatching = function (r) {
     if (!r || this.suspended || this.dead || this.errShown) return; // an error on screen: this device is quiet until someone presses
@@ -312,6 +324,7 @@
     }
     if (r.share && this.live && !this.tshift && !this.livePausedAt && !this.airNative && !this.share) {
       this.share = true;
+      this.iosLiveOff = false;
       NS.diag('live: en enhet till tittar på kanalen, delar strömmen');
       NS.toast('En enhet till tittar på kanalen – ni delar strömmen', 'live');
       this.startSource(0);
@@ -1854,10 +1867,10 @@
       // directly would only give "the format is not supported" on an iPhone
       if (e && e.status === 409 && /spelas in/.test(e.message || '')) { self.recBlock = true; self.fail(e.message); return; }
       // shared with another device: playing the channel directly would throw that one out
-      if (self.share) { self.buffering(false); self.showError((e && e.message) || 'Kanalen gick inte att dela'); return; }
+      var no = function () { self.buffering(false); self.showError((e && e.message) || 'Kanalen gick inte att dela'); };
+      if (self.share) { no(); return; }
       NS.diag((NS.iosNative(self.video) ? 'iPhone' : 'stabil live') + ': live via servern gick inte (' + ((e && e.message) || '') + '), spelar kanalen direkt');
-      self.iosLiveOff = true; // this channel the usual way (AirPlay then may only get the sound)
-      self.startSource(0);
+      self.goDirect(function () { self.startSource(0); }, no); // this channel the usual way (AirPlay then may only get the sound)
     });
   };
   /**
@@ -2401,10 +2414,11 @@
     if (this.live && this.item && this.item.t !== 'catchup' && !NS.iosNative(this.video)) {
       var viaSrv = this.relay();
       srcs.unshift({ label: viaSrv ? 'Spela direkt från leverantören' : 'Spela via servern (stabilare)', note: viaSrv ? 'via servern nu – jämnare bild, några sekunder efter' : 'för kanaler som hackar', act: function () {
-        if (viaSrv) { NS.store.set('steadyIds', NS.store.get('steadyIds', []).filter(function (x) { return x !== String(self.item.id); })); if (NS.steadyLive(self.item)) NS.store.set('steadyOff', true); }
-        else { NS.store.set('steadyOff', false); NS.steadyLearn(self.item); }
         self.closePanel();
-        if (viaSrv) { self.iosLiveOff = true; self.endTshift(); }
+        var toDirect = function () { NS.store.set('steadyIds', NS.store.get('steadyIds', []).filter(function (x) { return x !== String(self.item.id); })); if (NS.steadyLive(self.item)) NS.store.set('steadyOff', true); self.endTshift(); self.startSource(0); };
+        if (viaSrv) { self.goDirect(toDirect, function () { NS.toast('En annan enhet tittar på kanalen, så den går via servern', 'info'); }); return; }
+        NS.store.set('steadyOff', false);
+        NS.steadyLearn(self.item);
         self.startSource(0);
       } });
     }

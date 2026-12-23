@@ -189,3 +189,17 @@ test('sharing a channel: moves over when asked, not while paused; a channel that
     assert.deepEqual([!!p.share, p.si, p.starts], [false, 1, 1], 'nobody else: the next address, as before');
   } finally { NS.api.post = real; }
 });
+
+test('live leaves the server for the provider only when no other device shares the stream', async () => {
+  const real = NS.api.post;
+  try {
+    for (const share of [true, false]) {
+      const p = player();
+      const out = [];
+      NS.api.post = () => Promise.resolve({ share });
+      p.goDirect(() => out.push('direct'), () => out.push('stay'));
+      await settle();
+      assert.deepEqual([out, !!p.iosLiveOff], [[share ? 'stay' : 'direct'], !share]);
+    }
+  } finally { NS.api.post = real; }
+});

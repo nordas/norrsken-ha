@@ -1164,3 +1164,40 @@ test('one connection: a device that plays the channel straight from the provider
     assert.equal((await get('/api/stream/live/105?profile=p2&dev=ffffffff')).status, (await get('/api/stream/live/105?profile=p2')).status);
   } finally { app.catalog.data.maxConn = was; app._streamIdle(); }
 });
+
+test('shared channel: a paused place outlives another viewer who leaves; a viewer that vanished without a word lets go in the end', async () => {
+  const tsbuf = require('../lib/tsbuf');
+  app._matchReset();
+  app._streamIdle();
+  mock.stats.endless = true;
+  try {
+    const A = 'gggggggg', B = 'hhhhhhhh';
+    const old = (id, ms) => { const [s, v] = id.split('.'); tsbuf.get(s).viewers.get(v).at -= ms; };
+    const live = async (dev) => (await post('/api/pause/start?profile=p1&dev=' + dev, { id: '105', live: true })).json;
+    const a = (await post('/api/pause/start?profile=p1&dev=' + A, { id: '105' })).json; // a real pause
+    const b = await live(B);
+    assert.equal(b.id.split('.')[0], a.id.split('.')[0]);
+    old(a.id, 10 * 60e3); // A's phone is locked
+    tsbuf.sweep();
+    await post('/api/pause/' + b.id + '/stop');
+    assert.equal((await post('/api/pause/' + a.id + '/alive')).status, 200, 'the pause is still there');
+    // B comes back and its browser dies; A stops: nobody is left, so the connection is not held for the rest of the hour
+    const b2 = await live(B);
+    await post('/api/pause/' + a.id + '/stop');
+    assert.equal(tsbuf.recording(), 1);
+    old(b2.id, 4 * 60e3);
+    tsbuf.sweep();
+    assert.equal(tsbuf.recording(), 0);
+    // "straight from the provider" is refused while another device shares the stream, and allowed when alone
+    const was = app.catalog.data.maxConn;
+    app.catalog.data.maxConn = 1;
+    try {
+      const ask = async () => (await post('/api/watching', { ch: '105', dev: A, ask: true, quick: true })).json.share;
+      const a3 = await live(A);
+      assert.equal(await ask(), false);
+      const b3 = await live(B);
+      assert.equal(await ask(), true);
+      for (const x of [a3, b3]) await post('/api/pause/' + x.id + '/stop');
+    } finally { app.catalog.data.maxConn = was; }
+  } finally { mock.stats.endless = false; app._streamIdle(); }
+});

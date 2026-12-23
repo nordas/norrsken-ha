@@ -46,6 +46,13 @@
       }).catch(function () {});
     };
     setInterval(checkVersion, 5 * 60000);
+    // the page closes or reloads: say so, or the server counts this device as watching for a while yet
+    window.addEventListener('pagehide', function () {
+      var P = NS.router.top(), ts = P && P.tshift;
+      if (!ts || !ts.id || ts.match || !navigator.sendBeacon) return;
+      ts.lost = true; // (Safari may bring the page back as it was: then the channel starts again)
+      try { navigator.sendBeacon('api/pause/' + ts.id + '/stop'); } catch (e) { /* ignore */ }
+    });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
     // keep "Live" progress bars honest without user input
     setInterval(function () {
