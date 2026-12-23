@@ -349,7 +349,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chI
     if (bsf) args.push('-bsf:a', 'aac_adtstoasc');
     args.push('-t', String(Math.max(1, maxMin) * 60), '-f', 'hls', '-hls_time', String(ring ? RING_SEC : 4));
     // ring (live only, no Time Capsule): a sliding list of the newest pieces, ffmpeg removes the older ones
-    if (ring) args.push('-hls_list_size', String(RING()), '-hls_flags', 'independent_segments+temp_file+delete_segments');
+    if (ring) args.push('-hls_list_size', String(RING()), '-hls_flags', 'independent_segments+temp_file+delete_segments+program_date_time');
     else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
     // fragmented MP4 like the converter: every codec a provider sends (H.264, HEVC, AAC, AC-3…) fits as it is
     args.push('-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
@@ -636,6 +636,7 @@ async function playlist(s, prefix, { wait = 30000, edge = false } = {}) {
       }
       // play from the start of the recording (where you paused), not from its end
       // live (edge): a little before its end, so a TV or Safari never starts by reading the oldest pieces
+      text = text.replace(/^#EXT-X-PROGRAM-DATE-TIME:.*\n/gm, ''); // (only the AirPlay playlist tells the time)
       if (text.indexOf('#EXT-X-START') < 0 && !s.ring) text = text.replace('#EXTM3U', '#EXTM3U\n#EXT-X-START:TIME-OFFSET=' + (edge ? '-12' : '0') + ',PRECISE=YES');
       // finished (time limit or disk): mark the end so the player doesn't wait for more
       // finished: mark the end so the player doesn't wait for more. A match recording the provider dropped is not
@@ -678,6 +679,9 @@ function livePlaylist(list, prefix, { window = AIR_WINDOW } = {}) {
     if (sq) { seq0 = sq; t += sq * RING_SEC * 1000; }
     for (const l of text.split('\n')) {
       if (l.startsWith('#EXTINF:')) { dur = parseFloat(l.slice(8)) || 0; continue; }
+      // the piece's own time, the same every time the playlist is read (a sliding list can't be counted from its start:
+      // the pieces are as long as the channel's key frames allow, not RING_SEC)
+      if (l.startsWith('#EXT-X-PROGRAM-DATE-TIME:')) { const d = Date.parse(l.slice(25).trim().replace(/([+-]\d\d)(\d\d)$/, '$1:$2')); if (d) t = d; continue; }
       if (!l || l[0] === '#' || !dur) continue;
       all.push({ s, uri: prefix + '/' + s.id + '/' + path.basename(l.trim()), dur, at: t, disc: first && pi > 0 && all.length > 0 });
       t += dur * 1000; dur = 0; first = false;

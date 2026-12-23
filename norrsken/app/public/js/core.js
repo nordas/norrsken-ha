@@ -67,6 +67,7 @@
     left: '<path d="M14.5 6l-6 6 6 6"/>',
     right: '<path d="M9.5 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+    smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2M9 9.6v.4M15 9.6v.4"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 20.5c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
     refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4.5h-4.5"/>',
     phone: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/>',
@@ -264,7 +265,9 @@
   /* ---------------------------------------------------------------- profile state cache */
   NS.state = { myList: {}, progress: {}, dirty: false };
   NS.loadState = function () {
+    var who = NS.profile && NS.profile.id;
     return NS.api.state().then(function (s) {
+      if ((NS.profile && NS.profile.id) !== who) return; // a slow answer for the profile before
       NS.state.myList = {};
       (s.myList || []).forEach(function (k) { NS.state.myList[k] = true; });
       NS.state.progress = s.progress || {};
@@ -582,21 +585,19 @@
     if (!/^[A-Z]{2}$/.test(c)) return '';
     return String.fromCodePoint(0x1F1E6 + c.charCodeAt(0) - 65, 0x1F1E6 + c.charCodeAt(1) - 65);
   };
-  /** Can this screen draw flag emoji? (A TV without a colour emoji font draws two letters instead.) */
-  NS.canFlags = (function () {
-    var v;
-    return function () {
-      if (v !== undefined) return v;
-      try {
-        var c = document.createElement('canvas'); c.width = c.height = 16;
-        var x = c.getContext('2d'); x.font = '14px sans-serif'; x.textBaseline = 'top'; x.fillText(String.fromCodePoint(0x1F1F8, 0x1F1EA), 0, 0);
-        var d = x.getImageData(0, 0, 16, 16).data, colour = 0;
-        for (var i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && (Math.abs(d[i] - d[i + 1]) > 30 || Math.abs(d[i + 1] - d[i + 2]) > 30)) colour++;
-        v = colour > 4;
-      } catch (e) { v = false; }
-      return v;
-    };
-  })();
+  /** Can this screen draw this emoji? (A TV without a colour emoji font draws a box or two letters instead.) */
+  NS.canDraw = function (e) {
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 16;
+      var x = c.getContext('2d'); x.font = '14px sans-serif'; x.textBaseline = 'top'; x.fillText(e, 0, 0);
+      var d = x.getImageData(0, 0, 16, 16).data, colour = 0;
+      for (var i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && (Math.abs(d[i] - d[i + 1]) > 30 || Math.abs(d[i + 1] - d[i + 2]) > 30)) colour++;
+      return colour > 4;
+    } catch (err) { return false; }
+  };
+  var once = function (e) { var v; return function () { return v === undefined ? (v = NS.canDraw(e)) : v; }; };
+  NS.canFlags = once(String.fromCodePoint(0x1F1F8, 0x1F1EA));
+  NS.canEmoji = once(String.fromCodePoint(0x1F98A));
   NS.teamBadge = function (t, cls) {
     var c1 = (t.col && t.col[0]) || '#444', c2 = (t.col && t.col[1]) || '#fff';
     var ini = t.ab || String(t.n || '').slice(0, 3).toUpperCase();
