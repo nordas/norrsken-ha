@@ -1,10 +1,11 @@
 import asyncio, csv, hmac, io, logging, os, re, time, uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 import aiohttp
 from aiohttp import web
 from car import Car, NotLoggedIn
-from ha import HA, check_settings, settings
+from ha import HA, SCRIPTS, check_settings, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
 import inventory, monitor, route, scheduler, store
@@ -141,7 +142,11 @@ async def get_settings(r):
                               "outdoor_now": outdoor, "auto_lead": scheduler.auto_lead(outdoor)})
 
 async def put_settings(r):
-    store.save("settings.json", check_settings(await r.json()))
+    new, before = check_settings(await r.json()), settings()["buttons"]
+    if new["buttons"] != before and not await r.app["ha"].set_buttons(new["buttons"]):
+        await r.app["ha"].set_buttons(False)
+        raise UserError("Home Assistant tog inte emot knapparna.")
+    store.save("settings.json", new)
     r.app["ha"].forget()
     if not settings()["old_trust"]:
         store.save("pins.json", {})
@@ -433,6 +438,37 @@ async def login_script(r):
 async def index(r):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
+def buttons(app):
+    """Kör det som ett skript i Home Assistant bad om. Ett i taget; ett fel blir en notis."""
+    lock = asyncio.Lock()
+
+    async def work(name):
+        car, r = app["car"], SimpleNamespace(app=app)
+        async with lock:
+            try:
+                if name == "las_av":
+                    at = store.load("last.json", {}).get("_at")
+                    if at and datetime.now().astimezone() - datetime.fromisoformat(at) < timedelta(minutes=1):
+                        return
+                elif name == "varm":
+                    cancel_preheat(app)
+                    scheduler.spawn(app["tasks"], scheduler.preheat(car, 21, notify=app["ha"].notify))
+                    return
+                elif name == "varm_stopp":
+                    await stop(r)
+                else:
+                    await run_cmd(r, {"action": {"las": "lock", "blinka": "flash"}[name]})
+                await car.status()
+            except Exception as e:
+                logging.warning("knapp %s: %s", name, type(e).__name__)
+                text = f"{SCRIPTS[name][0]}: det gick inte. " + (str(e) if isinstance(e, UserError) else "Öppna Min Lynk och försök igen.")
+                scheduler.note(text)
+                await app["ha"].notify(text)
+
+    async def handle(name):
+        scheduler.spawn(app["ha"].tasks, work(name))
+    return handle
+
 async def lifecycle(app):
     async with aiohttp.ClientSession() as session:
         app["http"] = session
@@ -440,8 +476,10 @@ async def lifecycle(app):
         app["car"] = app.get("car") or Car(session)
         app["car"].on_status = observer(app["ha"])
         loop = asyncio.create_task(scheduler.run(app["car"], app["ha"], app["tasks"]))
+        ear = asyncio.create_task(app["ha"].listen(buttons(app)))
         yield
         loop.cancel()
+        ear.cancel()
         cancel_preheat(app)
 
 def make_app(key, car=None, ha=None):

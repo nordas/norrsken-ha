@@ -82,9 +82,13 @@ STATES = {"update.min_lynk_uppdatering": ("on", {"title": "Min Lynk", "installed
           "sensor.apparat_bil_effekt": ("3150", {}), "sensor.apparat_bil_energi_manad": ("234.4", {}),
           "sensor.apparat_bil_kostnad_manad": ("411.9", {})}
 
+PRESS = None  # kö med skript som testet kör
+
 async def fake_ha():
     """Startar en liten HA-server. Returnerar (runner, basadress, posts)."""
+    global PRESS
     from aiohttp import web
+    PRESS = asyncio.Queue()
     posts = []
     def row(k): return {"entity_id": k, "state": STATES[k][0], "attributes": STATES[k][1]}
     async def get(r):
@@ -98,9 +102,24 @@ async def fake_ha():
     async def post(r):
         posts.append((r.match_info["p"], await r.json()))
         return web.json_response([])
+    async def delete(r):
+        posts.append(("DELETE " + r.match_info["p"], None))
+        return web.json_response({})
+    async def socket(r):
+        """Som HA: nyckel först, sedan händelser. Testet trycker genom att lägga namn i press."""
+        ws = web.WebSocketResponse(); await ws.prepare(r)
+        await ws.send_json({"type": "auth_required"})
+        assert (await ws.receive_json())["access_token"] == "t"
+        await ws.send_json({"type": "auth_ok"})
+        sub = await ws.receive_json()
+        await ws.send_json({"id": sub["id"], "type": "result", "success": True, "result": None})
+        while not ws.closed:
+            name = await PRESS.get()
+            await ws.send_json({"id": sub["id"], "type": "event", "event": {"event_type": sub["event_type"], "data": {"kommando": name}}})
+        return ws
     app = web.Application()
-    app.add_routes([web.get("/api/{p:.+}", get), web.post("/api/{p:.+}", post)])
-    runner = web.AppRunner(app); await runner.setup()
+    app.add_routes([web.get("/api/websocket", socket), web.delete("/api/{p:.+}", delete), web.get("/api/{p:.+}", get), web.post("/api/{p:.+}", post)])
+    runner = web.AppRunner(app, shutdown_timeout=.1); await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0); await site.start()
     return runner, f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/api", posts
 

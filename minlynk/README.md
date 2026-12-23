@@ -39,6 +39,9 @@ pip install -r requirements.txt && APP_KEY=din-egen-kod DATA_DIR=./data python a
 Öppna http://datorns-adress:8420. Uppdatera med `git pull` och samma kommando igen. Vill du ha notiser och entiteter i Home Assistant även då: sätt `HA_URL` (t.ex. `http://homeassistant.local:8123`) och `HA_TOKEN` (långlivad åtkomsttoken).
 Kör inte tillägget och den fristående appen samtidigt med samma Lynk-konto, de loggar ut varandra.
 
+## Knappar i Home Assistant (från 0.7.3)
+Slå på "Visa knapparna" under Profil. Då skapas `script.min_lynk_las_av`, `_las`, `_varm`, `_varm_stopp` och `_blinka`. Alla konton i Home Assistant kan köra dem. Lås upp och motorstart ingår därför inte. Fel blir en notis.
+
 ## Öppna inne i Home Assistant (från 0.6.1)
 Slå på "Visa i sidofältet" på appens sida i Home Assistant. En knapp på en instrumentpanel kan öppna appen med `navigation_path: /app/0bca20ea_minlynk`. En inloggad administratör slipper appkoden där. Andra konton, till exempel för en väggskärm, och den direkta adressen kräver den, eftersom appen kan låsa upp bilen.
 

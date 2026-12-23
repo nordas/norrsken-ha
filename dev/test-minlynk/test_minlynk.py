@@ -387,3 +387,43 @@ def test_slow_old_service_does_not_block_status(monkeypatch):
         s = await (await asyncio.wait_for(c.get("/api/status"), 5)).json()
         assert s["old"] is None and "i tid" in s["_old_error"] and s["charge"]
     with_app(t, old=True)
+
+def test_buttons_in_home_assistant(monkeypatch):
+    import ha as hass_module
+    monkeypatch.setattr(hass_module.HA, "retry", .02)
+    async def t(c, api, posts):
+        before = (await (await c.get("/api/settings")).json())["buttons"]
+        assert before is False
+        s = {k: v for k, v in hass_module.settings().items()}
+        assert (await c.put("/api/settings", json={**s, "buttons": True})).status == 200
+        made = {p: b for p, b in posts if p.startswith("config/script/config/min_lynk_")}
+        assert len(made) == 5 and not any("upp" in p or "motor" in p for p in made)
+        assert made["config/script/config/min_lynk_las"]["sequence"] == [{"event": "min_lynk_kommando", "event_data": {"kommando": "las"}}]
+        await asyncio.sleep(.1)
+        api.data["vehicle"]["centralLock"]["status"] = "UNLOCKED"
+        for name in ("unlock", "las", "blinka", "las_av"):  # okända namn görs inget med
+            fake.PRESS.put_nowait(name)
+        await asyncio.sleep(.5)
+        assert [x[0] for x in api.calls] == ["lock_door", "flash_lights"]
+        assert ("states/binary_sensor.min_lynk_las" in [p for p, _ in posts]) and store.load("last.json", {})["vehicle"]["centralLock"]["status"] == "LOCKED"
+        api.down = True
+        store.save("last.json", {})
+        fake.PRESS.put_nowait("las_av")
+        await asyncio.sleep(.2)
+        assert any("Läs av bilen: det gick inte" in n for n in notices(posts))
+        assert (await c.put("/api/settings", json={**s, "buttons": False})).status == 200
+        assert sum(p.startswith("DELETE config/script") for p, _ in posts) == 5
+    with_app(t)
+
+def test_button_heat_starts_and_stops(monkeypatch):
+    import ha as hass_module
+    monkeypatch.setattr(hass_module.HA, "retry", .02)
+    async def t(c, api, posts):
+        await c.put("/api/settings", json={**hass_module.settings(), "buttons": True})
+        await asyncio.sleep(.1)
+        fake.PRESS.put_nowait("varm"); await asyncio.sleep(.2)
+        assert api.calls[0][0] == "start_conditioning"
+        fake.PRESS.put_nowait("varm_stopp"); await asyncio.sleep(.2)
+        assert "stop_conditioning" in [x[0] for x in api.calls] and not c.server.app["tasks"]
+        await c.put("/api/settings", json={**hass_module.settings(), "buttons": False})
+    with_app(t)

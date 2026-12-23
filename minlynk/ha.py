@@ -1,6 +1,6 @@
 """Kopplingen till Home Assistant: notiser, utetemperatur, laddmätare och bilens entiteter.
 Som tillägg sköts kopplingen av Supervisor. Fristående anges HA_URL och HA_TOKEN. Utan HA är alla anrop tysta."""
-import logging, os, re, time
+import asyncio, logging, os, re, time
 import aiohttp
 import monitor, store
 
@@ -8,7 +8,7 @@ BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False}
 POLLS = (0, 15, 30, 60, 120)
 
 def connection(env=os.environ):
@@ -28,6 +28,7 @@ def check_settings(b):
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
+          and isinstance(s["buttons"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
           and re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s["meter"]))
@@ -41,7 +42,15 @@ def number(state):
     except (TypeError, ValueError):
         return None
 
+# Skript som Min Lynk lägger upp i Home Assistant. Alla konton där kan köra dem, därför finns varken upplåsning eller motorstart med.
+EVENT = "min_lynk_kommando"
+SCRIPTS = {"las_av": ("Läs av bilen", "mdi:refresh"), "las": ("Lås bilen", "mdi:car-door-lock"),
+           "varm": ("Värm bilen", "mdi:car-defrost-front"), "varm_stopp": ("Stoppa värmen i bilen", "mdi:fan-off"),
+           "blinka": ("Blinka med bilen", "mdi:car-light-high")}
+
 class HA:
+    retry = 5  # sekunder mellan försöken att lyssna
+
     def __init__(self, session, token=None, base=BASE):
         self.session = session
         self.token, self.base = connection() if token is None else (token, base)
@@ -124,6 +133,41 @@ class HA:
     async def install_update(self, entity):
         """HA svarar först när uppdateringen är klar, och då har den här processen redan bytts ut."""
         await self._call("POST", "services/update/install", {"entity_id": entity})
+
+    async def set_buttons(self, on):
+        """Lägger upp eller tar bort skripten. Sant när Home Assistant tog emot alla."""
+        ok = True
+        for name, (alias, icon) in SCRIPTS.items():
+            path = f"config/script/config/min_lynk_{name}"
+            if on:
+                body = {"alias": alias, "icon": icon, "mode": "single", "description": "Skapat av Min Lynk.",
+                        "sequence": [{"event": EVENT, "event_data": {"kommando": name}}]}
+                ok = await self._call("POST", path, body) is not None and ok
+            else:
+                await self._call("DELETE", path)
+        return ok
+
+    async def listen(self, handle):
+        """Tar emot skriptens händelser så länge knapparna är på. Ansluter igen om kontakten bryts."""
+        url = self.base.removesuffix("/api") + ("/websocket" if self.base == BASE else "/api/websocket")
+        while self.token:
+            if settings()["buttons"]:
+                try:
+                    async with self.session.ws_connect(url, heartbeat=30) as ws:
+                        await ws.receive_json(timeout=15)
+                        await ws.send_json({"type": "auth", "access_token": self.token})
+                        if (await ws.receive_json(timeout=15)).get("type") != "auth_ok":
+                            raise ValueError("nyckeln godkändes inte")
+                        await ws.send_json({"id": 1, "type": "subscribe_events", "event_type": EVENT})
+                        async for m in ws:
+                            if m.type != aiohttp.WSMsgType.TEXT:
+                                continue
+                            name = (((m.json().get("event") or {}).get("data")) or {}).get("kommando")
+                            if name in SCRIPTS and settings()["buttons"]:
+                                await handle(name)
+                except (aiohttp.ClientError, TimeoutError, ValueError, TypeError) as e:
+                    log.warning("händelser: %s", type(e).__name__)
+            await asyncio.sleep(self.retry)
 
     async def publish(self, s):
         if not self.token or not s:
