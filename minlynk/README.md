@@ -14,7 +14,7 @@
 
 ## Home Assistant (från 0.6.0)
 - Varje avläsning skapar `sensor.min_lynk_batteri`, `_elrackvidd`, `_laddstatus`, `_laddeffekt`, `_bensin`, `_bensinrackvidd`, `_matarstallning`, `_kupetemperatur`, `_klimat`, `_position` `_elforbrukning`, `_bensinforbrukning`, och när den äldre tjänsten svarar `_utetemperatur`, `_12v`, `_service_km`, `_service_dagar` och `_dack_…`, samt `binary_sensor.min_lynk_las` och `_oppet`. Attributet `avlast` visar när bilen lästes av.
-- Notiser, avläsning i bakgrunden, laddpåminnelse och utetemperatur ställs in under Profil. Avläsning i bakgrunden är av från början: Lynk & Co tillåter en inloggning per konto, så den officiella appen loggas ut. Bjud in ett andra konto (Extra förare) för att använda båda.
+- Notiser, avläsning i bakgrunden, laddpåminnelse och utetemperatur ställs in under Profil. Från början läses bilen av var 15:e minut utan att ta sessionen: Lynk & Co tillåter en inloggning per konto, så avläsningen pausas när den officiella appen används. Med ”Alltid” tas sessionen tillbaka, och då loggas den officiella appen ut.
 - Automatisk förvärmning börjar 10 min före avresa vid minst 5 °C, 15 vid 0, 20 vid −10, 25 vid −18 och 30 min vid kallare.
 - Elmätaren anges som prefix: `sensor.apparat_bil` läser `_effekt`, `_energi_manad` och `_kostnad_manad`.
 - Styr bilen från en automation:

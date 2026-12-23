@@ -11,6 +11,7 @@ WINDOW = timedelta(minutes=5)  # missad start äldre än så körs inte i efterh
 LATEST = timedelta(minutes=3)  # automatisk tid: starta hellre sent än inte alls, men inte precis före avresa
 VERIFY_WAIT = 90
 REPUBLISH = 600
+GENTLE = 15  # minuter mellan avläsningar som inte tar sessionen från Lynks egen app
 log = logging.getLogger("schema")
 
 def auto_lead(outdoor):
@@ -111,10 +112,16 @@ async def run_jobs(car, ha, tasks):
                 note(f"Automatisk start inför {job['time']}" + (f" ({outdoor:g} °C ute)" if outdoor is not None else ""))
             spawn(tasks, preheat(car, job["temp"], heaters=job.get("heaters", []), notify=ha.notify))
 
-async def read(car, ha):
-    """En bakgrundsavläsning. on_status sköter journal, larm och entiteter."""
+async def read(car, ha, gentle=False):
+    """En bakgrundsavläsning. on_status sköter journal, larm och entiteter. gentle=True lämnar Lynks egen app inloggad."""
+    if gentle and car.api is None:
+        return
     try:
-        await car.status()
+        if not gentle:
+            await car.status()
+        elif await car.peek() is None:
+            store.save("poll.json", {**store.load("poll.json", {}), "paused": datetime.now(UTC).isoformat(timespec="seconds")})
+            return
         if store.load("poll.json", {}).get("error"):
             note("Kontakten med Lynk & Co är tillbaka")
         store.save("poll.json", {"error": None})
@@ -149,10 +156,11 @@ async def run(car, ha, tasks):
     while True:
         try:
             await run_jobs(car, ha, tasks)
-            every = hass.settings()["poll"]
+            wish = hass.settings()
+            every = wish["poll"] or (GENTLE if wish["gentle"] else 0)
             if every and time.monotonic() - polled >= every * 60 and not background:
                 polled = time.monotonic()
-                spawn(background, read(car, ha))
+                spawn(background, read(car, ha, gentle=not wish["poll"]))
             if time.monotonic() - published >= REPUBLISH:  # entiteterna försvinner när HA startas om
                 published = time.monotonic()
                 spawn(background, ha.publish(store.load("last.json", None)))

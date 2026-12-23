@@ -82,6 +82,7 @@ def entities(s):
             ("sensor.min_lynk_elforbrukning", b.get("powerAverageConsumption"), "Elförbrukning", "kWh/100 km", None, "measurement"),
             ("sensor.min_lynk_bensinforbrukning", f.get("averageConsumption"), "Bensinförbrukning", "L/100 km", None, "measurement")]
     old = lambda *path: dig(s, "old", *path)
+    new = len(rows)
     rows += [("sensor.min_lynk_utetemperatur", old("record", "climate", "exteriorTemp", "temp"), "Utetemperatur", "°C", "temperature", "measurement"),
              ("sensor.min_lynk_12v", old("record", "battery", "voltage"), "12 V", "V", "voltage", "measurement"),
              ("sensor.min_lynk_service_km", old("record", "maintenanceStatus", "distanceToService"), "Service om", "km", "distance", "measurement"),
@@ -90,13 +91,13 @@ def entities(s):
              for key, tyre, name in (("forare_fram", "driverFrontTyre", "förarsidan fram"), ("passagerare_fram", "passengerFrontTyre", "passagerarsidan fram"),
                                      ("forare_bak", "driverRearTyre", "förarsidan bak"), ("passagerare_bak", "passengerRearTyre", "passagerarsidan bak"))]
     out = []
-    for entity, value, name, unit, cls, kind in rows:
+    for i, (entity, value, name, unit, cls, kind) in enumerate(rows):
         if kind == "measurement" and isinstance(value, str):  # till exempel däckvarning i stället för tryck
             unit = cls = kind = None
         if value is None:
             continue
         a = {"friendly_name": "Lynk " + name, "unit_of_measurement": unit, "device_class": cls, "state_class": kind,
-             "avlast": s.get("_at")}
+             "avlast": s.get("_at") if i < new else s.get("_old_at") or s.get("_at")}
         out.append((entity, value, {k: v for k, v in a.items() if v is not None}))
     if lock(s) in ("LOCKED", "UNLOCKED"):
         out.append(("binary_sensor.min_lynk_las", "on" if lock(s) == "UNLOCKED" else "off",

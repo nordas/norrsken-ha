@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import logging
@@ -36,6 +37,9 @@ REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
 # A 403 on an endpoint that worked before means another device took over the
 # account's single session; one re-claim covers every 403 in this many seconds
 SESSION_RECLAIM_INTERVAL = 60
+
+# Set while reading in the background: a session that another device holds is then left alone
+HANDS_OFF = contextvars.ContextVar("hands_off", default=False)
 
 # The authorization code in a pasted redirect ends at the next query parameter
 # or at whitespace, so a whole pasted response-headers block works as well
@@ -215,7 +219,7 @@ class LynkCoAPI:
             # A 403 on an endpoint that worked before means the session went to
             # another device; on any other endpoint it is raised as is, since a
             # re-claim would log that device out at every poll
-            taken = resp.status == 403 and path in self._working_paths
+            taken = resp.status == 403 and path in self._working_paths and not HANDS_OFF.get()
             if resp.status != 401 and not taken:
                 return await self._read_json(url, resp)
 

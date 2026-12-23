@@ -512,3 +512,56 @@ def test_old_service_fills_in_later():
         assert s["old"]["ny"] == 1 and "_old_pending" not in s
         assert any(p == "states/sensor.min_lynk_12v" for p, _ in posts)
     with_app(t, old=True)
+
+def test_gentle_reading_leaves_the_official_app_alone():
+    async def t(c, api, posts):
+        car, ha = c.app["car"], c.app["ha"]
+        await c.get("/api/status"); await settle()
+        before = store.load("last.json", {})
+        claims = []
+        async def valid(): claims.append(1); return True
+        api.validate_session = valid
+        store.save("last.json", {**before, "_at": "2026-01-01T00:00:00+00:00", "_old_at": "2026-01-01T00:00:00+00:00"})
+        api.data["charge"]["batteryState"]["stateOfCharge"] = .33
+        await scheduler.read(car, ha, gentle=True); await settle()
+        s = store.load("last.json", {})
+        assert not claims and monitor.pct(s["charge"]["batteryState"]["stateOfCharge"]) == 33
+        assert s["old"] == before["old"] and s["_old_at"].startswith("2026-01-01") and s["_at"] > s["_old_at"]
+        sent = [b for p, b in posts if p == "states/sensor.min_lynk_12v"][-1]
+        assert sent["attributes"]["avlast"] == s["_old_at"]
+        # Lynks app tar sessionen: allt nekas, men ingenting tas tillbaka och ingen varnas
+        async def denied(*a): raise aiohttp.ClientResponseError(None, (), status=403)
+        store.save("last.json", {**s, "_at": "2026-01-01T00:00:00+00:00"})
+        for n in ("charge_state", "climate_state", "fuel_state", "doors_windows", "vehicle_data", "vehicle_metadata", "location"):
+            setattr(api, "get_" + n, denied)
+        await scheduler.read(car, ha, gentle=True)
+        assert not claims and store.load("last.json", {})["_at"].startswith("2026-01-01")
+        assert not any("misslyckades" in x["text"] for x in store.load("log.json", []))
+        assert (await (await c.get("/api/settings")).json())["paused"] is True
+        for n in ("charge_state", "climate_state", "fuel_state", "doors_windows", "vehicle_data", "vehicle_metadata", "location"):
+            delattr(api, "get_" + n)
+        await c.get("/api/status")
+        assert claims and (await (await c.get("/api/settings")).json())["paused"] is False
+    with_app(t, old=True)
+
+def test_api_does_not_reclaim_when_hands_off(monkeypatch):
+    from aiohttp import web
+    from lynk import api as lynk
+    async def go():
+        n = []
+        async def handler(r): n.append(1); return web.json_response({"ok": 1}) if len(n) == 1 else web.Response(status=403)
+        app = web.Application(); app.router.add_get("/x", handler)
+        async with TestServer(app) as srv, aiohttp.ClientSession() as s:
+            a = lynk.LynkCoAPI(s, "a.e30.b", "r", "d", None)
+            claims = []
+            async def valid(): claims.append(1); return True
+            a.validate_session = valid
+            url = str(srv.make_url("/x"))
+            await a._request("GET", url)
+            token = lynk.HANDS_OFF.set(True)
+            with pytest.raises(aiohttp.ClientResponseError): await a._request("GET", url)
+            assert not claims
+            lynk.HANDS_OFF.reset(token)
+            with pytest.raises(aiohttp.ClientResponseError): await a._request("GET", url)
+            assert claims
+    asyncio.run(go())

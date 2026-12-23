@@ -1,6 +1,6 @@
 import asyncio, logging, time
 from datetime import datetime, timezone
-from lynk.api import LynkCoAPI
+from lynk.api import HANDS_OFF, LynkCoAPI
 from lynk.legacy import Legacy
 import aiohttp
 import store
@@ -44,13 +44,16 @@ class Car:
             if not await self.api.validate_session():
                 raise RuntimeError("Lynk & Co godkände inte sessionen")
         if not self.vin:
-            cars = await self.api.get_vehicles()
-            if not cars:
-                raise RuntimeError("Inga bilar på kontot")
-            # Lynk lägger uppgifterna under "vehicle"
-            self.vin = next((v for c in cars if (v := (c.get("vehicle") or c).get("vin"))), None)
-            if not self.vin:
-                raise RuntimeError("Lynk & Co lämnade inget chassinummer")
+            await self._find()
+
+    async def _find(self):
+        cars = await self.api.get_vehicles()
+        if not cars:
+            raise RuntimeError("Inga bilar på kontot")
+        # Lynk lägger uppgifterna under "vehicle"
+        self.vin = next((v for c in cars if (v := (c.get("vehicle") or c).get("vin"))), None)
+        if not self.vin:
+            raise RuntimeError("Lynk & Co lämnade inget chassinummer")
 
     async def _ready(self, force=False):
         """Ett kommando ska inte vänta på en ny kontroll av sessionen när den nyss var vår."""
@@ -80,14 +83,56 @@ class Car:
             store.save("last.json", s)
         return s
 
+    def _calls(self):
+        return {"charge": self.api.get_charge_state, "climate": self.api.get_climate_state,
+                "fuel": self.api.get_fuel_state, "doors": self.api.get_doors_windows,
+                "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
+                "location": self.api.get_location}
+
+    async def peek(self):
+        """Läser av bilen utan att ta sessionen. None om Lynks egen app har den; då rörs ingenting.
+
+        Den äldre tjänstens nyckel går bara att få genom att ta sessionen, så dess värden behålls från förra avläsningen."""
+        if self.api is None:
+            raise NotLoggedIn
+        began, before = time.monotonic(), store.load("last.json", {})
+        token = HANDS_OFF.set(True)
+        try:
+            if not self.vin:
+                await self._find()
+            calls = self._calls()
+            res = await asyncio.gather(*(f(self.vin) for f in calls.values()), return_exceptions=True)
+            if all(isinstance(v, Exception) for v in res):
+                raise next((e for e in res if not refused(e)), res[0])
+        except aiohttp.ClientResponseError as e:
+            if refused(e):
+                self.claimed = None
+                return None
+            raise
+        finally:
+            HANDS_OFF.reset(token)
+        now = store.load("last.json", {})
+        if now.get("_at") != before.get("_at") or now.get("_old_pending"):
+            return now  # appen har läst av bilen under tiden
+        s = self._merge(calls, res, began)
+        s.update({k: now.get(k) for k in ("old", "_old_error", "_old_at")})
+        store.save("last.json", s)
+        await self._tell(s)
+        return s
+
+    def _merge(self, calls, res, began):
+        s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
+        if self.known_lock[0] > began and isinstance(s["vehicle"], dict):
+            s["vehicle"] = {**s["vehicle"], "centralLock": {**(s["vehicle"].get("centralLock") or {}), "status": self.known_lock[1]}}
+        s["_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        s["_missing"] = [k for k, v in zip(calls, res) if isinstance(v, Exception)]
+        return s
+
     async def status(self, force_old=False, quick=False):
         """quick=True svarar så fort den nya tjänsten har svarat. Den äldres värden fylls på i last.json när de kommer."""
         began = time.monotonic()
         await self._ready(force=True)
-        calls = {"charge": self.api.get_charge_state, "climate": self.api.get_climate_state,
-                 "fuel": self.api.get_fuel_state, "doors": self.api.get_doors_windows,
-                 "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
-                 "location": self.api.get_location}
+        calls = self._calls()
         reading = asyncio.create_task(self._old(force_old))
         try:
             res = await asyncio.gather(*(f(self.vin) for f in calls.values()), return_exceptions=True)
@@ -98,17 +143,15 @@ class Car:
         except BaseException:
             reading.cancel()
             raise
-        s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
-        if self.known_lock[0] > began and isinstance(s["vehicle"], dict):
-            s["vehicle"] = {**s["vehicle"], "centralLock": {**(s["vehicle"].get("centralLock") or {}), "status": self.known_lock[1]}}
-        s["_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        s = self._merge(calls, res, began)
         if reading.done():
+            s["_old_at"] = s["_at"]
             s["old"], s["_old_error"] = reading.result(), self.old.error if self.old else None
         else:  # visa de senast kända så länge
             before = store.load("last.json", {})
             s["old"], s["_old_error"], s["_old_pending"] = before.get("old"), before.get("_old_error"), True
+            s["_old_at"] = before.get("_old_at")
             self.filling = asyncio.create_task(self._fill(reading, s["_at"]))
-        s["_missing"] = [k for k, v in zip(calls, res) if isinstance(v, Exception)]
         store.save("last.json", s)
         if not s.get("_old_pending"):
             await self._tell(s)
@@ -128,6 +171,7 @@ class Car:
         if s.get("_at") != at:
             return  # en nyare avläsning har hunnit före
         s.pop("_old_pending", None)
+        s["_old_at"] = at
         s["old"], s["_old_error"] = old, self.old.error if self.old else None
         store.save("last.json", s)
         await self._tell(s)
@@ -176,6 +220,10 @@ class Car:
 
     async def stop(self):
         await self._call(lambda: self.api.stop_conditioning(self.vin))
+
+def refused(e):
+    """Lynk svarar 403 när en annan enhet har kontots session."""
+    return isinstance(e, aiohttp.ClientResponseError) and e.status == 403
 
 def is_active(climate):
     return str((climate or {}).get("status") or "").upper().startswith("ACTIVE")

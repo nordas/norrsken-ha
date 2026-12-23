@@ -134,8 +134,8 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <section class="box"><b>Appen</b><div class="mut" id="swapp">–</div><div class="row"><button class="p" id="swup" hidden>Uppdatera appen</button></div></section>
 <section class="box" id="hab"><b id="habt">Home Assistant</b><div class="mut ha">Bilen finns som sensor.min_lynk_… i Home Assistant och uppdateras vid varje avläsning.</div>
 <div class="row ha"><label for="sn" style="flex:1">Notiser till</label><select id="sn" style="max-width:60%"></select></div>
-<div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp"><option value="0">Bara när appen öppnas</option><option value="15">Var 15:e minut</option><option value="30">Var 30:e minut</option><option value="60">Varje timme</option><option value="120">Varannan timme</option></select></div>
-<div class="mut">Avläsning i bakgrunden ger full körjournal och larm, men loggar ut den officiella appen om båda använder samma konto. Bjud in ett andra konto under Extra förare i den officiella appen, så fungerar båda.</div>
+<div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp" style="max-width:60%"><option value="g">Var 15:e minut, när Lynks app är stängd</option><option value="0">Bara när appen öppnas</option><option value="15">Alltid var 15:e minut</option><option value="30">Alltid var 30:e minut</option><option value="60">Alltid varje timme</option><option value="120">Alltid varannan timme</option></select></div>
+<div class="mut">Det första valet loggar inte ut Lynks egen app. Öppnar du den pausas avläsningen tills du öppnar Min Lynk igen. ”Alltid” loggar ut Lynks app om båda använder samma konto.</div><div class="mut warn" id="spn"></div>
 <div class="row"><span style="flex:1">Larma om bilen står olåst eller öppen, är färdigladdad eller har lite bensin</span><button class="sw" id="sa" role="switch" aria-label="Larm"></button></div>
 <div class="row ha"><label for="st" style="flex:1">Påminn om laddkabeln</label><input type="time" id="st"></div><div class="mut ha">Tomt = av. Läser av bilen den tiden varje dag.</div>
 <div class="row ha"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut ha" id="son"></div>
@@ -197,7 +197,7 @@ function card(i,title,text,ok,more){const s=el(more?'button':'section',null,'car
 const isOn=c=>String(c?.status||'').startsWith('ACTIVE');
 function when(iso){if(!iso)return null;const d=new Date(iso),m=(Date.now()-d)/6e4;if(m<2)return 'just nu';if(m<60)return Math.round(m)+' min sedan';
  const t=d.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString('sv-SE',{day:'numeric',month:'short'})+' '+t}
-function fresh(){const w=when(S._at);$('upd').textContent=w||'–';$('conn').textContent=!w?'Ingen avläsning än':(S._stale?'Senast avläst ':'Ansluten • Avläst ')+w}
+function fresh(){const w=when(S._at);$('upd').textContent=w||'–';$('conn').textContent=!w?'Ingen avläsning än':(S._stale?'Senast avläst ':'Ansluten • Avläst ')+w+(S.old&&S._old_at&&Date.parse(S._at)-Date.parse(S._old_at)>6e4?' • 12 V, däck och service '+when(S._old_at):'')}
 setInterval(fresh,30000);
 function draw(){
  const b=S.charge?.batteryState||{},f=S.fuel?.fuelState||{},loc=S.location?.vehicleLocation,soc=pct(b.stateOfCharge),lock=S.vehicle?.centralLock?.status,cl=S.climate||{};
@@ -368,7 +368,7 @@ $('add').onclick=run(async()=>{const heaters=[...($('hw').checked?['steering_whe
 let H={};
 async function settings(){H=await api('settings');document.querySelectorAll('.ha').forEach(e=>e.hidden=!H.ha);$('habt').textContent=H.ha?'Home Assistant':'Avläsning och larm (visas i loggen)';const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
  const names=[...new Set([...H.notifiers,...(H.notify?[H.notify]:[])])];
- $('sn').replaceChildren(o('','Home Assistants notislista'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('sp').value=H.poll;$('sa').setAttribute('aria-checked',H.alerts);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();$('so').value=H.outdoor;$('sm').value=H.meter;
+ $('sn').replaceChildren(o('','Home Assistants notislista'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('sp').value=H.poll||(H.gentle?'g':0);$('spn').textContent=H.paused?'Pausad just nu, eftersom Lynks egen app är inloggad.':'';$('sa').setAttribute('aria-checked',H.alerts);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();$('so').value=H.outdoor;$('sm').value=H.meter;
  $('son').textContent=H.outdoor_now!=null?'Just nu '+H.outdoor_now.toLocaleString('sv-SE')+'°. Styr automatisk förvärmning.':'Ingen temperatur hittad.'}
 async function software(){const w=await api('software'),c=w.car,u=w.update,now=S.meta?.vehicle?.softwareVersion;
  $('swcar').textContent=c.length?'Version '+c[0].version+(now?'':' (inte rapporterad vid senaste avläsningen)'):S._at?'Bilen rapporterar ingen version till Lynk & Co. Se den i bilens inställningar.':'Ingen avläsning än';
@@ -377,7 +377,7 @@ async function software(){const w=await api('software'),c=w.car,u=w.update,now=S
 $('swcheck').onclick=run(async()=>{await status();say('Avläst från Lynk & Co',2500)});
 $('swup').onclick=run(async()=>{if(!confirm('Uppdatera appen? Den startar om och är borta någon minut.'))return;const r=await api('update','POST',{});$('swup').hidden=true;say('Uppdaterar till '+r.version+'. Ladda om om en stund.',8000)});
 $('sa').onclick=()=>$('sa').setAttribute('aria-checked',$('sa').getAttribute('aria-checked')!=='true');
-const saveSet=()=>api('settings','PUT',{buttons:$('sbt').getAttribute('aria-checked')==='true',old_trust:$('sot').getAttribute('aria-checked')==='true',notify:$('sn').value,poll:+$('sp').value,alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
+const saveSet=()=>api('settings','PUT',{buttons:$('sbt').getAttribute('aria-checked')==='true',old_trust:$('sot').getAttribute('aria-checked')==='true',notify:$('sn').value,poll:+$('sp').value||0,gentle:$('sp').value==='g',alerts:$('sa').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
 $('sbt').onclick=run(async()=>{const on=$('sbt').getAttribute('aria-checked')!=='true';$('sbt').setAttribute('aria-checked',on);try{await saveSet()}catch(x){$('sbt').setAttribute('aria-checked',!on);throw x}say(on?'Knapparna finns nu i Home Assistant':'Knapparna är borttagna',3000)});
 $('sot').onclick=run(async()=>{const on=$('sot').getAttribute('aria-checked')!=='true';$('sot').setAttribute('aria-checked',on);try{await saveSet()}catch(x){$('sot').setAttribute('aria-checked',!on);throw x}H.old_trust=on;$('soe').textContent='';await api('all?old=1');S=await api('status?cached=1');draw();$('soe').textContent=!on?'':S.old?'Klart. Uppgifterna visas under Bil.':S._old_error||'Inga uppgifter.'});
 $('ss').onclick=run(async()=>{await saveSet();await settings();say('Sparat',2500)});

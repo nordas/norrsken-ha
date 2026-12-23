@@ -138,7 +138,8 @@ async def update_app(r):
 async def get_settings(r):
     ha = r.app["ha"]
     outdoor = await ha.outdoor()
-    return web.json_response({**settings(), "ha": bool(ha.token), "notifiers": await ha.notifiers(),
+    paused = store.load("poll.json", {}).get("paused") or ""
+    return web.json_response({**settings(), "paused": paused > (store.load("last.json", {}).get("_at") or ""), "ha": bool(ha.token), "notifiers": await ha.notifiers(),
                               "outdoor_now": outdoor, "auto_lead": scheduler.auto_lead(outdoor)})
 
 async def put_settings(r):
