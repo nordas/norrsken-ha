@@ -786,6 +786,8 @@
     this.el.appendChild(this.bgs[1]);
     this.bgi = 0;
     this.pvHost = h('div', { class: 'dpv' });
+    this._onTr = function () { if (NS.router.top() === self && self.btns) self.render(); };
+    document.addEventListener('nsk-trailer', this._onTr);
     this.el.appendChild(this.pvHost);
     this.el.appendChild(h('div', { class: 'dbg-shade' }));
     this.el.appendChild(h('div', { class: 'dbg-left' }));
@@ -959,6 +961,8 @@
     if (d.t === 'movie' || d.t === 'series') btns.push({ id: 'rate', icon: lk === -1 ? 'thumbdown' : 'thumb', label: lk === 1 ? 'Gillar' : lk === -1 ? 'Inte för mig' : 'Betygsätt' });
     var prog = d.t === 'movie' ? NS.state.progress[d.k] : (this.target() ? NS.state.progress[this.target().k] : null);
     if (prog) btns.push({ id: 'more', icon: 'episodes', label: 'Fler val' });
+    var snd = NS.trailer.tvSound(this.pvHost); // the TV has no pointer for the trailer's own button; last, so that nothing moves
+    if (snd) btns.push({ id: 'snd', icon: snd === 'on' ? 'audio' : 'mute', label: snd === 'on' ? 'Ljud på' : 'Ljud av' });
     this.btns = btns;
     this.btnEls = btns.map(function (b, i) {
       return h('div', { class: 'btn', onclick: function () { self.bi = i; self.setZone('btns'); self.press(); } }, [NS.icon(b.icon), b.label, b.sub ? h('span', { class: 'sub', text: b.sub }) : null]);
@@ -1016,6 +1020,7 @@
   Detail.prototype.rowFocus = function (it, row) {
     var self = this;
     var deep = row.id === 'more' && this.data().t === 'series';
+    if (deep) NS.trailer.stop(this.pvHost);
     this.el.classList.toggle('deep', deep);
     var R = this.rows.currentRow();
     this.rows.el.style.transform = deep && R ? 'translateY(' + (-R.y - 47) + 'rem)' : '';
@@ -1059,6 +1064,7 @@
       return;
     }
     if (b.id === 'wait') return;
+    if (b.id === 'snd') { NS.trailer.toggle(); return; }
     if (b.id === 'dl') {
       var one = d.t === 'movie';
       var type = one ? 'movie' : 'episode';
@@ -1099,14 +1105,14 @@
     });
   };
   Detail.prototype.deactivate = function () { NS.preview.stop(); NS.trailer.stop(); NS.cool(NS.warmKeep); this.pvItem = null; };
-  Detail.prototype.destroy = function () { NS.preview.stop(); NS.trailer.stop(); NS.cool(); this.rows.destroy(); if (this._unDl) this._unDl(); };
+  Detail.prototype.destroy = function () { document.removeEventListener('nsk-trailer', this._onTr); NS.preview.stop(); NS.trailer.stop(); NS.cool(); this.rows.destroy(); if (this._unDl) this._unDl(); };
 
   Detail.prototype.onKey = function (a) {
     if (a === 'back') { NS.router.pop(); return; }
     if (this.zone === 'btns') {
       if (a === 'left' && this.bi > 0) this.bi--;
       else if (a === 'right' && this.bi < this.btns.length - 1) this.bi++;
-      else if (a === 'down') { this.setZone('rows'); return; }
+      else if (a === 'down') { this.setZone('rows'); if (this.zone === 'rows') NS.trailer.stop(this.pvHost); return; }
       else if (a === 'ok') { this.press(); return; }
       else if (a === 'play' || a === 'playpause') { this.bi = 0; this.press(); return; }
       this.paintBtns();

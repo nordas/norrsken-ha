@@ -1109,7 +1109,6 @@ route('GET', '/api/similar/:type/:id', async (req, res, q, p) => {
   ok(res, { items: dedupe(scored.map(x => x[1]).filter(x => !baseKey || x._nk !== baseKey)).slice(0, 30) });
 });
 
-let preparing = false;
 let lastStreamAt = 0;
 let lastPlayAt = 0; // the last time something real (not a preview) played; devices report every minute while they play
 const services = new Services(() => store.config.options);
@@ -1297,7 +1296,7 @@ let prep = null; // { dev, tok, url } while the file is read
 let warmDev = ''; // the device the last one was for
 let lastPlayDev = ''; // the device that played last (it closed its own film: the connection is free at once)
 function cancelPrep(keep) {
-  if (prep && prep.tok !== keep) prep = null;
+  prep = null; // also for `keep`: Play decides for itself what to start; only the reading of the file goes on
   ff.stopWarmProbe(keep ? proxy.untoken(keep) : '');
   ff.stopWarm(keep);
 }
@@ -1322,9 +1321,11 @@ route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
   const src = catalog.streamUrl(p.type, id, q.get('ext'));
   if (!src || !src.primary) return skip();
   const tok = proxy.token(src.primary);
-  if (prep && prep.dev === dev && prep.tok !== tok) cancelPrep(); // the same device looks at another title now
-  if (prep || preparing || providerBusy(dev, alone)) return skip();
-  preparing = true;
+  if (dev && dev === warmDev) { // the same device: asked again for what is ready (or being made so), or it looks at another title now
+    if ((prep && prep.tok === tok) || ff.isWarm(tok)) return ok(res, { ok: true, skipped: false });
+    cancelPrep();
+  }
+  if (prep || providerBusy(dev, alone)) return skip();
   proxy.allow(src.primary);
   warmDev = dev;
   const mine = prep = { dev, tok, url: src.primary };
@@ -1334,7 +1335,7 @@ route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
     const a = Math.max(0, info.audio.findIndex(x => x.def));
     if (!alone || prep !== mine || providerBusy(dev, alone) || ff.playsAsIs(info, caps, { a, audioMode: o.audioMode, maxRes: o.maxRes })) return null;
     return ff.hlsSession(src.primary, { group: tok, ss: Math.max(0, +q.get('ss') || 0), a, ua: catalog.ua(), audioMode: o.audioMode, maxRes: o.maxRes, caps, warm: true });
-  }).catch((e) => { if (prep === mine) console.log('[förbered] gick inte:', redactAcct(e.message)); }).then(() => { preparing = false; if (prep === mine) prep = null; });
+  }).catch((e) => { if (prep === mine) console.log('[förbered] gick inte:', redactAcct(e.message)); }).then(() => { if (prep === mine) prep = null; });
   ok(res, { ok: true, skipped: false });
 });
 /** The title's page was closed without playing: what this device had made ready ends, and the connection is free. */
@@ -1378,7 +1379,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   if (type === 'live' && dev && !air) tsbuf.renew(id);
   const warm = type === 'live' || q.get('pv') ? '' : warmToken(type, id, q.get('ext'));
   if (!air && !share) takeConnection('ny ström', warm); // and a film being converted (the newest stream wins, as when a film starts)
-  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) { lastPlayAt = lastStreamAt; lastPlayDev = dev; } }
+  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) { lastPlayAt = lastStreamAt; lastPlayDev = dev; } else if (dev !== lastPlayDev) lastPlayDev = ''; } // another device's preview: the connection is not that device's any more
   let src = catalog.streamUrl(type, id, q.get('ext'));
   if (type === 'live' && q.get('start')) src = catalog.timeshiftUrl(id, +q.get('start'), +q.get('dur') || 60) || src;
   if (!src || !src.primary) return bad(res, 'Kunde inte hitta strömmen', 404);
@@ -1433,6 +1434,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
     const a0 = info ? Math.max(0, info.audio.findIndex(x => x.def)) : 0;
     if (info && !ff.playsAsIs(info, caps, { a: a0, audioMode: o.audioMode, maxRes: o.maxRes })) order = [remux, ...sources.filter(x => x !== remux)];
   }
+  if (!air && order[0].kind !== 'remux') cancelPrep(); // the file itself plays first: nothing may be converted beside it
   ok(res, { live: false, sources: order, t: ff.has() ? t : '', ext, media: info ? { h: info.height, w: info.width || 0, hdr: info.hdr || '', sar: info.sar || '', dar: info.dar || '', v: info.video, a: (info.audio.find(x => x.def) || info.audio[0] || {}).codec, ch: (info.audio.find(x => x.def) || info.audio[0] || {}).ch, na: info.audio.length } : null });
 });
 
@@ -1999,7 +2001,7 @@ route('GET', '/pause/:id/:name', async (req, res, q, p) => {
 
 /* ------------------------------------------------------------------ downloads (to the storage disk) */
 downloads.configure({
-  busy: () => !!prep || preparing || Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
+  busy: () => !!prep || Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
   maxConn: () => (catalog.data && catalog.data.maxConn) || 1,
   probe: (u, ua) => ff.probe(u, ua),
   url: (type, id, ext) => catalog.streamUrl(type, id, ext),
@@ -2190,6 +2192,7 @@ route('GET', '/api/speedtest', async (req, res, q) => {
   if (proxy.activeCount() > 0) return bad(res, 'Något spelas via servern just nu – testa när det är stängt', 409);
   if (speedBusy) return bad(res, 'Ett test pågår redan', 409);
   speedBusy = true;
+  cancelPrep();
   try { await speedTest(req, res, q, url); } finally { speedBusy = false; }
 });
 async function speedTest(req, res, q, url) {

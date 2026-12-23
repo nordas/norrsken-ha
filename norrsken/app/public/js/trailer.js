@@ -50,12 +50,14 @@
     job.box.classList.add('on');
     job.btn.classList.add('on');
     job.host.classList.add('tron');
+    if (TV) paintBtn(job);
     if (mode() === 'sound' && !job.user && !noSound && NS.store.get('trSound', 'on') !== 'off') sound(job, true);
     NS.trailer.tvButton();
   }
   /** The person's own choice: remembered for the next trailers. */
   function choose(job) { NS.store.set('trSound', job.loud ? 'off' : 'on'); sound(job, !job.loud); }
   function paintBtn(job) {
+    if (TV && job.on) document.dispatchEvent(new Event('nsk-trailer')); // a page with its own row of buttons shows it there
     if (job.tvb) { job.tvb.innerHTML = ''; job.tvb.appendChild(NS.icon(job.loud ? 'audio' : 'mute')); job.tvb.appendChild(document.createTextNode(job.loud ? 'Ljud på' : 'Ljud av')); }
     job.btn.innerHTML = '';
     job.btn.appendChild(NS.icon(job.loud ? 'audio' : 'mute'));
@@ -142,7 +144,7 @@
       cur = null;
       clearTimeout(job.guard); clearTimeout(job.askT);
       if (job.tvb) dropTv(job);
-      if (job.box) { job.box.remove(); job.btn.remove(); job.host.classList.remove('tron'); }
+      if (job.box) { job.box.remove(); job.btn.remove(); job.host.classList.remove('tron'); if (TV && job.on) { job.on = false; document.dispatchEvent(new Event('nsk-trailer')); } }
     },
     /** The TV has no pointer: the sound button stands last among the title's own buttons while the trailer plays. */
     tvButton: function () {
@@ -154,6 +156,9 @@
       paintBtn(job);
       row.appendChild(job.tvb);
     },
+    /** TV: 'on' or 'off' while a trailer plays in `host`, otherwise ''. */
+    tvSound: function (host) { return TV && cur && cur.on && cur.host === host ? (cur.loud ? 'on' : 'off') : ''; },
+    toggle: function () { if (cur && cur.on) { cur.user = true; choose(cur); } },
     active: function () { return !!(cur && cur.on); }
   };
 })();

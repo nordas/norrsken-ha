@@ -559,7 +559,11 @@
     this.dtitle = h('span', { class: 'm-dhead-t', text: item.n });
     this.dhead = h('header', { class: 'm-dhead' }, [h('button', { class: 'm-icon m-back', 'aria-label': 'Tillbaka', onclick: NS.mBack }, NS.icon('back')), this.dtitle]);
     this.el.appendChild(this.dhead);
-    this._onScroll = function () { if (NS.router.top() === self) self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160); };
+    this._onScroll = function () {
+      if (NS.router.top() !== self) return;
+      self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160);
+      if ((window.scrollY || 0) > self.art.clientHeight) NS.trailer.stop(self.art); // out of sight: not heard either
+    };
     window.addEventListener('scroll', this._onScroll, { passive: true });
     this.render();
     NS.infoFor(item).then(function (info) {

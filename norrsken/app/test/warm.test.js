@@ -118,3 +118,45 @@ test('a conversion whose file is still being read does not start after another s
   assert.equal(ff._sessions.size, 0);
   await post('/api/pause/' + p.json.id + '/stop');
 });
+
+test('the same film on another device: the first one\'s conversion ends, it is not "kept because it is the same title"', async () => {
+  const a = (await get('/api/stream/movie/1002?profile=p1&caps=&' + A)).json;
+  await (await fetch(base + a.sources.find(x => x.kind === 'remux').url + '&ss=0&a=0&caps=')).text();
+  const s = [...ff._sessions.values()][0];
+  assert.equal(s.warm, false);
+  await get('/api/stream/movie/1002?profile=p1&' + CAPS + '&' + B);
+  assert.equal(s.dead, true);
+});
+
+test('Play while the file is slowly read, and the file itself plays first: no conversion starts beside it', async () => {
+  ff.stopWarmProbe();
+  slow[1036] = 7600; // longer than /api/stream waits
+  assert.equal((await warm(1036)).json.skipped, false);
+  await sleep(200);
+  await get('/api/stream/movie/1036?profile=p1&' + CAPS + '&' + A);
+  await sleep(3200);
+  assert.equal(ff._sessions.size, 0);
+});
+
+test('the same device goes on to another title: that one is made ready instead, one connection', async () => {
+  slow[1048] = 3000;
+  assert.equal((await warm(1048)).json.skipped, false);
+  await until(() => films().length === 1);
+  assert.equal((await warm(1001)).json.skipped, false);
+  await until(() => [...ff._sessions.values()].some(s => s.warm));
+  const first = [...ff._sessions.values()][0];
+  assert.equal((await warm(1001)).json.skipped, false, 'asked again: the same one goes on');
+  assert.equal(first.dead, false);
+  slow = {};
+  assert.equal((await warm(1048)).json.skipped, false);
+  assert.equal(first.dead, true);
+  await sleep(300);
+  assert.ok(most <= 1, 'never two at once: ' + most);
+});
+
+test('another device previews: the one that played last does not count the connection as its own', async () => {
+  await get('/api/stream/movie/1002?profile=p1&' + CAPS + '&' + A);
+  await get('/api/stream/live/100?pv=1&profile=p1&' + B);
+  await sleep(2100);
+  assert.equal((await warm(1001, A)).json.skipped, true);
+});

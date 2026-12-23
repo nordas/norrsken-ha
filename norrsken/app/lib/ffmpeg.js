@@ -455,11 +455,14 @@ function hlsFile(id, name) {
 }
 
 function activeSessions() { return sessions.size + starting.size; }
-/** End every conversion, also those still being set up (they would open a connection later); keep: the title to leave alone. */
+/** End every conversion, also those still being set up (they would open a connection later). keep: a title only made ready goes
+ *  on (it is about to be played) – never one that somebody watches, on whichever device. */
 function stopAll(keep) {
-  for (const o of sessions.values()) if (!keep || o.group !== keep) stopSession(o);
-  for (const x of starting.values()) if (!keep || x.group !== keep) x.dead = true;
+  for (const o of sessions.values()) if (!(keep && o.warm && o.group === keep)) stopSession(o);
+  for (const x of starting.values()) if (!(keep && x.warm && x.group === keep)) x.dead = true;
 }
+/** Is this title made ready (or being made so) and not played yet? */
+function isWarm(group) { for (const m of [sessions, starting]) for (const o of m.values()) if (o.warm && !o.dead && o.group === group) return true; return false; }
 /** End what was only made ready (nobody has asked for it yet). */
 function stopWarm(keep) {
   for (const o of sessions.values()) if (o.warm && (!keep || o.group !== keep)) stopSession(o);
@@ -478,4 +481,4 @@ function sessionStat(group) {
   return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, stopWarmProbe, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };

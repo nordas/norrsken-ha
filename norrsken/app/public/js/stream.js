@@ -972,6 +972,12 @@
     // zoom, while scrolling always counts inside it: k turns a measured distance into a scrolled one on both.
     var k = this.main.offsetWidth ? this.main.getBoundingClientRect().width / this.main.offsetWidth : 1;
     if (!(k > 0.2)) k = 1;
+    var cl = e.closest ? e.closest('.cat-list') : null;
+    if (cl) { // the list of categories: the chosen one always in the middle, clear of the cross at the bottom
+      var c = cl.getBoundingClientRect(), q = e.getBoundingClientRect();
+      cl.scrollTop += ((q.top + q.height / 2) - (c.top + c.height * 0.42)) / k;
+      return;
+    }
     var sc = e.closest ? e.closest('.row-scroller, .epg-pills') : null;
     var er = e.getBoundingClientRect();
     if (sc) {
