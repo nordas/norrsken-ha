@@ -104,6 +104,9 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 .quick{display:flex;align-items:stretch;margin-top:22px;border-radius:14px;background:#1c3a3b;color:#fff;overflow:hidden}:root[data-theme=dark] .quick{background:var(--acc);color:var(--on)}.quick button{border:0;border-radius:0;background:none;color:inherit}#quick{flex:1;min-width:0;display:flex;gap:13px;align-items:center;text-align:left;padding:13px 8px 13px 14px}#quick b{font-size:16px;display:block}#quick small{font-size:13px;opacity:.78}#ql,#qm{width:46px;padding:0;font-size:24px;font-weight:300}
 .tip{display:flex;gap:12px;align-items:center;width:100%;text-align:left;margin-top:10px;border-radius:12px;padding:12px 14px;font-size:14px}.tip span{flex:1}.tip>svg.i{color:#c9702b}.tip em{font-style:normal;font-size:20px;color:var(--mut)}
 #logd,#ask{max-height:80vh;overflow-y:auto}#logd{padding-top:0}#ask{margin:auto;width:min(340px,88vw)}#askt{display:block;font-weight:600;line-height:1.4}
+.menu{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:16px}.menu>button{display:flex;gap:15px;align-items:center;width:100%;min-height:62px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;padding:10px 15px}.menu>button:last-child{border-bottom:0}.menu>button:active{background:var(--line)}.menu>button>span{flex:1;min-width:0}.menu b{display:block;font-size:16px;font-weight:600}.menu .mut{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.menu .mut:empty{display:none}.menu em{font-style:normal;font-size:22px;color:var(--mut)}.menu i svg.i{width:23px;height:23px;vertical-align:-6px}.menu .alarm .mut{color:#c9702b}
+#cards{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px}#cards .card{border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;box-shadow:none}#cards .card:last-child{border:0}
+.tab .box:first-child{margin-top:12px}.side{height:190px}.car{width:78%;margin-top:8px}
 </style></head><body>
 <header><button class="ic" id="left"></button><div><b id="title"></b><div class="mut" id="subtitle"></div></div><button class="ic" id="right"></button><button class="ic" id="right2" hidden></button></header>
 <main class="tab on" id="home">
@@ -112,71 +115,141 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="power"><span><span style="color:var(--mut)"><span id="chs">Laddning</span> •</span> <span id="soc">–</span> <i data-i="batt"></i></span><span><i data-i="plug"></i> <span id="er">– km</span></span></div><div class="bar"><div id="fill"></div></div>
 <div class="round">
 <div><button id="lockb" data-i="lock"></button><span id="lockt">Lås upp</span></div>
-<div><button data-go="heat" data-i="fan" aria-label="Klimat"></button>Klimat</div>
-<div><button data-cmd="flash" data-i="light" aria-label="Ljus"></button>Ljus</div>
-<div><button data-go="charge" id="chg" data-i="chargeplug" aria-label="Ladda"></button>Ladda</div></div>
+<div><button data-cmd="flash" data-i="light" aria-label="Blinka"></button>Blinka</div>
+<div><button data-go="charge" id="chg" data-i="chargeplug" aria-label="Ladda"></button>Ladda</div>
+<div><button id="trip" data-i="route" aria-label="Resa"></button>Resa</div></div>
 <div class="quick"><button id="quick"><span class="fan" data-i="fan"></span><span><b id="qt">Värm bilen</b><small id="qs">–</small></span></button><button id="ql" aria-label="Kallare">−</button><button id="qm" aria-label="Varmare">+</button></div>
 <div id="tips"></div>
-<div class="update" id="reload" role="button" tabindex="0"><span>Avläst <span class="mut" id="upd" style="font-size:14px">–</span></span><button class="pill" id="trip">Planera resa</button></div>
+<button class="link" id="reload" style="display:block;margin:18px auto 0;text-decoration:none">Avläst <span id="upd">–</span></button>
 </main>
 <main class="tab" id="heat">
 <div class="car"><img class="lt" src="img/top.png" alt=""><img class="dk" src="img/top-dark.png" alt=""></div>
 <div class="temp"><button id="less" aria-label="Kallare">−</button><output id="t">21°</output><button id="more" aria-label="Varmare">+</button></div><div class="mut center" style="margin-top:8px">Önskad temperatur<span id="cabin"></span></div><p class="mut center" id="tnote" style="margin:6px 14px 0"></p>
 <button id="start" style="margin-top:18px"><span><b>Starta förvärmning nu</b><br><small id="startt">Värmer kupén till 21°</small></span><span class="fan" data-i="fan"></span></button>
-<button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><div class="mut" style="margin-top:10px">Bilen ska vara låst och nyckeln får inte ligga i den. Starta inte i stängt garage, bensinmotorn kan gå igång.</div><details class="help"><summary>Så fungerar det</summary>Andra ägare uppger att bilen använder temperaturen som senast ställdes in i den, så välj gärna rätt temperatur i bilen innan du lämnar den.</details>
-<h2>Värm även</h2><div class="box"><div class="row zone5" id="std" style="margin-top:2px"><label><input type="checkbox" value="rear"> Bakruta</label><label><input type="checkbox" value="defrost"> Vindruta</label><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label></div><div class="mut" id="stdi" style="margin-top:10px"></div></div>
-<h2>Schemalagd förvärmning</h2><div class="box"><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></div>
-<h2>Fler sätt att värma</h2><details class="card2" id="hseat"><summary class="sum"><span>Säten, ratt och vindruta<small>När värmen redan är igång</small></span></summary><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat" checked> Vänster säte</label><label><input type="checkbox" value="front_right_seat" checked> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Starta värme</button><button data-cmd="heaters_off">Stäng av</button></div><div class="mut" style="margin-top:10px">Bilen bekräftar inte att värmen är på, så känn efter första gången.</div></details>
-<details class="card2" id="hcar"><summary class="sum"><span>Schema i bilen<small>Körs av bilen själv, även för batteriet</small></span></summary><div class="mut">Sparas hos Lynk och körs av bilen själv. Här går det också att förvärma batteriet.</div><div class="row"><label for="cst" style="flex:1">Avresa</label><input type="time" id="cst" value="07:30"></div><div class="row"><label for="cso" style="flex:1">Upprepa</label><select id="cso"><option value="WEEKDAYS">Vardagar</option><option value="WEEKEND">Helger</option><option value="DAILY">Varje dag</option><option value="ONCE">En gång</option></select></div><div class="row"><label><input type="checkbox" id="csk"> Kupén</label><label><input type="checkbox" id="csb" checked> Batteriet</label></div><div class="ctl"><button id="css">Spara i bilen</button><button id="csx">Ta bort</button></div><div class="mut" id="csi" style="margin-top:10px"></div></details>
-<details class="card2" id="coldh"><summary class="sum"><span>Förvärmning med nivå och tid<small>Via Lynks äldre tjänst</small></span></summary><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="row"><label><input type="checkbox" id="obare"> Utan extra värme (försök)</label></div><div class="mut">Tanken är att bakrutans defroster och sätena förblir av. Det är inte provat på din bil.</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div></details>
+<button class="wide" id="stop" hidden>Stoppa förvärmning</button><p class="mut warn" id="engine"></p><p class="mut center" style="margin:10px 0 0">Bilen ska vara låst. Starta inte i ett stängt garage, bensinmotorn kan gå igång.</p>
+<div class="menu"><button class="" id="r_jobs" data-go="p_jobs"><i data-i="clock"></i><span><b>Schemalagd förvärmning</b><span class="mut" id="s_jobs"></span></span><em>›</em></button><button class="" id="r_std" data-go="p_std"><i data-i="light"></i><span><b>Värm även</b><span class="mut" id="s_std"></span></span><em>›</em></button><button class="" id="r_seat" data-go="p_seat"><i data-i="person"></i><span><b>Säten, ratt och vindruta</b><span class="mut" id="s_seat">Slå på när värmen är igång</span></span><em>›</em></button><button class="" id="r_hcar" data-go="p_hcar"><i data-i="car"></i><span><b>Schema i bilen</b><span class="mut" id="s_hcar">Körs av bilen själv, även för batteriet</span></span><em>›</em></button><button class="" id="r_old" data-go="p_old"><i data-i="fan"></i><span><b>Nivå och tid</b><span class="mut" id="s_old">Via Lynks äldre tjänst</span></span><em>›</em></button></div>
 </main>
 <main class="tab" id="map"></main>
 <main class="tab" id="info">
 <div class="side"><img src="img/bil.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
-<div id="cards"></div>
-<h2>Säkerhet</h2>
-<section class="box ha" id="guardb"><div class="row" style="margin-top:0"><b style="flex:1">Vaktläge</b><button class="sw" id="gsw" role="switch" aria-label="Vaktläge"></button></div><div class="mut" id="gst"></div><div class="warn" id="glast" style="margin-top:6px"></div><details class="help"><summary>Så fungerar det</summary>Appen läser av den låsta bilen ungefär varannan minut. Du får en notis om den låses upp, om något öppnas eller om den flyttas, även när du själv använder nyckeln. Från notisen kan du blinka och tuta. Bilens kameror går inte att nå, så vakten ser inte om någon bara går förbi eller repar bilen.</details></section>
-<section class="box ha" id="keyb"><div class="row" style="margin-top:0"><b style="flex:1">Bilnyckel i mobilen</b><button class="sw" id="ksw" role="switch" aria-label="Bilnyckel i mobilen"></button></div><div class="mut">Lås och lås upp från en notis på telefonen.</div><details class="help"><summary>Så fungerar det</summary>Appen lägger till skriptet Bilnyckel i Home Assistant. Kör det med Siri, en widget eller åtgärdsknappen. Då får din telefon en notis där du trycker Lås upp, och telefonen måste vara upplåst. Andra som använder Home Assistant kan köra skriptet, men bara din telefon får knappen.<br><br>Att starta bilen utan nyckel går bara med den digitala nyckeln i Lynks egen app.</details></section>
-<h2>Resor</h2>
-<details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
-<section class="box"><b>Denna månad</b><div id="month" class="mut">–</div><div class="row"><button id="csv">Ladda ner körjournal</button></div></section>
-<h2>Styr bilen</h2>
-<details class="card2" id="ctl"><summary class="sum"><span>Fler reglage<small>Rutor, taklucka och motorstart</small></span></summary><div class="mut" id="cinfo" style="margin-top:8px">Obekräftat på 2022 års modell. Prova när du står vid bilen. Den ska vara låst och nyckeln utanför.</div>
-<p class="mut" id="cnone" hidden></p><div id="cwin"><h4>Rutor och taklucka</h4><div class="ctl"><button data-ask="Öppna alla rutor lite för vädring?" data-cmd="ventilate">Vädra</button><button data-ask="Stänga alla rutor?" data-cmd="windows_close">Stäng rutor</button><button data-ask="Öppna takluckan?" data-cmd="sunroof_open">Öppna taklucka</button><button data-ask="Stänga takluckan?" data-cmd="sunroof_close">Stäng taklucka</button></div></div>
-<div id="cold"><h4>Bensinmotorn</h4><div class="mut">Startar motorn på plats. Enligt utvecklaren av en liknande app tänker Lynk & Co ta bort funktionen, så den kan sluta fungera.</div><div class="row"><select id="emin" aria-label="Minuter"><option>5</option><option selected>10</option><option>15</option></select> min</div><div class="ctl"><button data-ask="Starta bensinmotorn? Avgaserna är livsfarliga inomhus. Bilen måste stå utomhus." data-cmd="engine_start">Starta motorn</button><button data-cmd="engine_stop">Stäng av</button></div></div></details>
-<details class="card2" id="trial"><summary class="sum"><span>Prova på din bil<small>Funktioner från nyare modeller</small></span></summary><div class="mut" style="margin-top:8px">Det här fungerar på nyare Lynk & Co, men är inte bekräftat på 01 från 2022. Prova en sak i taget när du står vid bilen, och svara sedan om det fungerade. Stjärna (*) betyder att det inte gick för en annan ägare av en 01.</div><div id="trials"></div></details>
-<h2>Om bilen</h2>
-<details class="card2" id="soft"><summary class="sum"><span>Mjukvara<small><span id="swsum">Version och uppdateringar</span></small></span></summary><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
-<div class="mut" style="margin-top:8px">Lynk & Co avgör när en uppdatering skickas till bilen. Den går inte att starta härifrån: tjänsten har inget sådant kommando. Finns en uppdatering visas den på bilens skärm, och en auktoriserad verkstad kan installera den mot betalning.</div></details>
-<details class="card2" id="cnamed"><summary class="sum"><span>Bilens namn<small>Visas i Lynks egen app</small></span></summary><div class="row"><input id="cname" maxlength="30" placeholder="Till exempel Blå" aria-label="Bilens namn" style="flex:1;min-width:0"><button id="cnameb">Spara</button></div><div class="mut" style="margin-top:8px">Namnet visas i Lynks egen app. Inte provat på din bil än.</div></details>
-<details class="card2" id="all"><summary class="sum"><span>Allt bilen lämnar<small>Alla värden från senaste avläsningen</small></span></summary><div id="allh" class="mut" style="margin-top:8px"></div><div id="allv"></div><div class="row"><button id="allr">Hämta på nytt</button></div>
-<details style="margin-top:14px"><summary class="sum">Lämnas inte av bilen</summary><div id="allm" class="mut"></div></details><details style="margin-top:14px"><summary class="sum">Övriga fält</summary><div class="mut">Uppgifter som bilen skickar men som saknar beskrivning.</div><div id="allo"></div></details></details>
-<details class="card2" id="nope"><summary class="sum"><span>Går inte att nå<small>Sådant Lynk inte släpper ut</small></span></summary><div class="mut" style="margin-top:8px">Ingen av de öppna kopplingar till Lynk & Co som appen bygger på har en väg till det här.</div><div id="allu"></div></details>
+<div class="menu"><button class="" id="r_status" data-go="p_status"><i data-i="door"></i><span><b>Bilens status</b><span class="mut" id="s_status"></span></span><em>›</em></button><button class="" id="r_charge" data-go="charge"><i data-i="chargeplug"></i><span><b>Laddning</b><span class="mut" id="s_charge"></span></span><em>›</em></button><button class="" id="r_trips" data-go="p_trips"><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="s_trips"></span></span><em>›</em></button></div>
+<div class="menu"><button class="ha" id="r_guard" data-go="p_guard"><i data-i="bell"></i><span><b>Vaktläge</b><span class="mut" id="s_guard"></span></span><em>›</em></button><button class="ha" id="r_key" data-go="p_key"><i data-i="lock"></i><span><b>Bilnyckel i mobilen</b><span class="mut" id="s_key"></span></span><em>›</em></button></div>
+<div class="menu"><button class="" id="r_win" data-go="p_win"><i data-i="door"></i><span><b>Rutor och taklucka</b><span class="mut" id="s_win">Vädra, öppna och stäng</span></span><em>›</em></button><button class="" id="r_motor" data-go="p_motor"><i data-i="fuel"></i><span><b>Motorstart</b><span class="mut" id="s_motor">Kör motorn på plats</span></span><em>›</em></button><button class="" id="r_trial" data-go="p_trial"><i data-i="wrench"></i><span><b>Prova nya funktioner</b><span class="mut" id="s_trial"></span></span><em>›</em></button></div>
+<div class="menu"><button class="" id="r_about" data-go="p_about"><i data-i="car"></i><span><b>Om bilen</b><span class="mut" id="s_about"></span></span><em>›</em></button></div>
 </main>
 <main class="tab" id="charge">
 <section class="box" id="chnow"></section>
 <div class="ctl" style="margin:12px 0"><button data-cmd="charge_start">Starta laddning</button><button data-cmd="charge_stop">Stoppa laddning</button></div>
-<section class="box"><b>Laddningsgräns</b><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Obekräftat på 2022 års modell.</div></section>
-<section class="box"><b>Laddschema i bilen</b><div class="row"><label for="cht" style="flex:1">Börja</label><input type="time" id="cht" value="22:00"></div><div class="row"><label for="che" style="flex:1">Sluta</label><input type="time" id="che" value="06:00"></div><div class="row"><label><input type="checkbox" id="chl" checked> Stanna vid laddningsgränsen</label></div><div class="row"><label><input type="checkbox" id="chc" checked> Varje dag</label></div><div class="ctl"><button id="chss">Spara i bilen</button><button id="chx">Ta bort</button></div><div class="mut" id="chi" style="margin-top:10px"></div></section>
-<button class="wide" id="chmap">Hitta laddare på kartan</button><button class="wide" id="chmore">Alla uppgifter om laddningen</button></main>
+<div class="menu"><button class="" id="r_lim" data-go="p_lim"><i data-i="batt"></i><span><b>Laddningsgräns</b><span class="mut" id="s_lim"></span></span><em>›</em></button><button class="" id="r_plan" data-go="p_plan"><i data-i="clock"></i><span><b>Laddschema i bilen</b><span class="mut" id="s_plan">Välj när laddningen ska börja</span></span><em>›</em></button><button id="chmap"><i data-i="pin"></i><span><b>Hitta laddare</b><span class="mut">Visa på kartan</span></span><em>›</em></button><button id="chmore"><i data-i="sliders"></i><span><b>Alla uppgifter</b><span class="mut">Batteri och laddning</span></span><em>›</em></button></div>
+</main>
 <main class="tab" id="set">
-<h2 class="ha">Notiser</h2><section class="box ha"><div style="margin-top:-10px"></div><div class="row ha"><label for="sn" style="flex:1">Notiser till</label><select id="sn" style="max-width:60%"></select></div>
+<div class="menu"><button class="ha" id="r_notes" data-go="p_notes"><i data-i="bell"></i><span><b>Notiser</b><span class="mut" id="s_notes"></span></span><em>›</em></button><button class="" id="r_alarm" data-go="p_alarm"><i data-i="lock"></i><span><b>Larm</b><span class="mut" id="s_alarm"></span></span><em>›</em></button><button class="" id="r_read" data-go="p_read"><i data-i="target"></i><span><b>Avläsning</b><span class="mut" id="s_read"></span></span><em>›</em></button></div>
+<div class="menu"><button class="" id="r_theme" data-go="p_theme"><i data-i="light"></i><span><b>Tema</b><span class="mut" id="s_theme"></span></span><em>›</em></button><button class="" id="r_addr" data-go="p_addr"><i data-i="home"></i><span><b>Hemadress</b><span class="mut" id="s_addr"></span></span><em>›</em></button><button class="" id="r_pic" data-go="p_pic"><i data-i="car"></i><span><b>Bild på bilen</b><span class="mut" id="s_pic">Byt bilden på Hem</span></span><em>›</em></button></div>
+<div class="menu"><button class="" id="r_login" data-go="p_login"><i data-i="person"></i><span><b>Inloggning hos Lynk</b><span class="mut" id="s_login">Görs en gång och sparas</span></span><em>›</em></button><button class="" id="r_oldsvc" data-go="p_oldsvc"><i data-i="batt"></i><span><b>12 V, däcktryck och service</b><span class="mut" id="s_oldsvc"></span></span><em>›</em></button><button class="ha" id="r_btn" data-go="p_btn"><i data-i="sliders"></i><span><b>Knappar i Home Assistant</b><span class="mut" id="s_btn"></span></span><em>›</em></button></div>
+<div class="menu"><button class="" id="r_app" data-go="p_app"><i data-i="gear"></i><span><b>Min Lynk</b><span class="mut" id="s_app"></span></span><em>›</em></button></div>
+</main>
+<main class="tab" id="p_std">
+<section class="box"><div class="row zone5" id="std" style="margin-top:2px"><label><input type="checkbox" value="rear"> Bakruta</label><label><input type="checkbox" value="defrost"> Vindruta</label><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat"> Vänster säte</label><label><input type="checkbox" value="front_right_seat"> Höger säte</label></div><div class="mut" id="stdi" style="margin-top:10px"></div></section><p class="mut" id="tlong"></p><p class="mut">Andra ägare uppger att bilen använder temperaturen som senast ställdes in i den, så välj gärna rätt temperatur i bilen innan du lämnar den.</p>
+</main>
+<main class="tab" id="p_jobs">
+<section class="box"><div id="jobs"></div><button class="add" id="newjob">+&nbsp; Lägg till tid</button></section>
+</main>
+<main class="tab" id="p_seat">
+<section class="box"><div class="row" id="zones" style="margin-top:2px"><label><input type="checkbox" value="steering_wheel"> Ratt</label><label><input type="checkbox" value="front_left_seat" checked> Vänster säte</label><label><input type="checkbox" value="front_right_seat" checked> Höger säte</label><label><input type="checkbox" value="defrost"> Vindruta</label></div><div class="ctl"><button data-cmd="heaters_on">Starta värme</button><button data-cmd="heaters_off">Stäng av</button></div><div class="mut" style="margin-top:10px">Bilen bekräftar inte att värmen är på, så känn efter första gången.</div></section>
+</main>
+<main class="tab" id="p_hcar">
+<section class="box"><div class="mut">Sparas hos Lynk och körs av bilen själv. Här går det också att förvärma batteriet.</div><div class="row"><label for="cst" style="flex:1">Avresa</label><input type="time" id="cst" value="07:30"></div><div class="row"><label for="cso" style="flex:1">Upprepa</label><select id="cso"><option value="WEEKDAYS">Vardagar</option><option value="WEEKEND">Helger</option><option value="DAILY">Varje dag</option><option value="ONCE">En gång</option></select></div><div class="row"><label><input type="checkbox" id="csk"> Kupén</label><label><input type="checkbox" id="csb" checked> Batteriet</label></div><div class="ctl"><button id="css">Spara i bilen</button><button id="csx">Ta bort</button></div><div class="mut" id="csi" style="margin-top:10px"></div></section>
+</main>
+<main class="tab" id="p_old">
+<section class="box"><div class="row"><select id="olev" aria-label="Nivå"><option value="LOW">Låg</option><option value="MEDIUM">Mellan</option><option value="HIGH" selected>Hög</option></select><select id="omin" aria-label="Tid"><option>10</option><option>20</option><option selected>30</option></select> min</div><div class="row"><label><input type="checkbox" id="obare"> Utan extra värme (försök)</label></div><div class="mut">Tanken är att bakrutans defroster och sätena förblir av. Det är inte provat på din bil.</div><div class="ctl"><button data-ask="Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage." data-cmd="climate_old">Starta</button><button data-cmd="climate_old_stop">Stoppa</button></div></section>
+</main>
+<main class="tab" id="p_status">
+<div id="cards"></div>
+</main>
+<main class="tab" id="p_trips">
+<section class="box"><b>Denna månad</b><div id="month" class="mut">–</div></section><section class="box"><b>Resor</b><div id="lasttrip" class="mut">–</div><div id="trips" class="list"></div></section><button class="wide" id="csv">Ladda ner körjournal</button>
+</main>
+<main class="tab" id="p_guard">
+<section class="box"><div class="row" style="margin-top:0"><b style="flex:1">Vaktläge</b><button class="sw" id="gsw" role="switch" aria-label="Vaktläge"></button></div><div class="mut" id="gst"></div><div class="warn" id="glast" style="margin-top:6px"></div><div class="mut" style="margin-top:12px">Appen läser av den låsta bilen ungefär varannan minut. Du får en notis om den låses upp, om något öppnas eller om den flyttas, även när du själv använder nyckeln. Från notisen kan du blinka och tuta. Bilens kameror går inte att nå, så vakten ser inte om någon bara går förbi eller repar bilen.</div></section>
+</main>
+<main class="tab" id="p_key">
+<section class="box"><div class="row" style="margin-top:0"><b style="flex:1">Bilnyckel i mobilen</b><button class="sw" id="ksw" role="switch" aria-label="Bilnyckel i mobilen"></button></div><div class="mut">Lås och lås upp från en notis på telefonen.</div><div class="mut" style="margin-top:12px">Appen lägger till skriptet Bilnyckel i Home Assistant. Kör det med Siri, en widget eller åtgärdsknappen. Då får din telefon en notis där du trycker Lås upp, och telefonen måste vara upplåst. Andra som använder Home Assistant kan köra skriptet, men bara din telefon får knappen.<br><br>Att starta bilen utan nyckel går bara med den digitala nyckeln i Lynks egen app.</div></section>
+</main>
+<main class="tab" id="p_win">
+<section class="box"><div class="ctl"><button data-ask="Öppna alla rutor lite för vädring?" data-cmd="ventilate">Vädra</button><button data-ask="Stänga alla rutor?" data-cmd="windows_close">Stäng rutor</button><button data-ask="Öppna takluckan?" data-cmd="sunroof_open">Öppna taklucka</button><button data-ask="Stänga takluckan?" data-cmd="sunroof_close">Stäng taklucka</button></div><div class="mut" style="margin-top:12px">Obekräftat på 2022 års modell. Prova när du står vid bilen. Den ska vara låst och nyckeln utanför.</div></section>
+</main>
+<main class="tab" id="p_motor">
+<section class="box"><p class="mut" id="cnone" hidden></p><div id="cold"><div class="mut">Startar motorn på plats. Enligt utvecklaren av en liknande app tänker Lynk & Co ta bort funktionen, så den kan sluta fungera.</div><div class="row"><select id="emin" aria-label="Minuter"><option>5</option><option selected>10</option><option>15</option></select> min</div><div class="ctl"><button data-ask="Starta bensinmotorn? Avgaserna är livsfarliga inomhus. Bilen måste stå utomhus." data-cmd="engine_start">Starta motorn</button><button data-cmd="engine_stop">Stäng av</button></div></div></section>
+</main>
+<main class="tab" id="p_trial">
+<p class="mut">Det här fungerar på nyare Lynk & Co, men är inte bekräftat på 01 från 2022. Välj efter hur bilen står just nu. Stjärna (*) betyder att det inte gick för en annan ägare av en 01.</p><div class="menu" id="trials"></div>
+</main>
+<main class="tab" id="p_about">
+<div class="menu"><button class="" id="r_soft" data-go="p_soft"><i data-i="gear"></i><span><b>Mjukvara</b><span class="mut" id="s_soft"></span></span><em>›</em></button><button class="" id="r_name" data-go="p_name"><i data-i="car"></i><span><b>Bilens namn</b><span class="mut" id="s_name">Visas i Lynks egen app</span></span><em>›</em></button><button class="" id="r_all" data-go="p_all"><i data-i="sliders"></i><span><b>Allt bilen lämnar</b><span class="mut" id="s_all">Alla värden från senaste avläsningen</span></span><em>›</em></button><button class="" id="r_nope" data-go="p_nope"><i data-i="lock"></i><span><b>Går inte att nå</b><span class="mut" id="s_nope">Sådant Lynk inte släpper ut</span></span><em>›</em></button></div>
+
+</main>
+<main class="tab" id="p_soft">
+<section class="box"><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
+<div class="mut" style="margin-top:8px">Lynk & Co avgör när en uppdatering skickas till bilen. Den går inte att starta härifrån: tjänsten har inget sådant kommando. Finns en uppdatering visas den på bilens skärm, och en auktoriserad verkstad kan installera den mot betalning.</div></section>
+</main>
+<main class="tab" id="p_name">
+<section class="box"><div class="row"><input id="cname" maxlength="30" placeholder="Till exempel Blå" aria-label="Bilens namn" style="flex:1;min-width:0"><button id="cnameb">Spara</button></div><div class="mut" style="margin-top:8px">Namnet visas i Lynks egen app. Inte provat på din bil än.</div></section>
+</main>
+<main class="tab" id="p_all">
+<section class="box"><div id="allh" class="mut" style="margin-top:8px"></div><div id="allv"></div><div class="row"><button id="allr">Hämta på nytt</button></div>
+<details style="margin-top:14px"><summary class="sum">Lämnas inte av bilen</summary><div id="allm" class="mut"></div></details><details style="margin-top:14px"><summary class="sum">Övriga fält</summary><div class="mut">Uppgifter som bilen skickar men som saknar beskrivning.</div><div id="allo"></div></details></section>
+</main>
+<main class="tab" id="p_nope">
+<section class="box"><div class="mut" style="margin-top:8px">Ingen av de öppna kopplingar till Lynk & Co som appen bygger på har en väg till det här.</div><div id="allu"></div></section>
+</main>
+<main class="tab" id="p_lim">
+<section class="box"><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Obekräftat på 2022 års modell.</div></section>
+</main>
+<main class="tab" id="p_plan">
+<section class="box"><div class="row"><label for="cht" style="flex:1">Börja</label><input type="time" id="cht" value="22:00"></div><div class="row"><label for="che" style="flex:1">Sluta</label><input type="time" id="che" value="06:00"></div><div class="row"><label><input type="checkbox" id="chl" checked> Stanna vid laddningsgränsen</label></div><div class="row"><label><input type="checkbox" id="chc" checked> Varje dag</label></div><div class="ctl"><button id="chss">Spara i bilen</button><button id="chx">Ta bort</button></div><div class="mut" id="chi" style="margin-top:10px"></div></section>
+</main>
+<main class="tab" id="p_notes">
+<section class="box"><div class="row ha"><label for="sn" style="flex:1">Notiser till</label><select id="sn" style="max-width:60%"></select></div>
 <div class="mut warn" id="snw"></div><div class="row ha"><span style="flex:1">Notis om hur varje kommando gick, även när telefonen är låst</span><button class="sw" id="sr" role="switch" aria-label="Notis om varje kommando"></button></div>
 <div class="row"><button id="stest">Skicka testnotis</button></div></section>
-<h2>Larm och avläsning</h2><section class="box" id="hab"><div style="margin-top:-10px"></div><div class="row"><span style="flex:1">Larma om bilen står olåst eller öppen, är färdigladdad eller har lite bensin</span><button class="sw" id="sa" role="switch" aria-label="Larm"></button></div>
+</main>
+<main class="tab" id="p_alarm">
+<section class="box"><div class="row"><span style="flex:1">Larma om bilen står olåst eller öppen, är färdigladdad eller har lite bensin</span><button class="sw" id="sa" role="switch" aria-label="Larm"></button></div>
 <div class="row ha"><label for="st" style="flex:1">Påminn om laddkabeln</label><input type="time" id="st"></div><div class="mut ha">Tomt = av. Läser av bilen den tiden varje dag.</div>
-<div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp" style="max-width:66%"><option value="g">Var 15:e min, varsamt</option><option value="0">Bara när appen öppnas</option><option value="15">Alltid var 15:e minut</option><option value="30">Alltid var 30:e minut</option><option value="60">Alltid varje timme</option><option value="120">Alltid varannan timme</option></select></div>
-<div class="mut warn" id="spn"></div><details class="help"><summary>Så fungerar det</summary>Varsamt loggar inte ut Lynks egen app. Öppnar du den pausas avläsningen tills du öppnar Min Lynk igen. ”Alltid” loggar ut Lynks app om båda använder samma konto.</details><div class="row ha"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut ha" id="son"></div>
+</section>
+</main>
+<main class="tab" id="p_read">
+<section class="box"><div class="row"><label for="sp" style="flex:1">Läs av bilen</label><select id="sp" style="max-width:66%"><option value="g">Var 15:e min, varsamt</option><option value="0">Bara när appen öppnas</option><option value="15">Alltid var 15:e minut</option><option value="30">Alltid var 30:e minut</option><option value="60">Alltid varje timme</option><option value="120">Alltid varannan timme</option></select></div>
+<div class="mut warn" id="spn"></div><div class="mut" style="margin-top:12px">Varsamt loggar inte ut Lynks egen app. Öppnar du den pausas avläsningen tills du öppnar Min Lynk igen. ”Alltid” loggar ut Lynks app om båda använder samma konto.</div><div class="row ha"><label for="so" style="flex:1">Utetemperatur</label><input id="so" placeholder="väderprognosen" autocapitalize="off" style="flex:1;min-width:0"></div><div class="mut ha" id="son"></div>
 <div class="row ha"><label for="sm" style="flex:1">Elmätare för laddning</label><input id="sm" placeholder="sensor.…" autocapitalize="off" style="flex:1;min-width:0"></div>
 </section>
-<h2>Utseende</h2><section class="box"><div class="row" style="margin-top:0"><label for="mode" style="flex:1">Tema</label><select id="mode"><option value="auto">Auto</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></div><div class="row"><label for="homeaddr" style="flex:1">Hemadress</label><input id="homeaddr" placeholder="Gatuadress" style="flex:1;min-width:0"></div><div class="row"><span class="mut" style="flex:1">Står bilen där visas ”Hemma”.</span><button id="here">Bilen står hemma nu</button></div></section>
-<details class="card2" id="pic"><summary class="sum"><span>Bild på bilen<small>Byt bilden på Hem</small></span></summary><div class="mut">Valfritt. Sparas bara i din Home Assistant.</div><div class="row"><input type="file" id="pf" accept="image/*" style="width:100%"></div></details>
-<h2>Kopplingar</h2><section class="box ha"><b>Knappar i Home Assistant</b><div class="mut">Läs av, lås, värm och blinka från en panel.</div><details class="help"><summary>Så fungerar det</summary>Lägger upp skript för att läsa av, låsa, värma och blinka, så att en panel kan använda dem. Alla som är inloggade i Home Assistant kan trycka på dem. Lås upp och motorstart ingår inte. Starta inte värmen när bilen står i ett stängt garage.</details><div class="row"><span style="flex:1">Visa knapparna</span><button class="sw" id="sbt" role="switch" aria-label="Knappar i Home Assistant"></button></div></section><section class="box" id="oldbox"><b>12 V, däcktryck och service</b><div class="mut">Hämtas från Lynks äldre tjänst.</div><details class="help"><summary>Så fungerar det</summary>Uppgifterna finns bara i Lynks äldre tjänst. Den har ett certifikat som inte går att kontrollera på vanligt sätt. Slår du på den litar appen på certifikatet den möter första gången och godtar sedan bara det. Risken finns vid första kontakten: är någon annan inne på ditt nätverk just då kan den få nyckeln till bilen. Gör det därför hemma.</details>
+</main>
+<main class="tab" id="p_theme">
+<section class="box"><div class="row" style="margin-top:0"><label for="mode" style="flex:1">Tema</label><select id="mode"><option value="auto">Auto</option><option value="light">Ljust</option><option value="dark">Mörkt</option></select></div></section>
+</main>
+<main class="tab" id="p_addr">
+<section class="box"><div class="row" style="margin-top:0"><input id="homeaddr" placeholder="Gatuadress" aria-label="Hemadress" style="flex:1;min-width:0"></div><button class="wide" id="here">Bilen står hemma nu</button><div class="mut" style="margin-top:10px">Står bilen på den gatan visas ”Hemma” på första sidan.</div></section>
+</main>
+<main class="tab" id="p_pic">
+<section class="box"><div class="mut">Valfritt. Sparas bara i din Home Assistant.</div><div class="row"><input type="file" id="pf" accept="image/*" style="width:100%"></div></section>
+</main>
+<main class="tab" id="p_btn">
+<section class="box"><div class="mut">Läs av, lås, värm och blinka från en panel.</div><div class="mut" style="margin-top:12px">Lägger upp skript för att läsa av, låsa, värma och blinka, så att en panel kan använda dem. Alla som är inloggade i Home Assistant kan trycka på dem. Lås upp och motorstart ingår inte. Starta inte värmen när bilen står i ett stängt garage.</div><div class="row"><span style="flex:1">Visa knapparna</span><button class="sw" id="sbt" role="switch" aria-label="Knappar i Home Assistant"></button></div></section>
+</main>
+<main class="tab" id="p_oldsvc">
+<section class="box"><div class="mut">Hämtas från Lynks äldre tjänst.</div><div class="mut" style="margin-top:12px">Uppgifterna finns bara i Lynks äldre tjänst. Den har ett certifikat som inte går att kontrollera på vanligt sätt. Slår du på den litar appen på certifikatet den möter första gången och godtar sedan bara det. Risken finns vid första kontakten: är någon annan inne på ditt nätverk just då kan den få nyckeln till bilen. Gör det därför hemma.</div>
 <div class="row"><span style="flex:1">Använd den äldre tjänsten</span><button class="sw" id="sot" role="switch" aria-label="Använd den äldre tjänsten"></button></div><div class="mut" id="soe"></div></section>
-<details class="card2" id="login"><summary class="sum"><span>Inloggning hos Lynk<small><span id="lgs">Görs en gång och sparas</span></small></span></summary><div class="mut">Görs en gång. Sedan är inloggningen sparad.</div><div id="lphone" hidden><ol class="mut" style="padding-left:20px;margin:10px 0"><li>Installera gratisappen <a href="https://apps.apple.com/us/app/scriptable/id1405459188" target="_blank" rel="noreferrer">Scriptable</a>. Tryck på Kopiera skript här, tryck på plus i Scriptable och klistra in det.</li><li>Kör skriptet hemma på wifi. Skriv appkoden och logga in hos Lynk.</li><li>Tryck på krysset när sidan står still. Vänta tills det står Klart.</li></ol><button id="lsc">Kopiera skript</button></div><details id="ldesk" open><summary class="mut">På dator med Chrome</summary><ol class="mut" style="padding-left:20px;margin:10px 0"><li>Hämta länken och kopiera den.</li><li>Öppna en tom flik och tryck ⌥⌘I (Windows: F12). Välj Network och kryssa i Preserve log.</li><li>Klistra in länken i flikens adressfält och logga in. Efter SMS-koden ser det ut som att inget händer.</li><li>Klicka på sista raden i Network. Kopiera värdet vid Location, som börjar med msauth://.</li><li>Klistra in det här och tryck på Logga in.</li></ol></details>
-<div class="row"><button id="ls">Hämta länk</button><button id="lc" hidden>Kopiera</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></details>
-<h2>Appen</h2><section class="box"><b>Min Lynk</b><div class="mut" id="swapp">–</div><div class="row"><button class="p" id="swup" hidden>Uppdatera appen</button></div></section>
-<details class="card2" id="dbg"><summary class="sum"><span>Felsökning<small>Rådata från Lynk</small></span></summary><div class="row"><button id="rawb">Visa rådata</button></div><pre id="raw" style="overflow:auto;font-size:11px"></pre></details>
+</main>
+<main class="tab" id="p_login">
+<section class="box"><div class="mut">Görs en gång. Sedan är inloggningen sparad.</div><div id="lphone" hidden><ol class="mut" style="padding-left:20px;margin:10px 0"><li>Installera gratisappen <a href="https://apps.apple.com/us/app/scriptable/id1405459188" target="_blank" rel="noreferrer">Scriptable</a>. Tryck på Kopiera skript här, tryck på plus i Scriptable och klistra in det.</li><li>Kör skriptet hemma på wifi. Skriv appkoden och logga in hos Lynk.</li><li>Tryck på krysset när sidan står still. Vänta tills det står Klart.</li></ol><button id="lsc">Kopiera skript</button></div><details id="ldesk" open><summary class="mut">På dator med Chrome</summary><ol class="mut" style="padding-left:20px;margin:10px 0"><li>Hämta länken och kopiera den.</li><li>Öppna en tom flik och tryck ⌥⌘I (Windows: F12). Välj Network och kryssa i Preserve log.</li><li>Klistra in länken i flikens adressfält och logga in. Efter SMS-koden ser det ut som att inget händer.</li><li>Klicka på sista raden i Network. Kopiera värdet vid Location, som börjar med msauth://.</li><li>Klistra in det här och tryck på Logga in.</li></ol></details>
+<div class="row"><button id="ls">Hämta länk</button><button id="lc" hidden>Kopiera</button><a id="lu" target="_blank" rel="noreferrer"></a></div><div class="row"><input id="lr" placeholder="msauth://…" style="flex:1;min-width:0"><button class="p" id="lf">Logga in</button></div></section>
+</main>
+<main class="tab" id="p_app">
+<section class="box"><div class="mut" id="swapp">–</div><div class="row"><button class="p" id="swup" hidden>Uppdatera appen</button></div></section><div class="menu"><button class="" id="r_dbg" data-go="p_dbg"><i data-i="wrench"></i><span><b>Felsökning</b><span class="mut" id="s_dbg">Rådata från Lynk</span></span><em>›</em></button></div>
+
+</main>
+<main class="tab" id="p_dbg">
+<section class="box"><div class="row"><button id="rawb">Visa rådata</button></div><pre id="raw" style="overflow:auto;font-size:11px"></pre></section>
 </main>
 <dialog id="det" aria-labelledby="dett"><div class="dhead"><b id="dett"></b><button id="detx" aria-label="Stäng">×</button></div><div id="detb"></div></dialog>
 <dialog id="mset" aria-labelledby="msett"><div class="dhead"><b id="msett">Kartan</b><button id="msetx" aria-label="Stäng">×</button></div>
@@ -206,7 +279,7 @@ document.querySelectorAll('[data-i]').forEach(e=>setIcon(e,e.dataset.i));
 function get(k){try{return localStorage.getItem(k)}catch(e){return null}} function put(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 // tema
 let mode=get('theme')||'auto';const mq=matchMedia('(prefers-color-scheme: dark)');
-function theme(){document.documentElement.dataset.theme=mode==='auto'?(mq.matches?'dark':'light'):mode;$('mode').value=mode}
+function theme(){if($('s_theme'))$('s_theme').textContent={auto:'Auto',light:'Ljust',dark:'Mörkt'}[mode];document.documentElement.dataset.theme=mode==='auto'?(mq.matches?'dark':'light'):mode;$('mode').value=mode}
 mq.onchange=()=>{theme();drawCar()};$('mode').onchange=()=>{mode=$('mode').value;put('theme',mode);theme();drawCar()};theme();
 $('homeaddr').value=get('home')||'';$('homeaddr').onchange=()=>{put('home',$('homeaddr').value.trim());draw();say('Sparat',2000)};
 $('here').onclick=()=>{const a=S.location?.vehicleLocation?.longAddress?.split(',')[0];if(!a)return say('Bilen lämnar ingen adress just nu',4000);$('homeaddr').value=a;$('homeaddr').onchange()};
@@ -249,7 +322,7 @@ function draw(){
  $('sub').textContent=[sv(lock),hm&&street?.toLowerCase().includes(hm)?'Hemma':street].filter(Boolean).join(' • ')||'Ingen status';$('subi').innerHTML=locked==null?'':icon(locked?'lock':'unlock');
  setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';if(moving){$('lockt').textContent=moving.text;$('sub').textContent=moving.text}$('lockb').disabled=!!moving;$('lockb').classList.toggle('wait',!!moving);$('lockb').setAttribute('aria-label',$('lockt').textContent);
  $('stop').hidden=!isOn(cl)&&!starting;$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° '+(when(cl.updatedAt)||'nu'):'';
-  abilities();setTemp(temp);const own=cl.isTargetTemperatureConfigurable===false;$('tnote').textContent=own?'Lynk uppger att din bil inte tar emot temperaturen'+(cl.targetTemperature!=null?', utan använder '+Math.round(cl.targetTemperature)+'° som är inställt i bilen':'')+'. Ditt val skickas ändå, och loggen visar om bilen ändrade sig.':'';
+  abilities();setTemp(temp);const own=cl.isTargetTemperatureConfigurable===false;$('tnote').textContent=own&&cl.targetTemperature!=null?'Bilen använder '+Math.round(cl.targetTemperature)+'°, som är inställt i bilen.':'';$('tlong').textContent=own?'Lynk uppger att din bil inte tar emot temperaturen. Ditt val skickas ändå, och loggen visar om bilen ändrade sig.':'';
  $('engine').textContent=[lock==='UNLOCKED'||cl.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Den värmer bara när den är låst.':'',cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
  const lim=b.chargeLimit?.value;if(lim!=null){$('lim').value=lim;$('limv').textContent=lim+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
@@ -261,17 +334,26 @@ function draw(){
   card('fan','Klimat',[sv(cl.status)||'–',cl.interiorTemperature!=null?'kupén '+Math.round(cl.interiorTemperature)+'°':null].filter(Boolean).join(' • '),isOn(cl),'climate'),
   warn(),...old(),
   card('route','Mätarställning',(odo!=null?odo.toLocaleString('sv-SE'):'–')+' km totalt',false,'odo'));
- fresh();head(cur);drawCar();drawCharge();quick();tips()}
-function abilities(){const leg=!S._old_error;$('cold').hidden=$('coldh').hidden=!leg;$('cnone').hidden=leg;$('cnone').textContent='Motorstart och förvärmning via den äldre tjänsten är dolda, eftersom den tjänsten inte går att nå. '+S._old_error}
+ fresh();head(cur);drawCar();drawCharge();quick();tips();rows()}
+// Det korta läget på varje rad i listorna
+function rows(){const b=S.charge?.batteryState||{},s=pct(b.stateOfCharge),o=openings(S.doors),w=S._warnings||[],set=(id,x)=>$('s_'+id).textContent=x||'',on=x=>x?'På':'Av';
+ set('status',[w.length?w.length+(w.length===1?' varning':' varningar'):'',o,sv(S.vehicle?.centralLock?.status)].filter(Boolean).join(' • '));$('r_status').classList.toggle('alarm',!!w.length||!!o?.startsWith('Öppet'));
+ set('charge',[s!=null?s+' %':'',sv(b.status)].filter(Boolean).join(' • '));set('lim',b.chargeLimit?.value!=null?b.chargeLimit.value+' %':'Bilen visar ingen gräns');
+ set('std',std.rear||std.heaters.length?[std.rear?'Bakruta':'',...std.heaters.map(x=>XN[x])].filter(Boolean).join(', '):'Bara kupén');
+ set('about',S.meta?.vehicle?.softwareVersion?'Mjukvara '+S.meta.vehicle.softwareVersion:'Mjukvara, namn och alla värden');
+ set('notes',H.notify?H.notify.replace(/^mobile_app_/,'').replace(/_/g,' '):'Ingen telefon vald');$('r_notes').classList.toggle('alarm',!!H.ha&&!H.notify);
+ set('alarm',on(H.alerts));set('read',H.poll?'Var '+H.poll+':e minut':H.gentle?'Varsamt, var 15:e minut':'När appen öppnas');
+ set('theme',{auto:'Auto',light:'Ljust',dark:'Mörkt'}[mode]);set('addr',get('home')||'Inte vald');set('oldsvc',on(H.old_trust));set('btn',on(H.buttons))}
+function abilities(){const leg=!S._old_error;$('cold').hidden=$('r_old').hidden=!leg;$('cnone').hidden=leg;$('cnone').textContent='Motorstart och förvärmning via den äldre tjänsten är dolda, eftersom den tjänsten inte går att nå. '+S._old_error}
 function warn(){const w=S._warnings||[];const c=card('bell','Varningar',w.length?w.join(' • '):S.old?'Bilen rapporterar inga varningar':'Bilen lämnar inga varningar. Lampor, olja och service läses när den äldre tjänsten är på.',!w.length&&!!S.old,'warn');if(w.length)c.classList.add('alarm');return c}
-function old(){const o=S.old;if(!o){const c=card('batt','12 V-batteri, däcktryck och service',H.old_trust?(S._old_error||'Inga uppgifter ännu'):'Tryck för att slå på');c.style.cursor='pointer';c.onclick=()=>{go('set');$('oldbox').scrollIntoView({block:'center'})};return [c]}const t=o.shadow?.vrs?.vehicleTyresStatus||{},m=o.record?.maintenanceStatus||{},v=o.record?.battery||{},n=x=>x==null?null:Number(x).toLocaleString('sv-SE',{maximumFractionDigits:1});
+function old(){const o=S.old;if(!o){const c=card('batt','12 V-batteri, däcktryck och service',H.old_trust?(S._old_error||'Inga uppgifter ännu'):'Tryck för att slå på');c.style.cursor='pointer';c.onclick=()=>{go('p_oldsvc')};return [c]}const t=o.shadow?.vrs?.vehicleTyresStatus||{},m=o.record?.maintenanceStatus||{},v=o.record?.battery||{},n=x=>x==null?null:Number(x).toLocaleString('sv-SE',{maximumFractionDigits:1});
  const p=['driverFrontTyre','passengerFrontTyre','driverRearTyre','passengerRearTyre'].map(k=>t[k]?.pressure),bar=x=>x==null?'–':n(x>=100?x/100:x);
  return [p.some(x=>x!=null)&&(p.some(x=>typeof x==='string'&&isNaN(x))?card('tyre','Däck',p.every(x=>x==null||x==='NO_WARNING')?'Ingen däckvarning. Bilen lämnar inte trycket i siffror.':'Kontrollera däcktrycket. Se Varningar.',p.every(x=>x==='NO_WARNING'),'tyre'):card('tyre','Däcktryck','Fram '+bar(p[0])+' / '+bar(p[1])+' • Bak '+bar(p[2])+' / '+bar(p[3])+' bar',false,'tyre')),
   (m.distanceToService!=null||m.daysToService!=null)&&card('wrench','Service',['om',m.distanceToService!=null?n(m.distanceToService)+' km':null,m.distanceToService!=null&&m.daysToService!=null?'eller':null,m.daysToService!=null?n(m.daysToService)+' dagar':null].filter(Boolean).join(' '),false,'service'),
   (v.voltage!=null||v.chargeLevel!=null)&&card('batt','12 V-batteri',[v.voltage!=null?n(v.voltage)+' V':null,v.chargeLevel!=null?pct(v.chargeLevel)+' %':null,v.vehicleUpdatedAt||v.updatedAt?'bilen rapporterade '+when(v.vehicleUpdatedAt||v.updatedAt):null].filter(Boolean).join(' • '),false,'batt')].filter(Boolean)}
 async function status(){
  try{S=await api('status')}
- catch(x){S={...S,_stale:true};draw();if(x.message.startsWith('Inte inloggad'))$('login').open=true;if(!S._at)$('sub').textContent=x.message.startsWith('Inte inloggad')?'Inte inloggad hos Lynk. Öppna Profil.':'Kunde inte hämta status';throw x}
+ catch(x){S={...S,_stale:true};draw();if(x.message.startsWith('Inte inloggad'))if(!S._at)$('sub').textContent=x.message.startsWith('Inte inloggad')?'Inte inloggad hos Lynk. Öppna Profil.':'Kunde inte hämta status';throw x}
  draw();fill();await Promise.all([trips(),month(),software()])}
 // Den äldre tjänsten är långsammare. Dess värden hämtas när de har kommit.
 async function fill(){const at=S._at;for(let i=0;i<8&&S._old_pending;i++){await new Promise(x=>setTimeout(x,1500+i*500));if(S._at!==at)return;const s=await api('status?cached=1').catch(()=>null);if(s?._at===at&&!s._old_pending){S={...S,old:s.old,_old_error:s._old_error,_warnings:s._warnings,_old_pending:false};draw();trips().catch(()=>{})}}}
@@ -279,7 +361,7 @@ async function month(){const m=await api('stats'),e=m.meter,n=v=>Math.round(v).t
  $('month').textContent=[m.km+' km körda'+(m.since?' sedan '+m.since:''),m.liters!=null?m.liters.toLocaleString('sv-SE')+' L bensin':null,e?.kwh!=null?n(e.kwh)+' kWh laddat hemma'+(e.kr!=null?' ('+n(e.kr)+' kr)':''):null,e?.w>50?'laddar nu med '+(e.w/1000).toLocaleString('sv-SE',{maximumFractionDigits:1})+' kW':null].filter(Boolean).join(' • ')}
 async function trips(){const t=await api('trips'),o=$('trips');
  o.replaceChildren(...t.slice(0,-1).map((x,i)=>{const p=t[i+1],km=x.odo-p.odo,d=el('div');d.textContent=`${x.date}${x.time?' '+x.time:''} · ${km} km`+(x.addr?' · '+x.addr.split(',')[0]:'')+(p.soc!=null&&x.soc!=null?` · batteri ${pct(p.soc)}→${pct(x.soc)} %`:'')+(p.fuel!=null&&x.fuel!=null?` · tank ${pct(p.fuel)}→${pct(x.fuel)} %`:'');return d}));
- $('lasttrip').textContent='Senaste resa: '+(t.length<2?'–':(t[0].odo-t[1].odo)+' km');
+ $('s_trips').textContent=$('lasttrip').textContent='Senaste resa: '+(t.length<2?'–':(t[0].odo-t[1].odo)+' km');
  if(t.length<2)o.append(el('div','Fylls på när mätarställningen ändras mellan två avläsningar.','mut'))}
 // karta
 let map,layer,near=[],nearAt=null;
@@ -424,20 +506,23 @@ $('again').onclick=explore;
 $('kinds').replaceChildren(...Object.entries(KIND).map(([k,n])=>{const b=el('button',n);b.dataset.k=k;b.onclick=e=>{if(kind===k)return clear();kind=k;chips();drawCar();explore(e)};return b}));
 $('zin').onclick=()=>map?.zoomIn();$('zout').onclick=()=>map?.zoomOut();
 // flikar
-const T={home:['LYNK&CO',''],heat:['Klimat & Schema','Lynk & Co 01 • Plug-in Hybrid'],map:['Karta','Lynk & Co 01'],info:['Bil & Status','Lynk & Co 01 • Plug-in Hybrid'],charge:['Laddning','Lynk & Co 01 • Plug-in Hybrid'],set:['Profil','']};
+const T={home:['LYNK&CO',''],heat:['Klimat & Schema','Lynk & Co 01 • Plug-in Hybrid'],map:['Karta','Lynk & Co 01'],info:['Bil & Status','Lynk & Co 01 • Plug-in Hybrid'],charge:['Laddning','Lynk & Co 01 • Plug-in Hybrid'],set:['Profil',''],p_std:["Värm även",''],p_jobs:["Schemalagd förvärmning",''],p_seat:["Säten, ratt och vindruta",''],p_hcar:["Schema i bilen",''],p_old:["Nivå och tid",''],p_status:["Bilens status",''],p_trips:["Körjournal",''],p_guard:["Vaktläge",''],p_key:["Bilnyckel i mobilen",''],p_win:["Rutor och taklucka",''],p_motor:["Motorstart",''],p_trial:["Prova nya funktioner",''],p_about:["Om bilen",''],p_soft:["Mjukvara",''],p_name:["Bilens namn",''],p_all:["Allt bilen lämnar",''],p_nope:["Går inte att nå",''],p_lim:["Laddningsgräns",''],p_plan:["Laddschema i bilen",''],p_notes:["Notiser",''],p_alarm:["Larm",''],p_read:["Avläsning",''],p_theme:["Tema",''],p_addr:["Hemadress",''],p_pic:["Bild på bilen",''],p_btn:["Knappar i Home Assistant",''],p_oldsvc:["12 V, däcktryck och service",''],p_login:["Inloggning hos Lynk",''],p_app:["Min Lynk",''],p_dbg:["Felsökning",'']};
+const UP={charge:'info',p_std:'heat',p_jobs:'heat',p_seat:'heat',p_hcar:'heat',p_old:'heat',p_status:'info',p_trips:'info',p_guard:'info',p_key:'info',p_win:'info',p_motor:'info',p_trial:'info',p_about:'info',p_soft:'p_about',p_name:'p_about',p_all:'p_about',p_nope:'p_about',p_lim:'charge',p_plan:'charge',p_notes:'set',p_alarm:'set',p_read:'set',p_theme:'set',p_addr:'set',p_pic:'set',p_btn:'set',p_oldsvc:'set',p_login:'set',p_app:'set',p_dbg:'p_app'};
 let cur='home',from='home';
 function btn(e,n,label,fn){e.hidden=!n;if(!n)return;setIcon(e,n);e.setAttribute('aria-label',label);e.onclick=fn}
-function head(id){if(id!==cur){from=cur;cur=id}const h=id==='home',town=(S.location?.vehicleLocation?.longAddress||'').split(',').map(x=>x.trim().replace(/^(SE-?)?[\d ]+/i,'')).filter(x=>x&&!/^(sweden|sverige|norway|norge|finland|suomi|denmark|danmark)$/i.test(x)).slice(1).pop();if(h){$('title').innerHTML='<img src="img/logo.png" class="logo" alt="Lynk &amp; Co">';$('title').className=''}else{$('title').textContent=T[id][0];$('title').className=''}
+const at={};
+function head(id){if(id!==cur){if(UP[cur]!==id)from=cur;cur=id}const h=id==='home',town=(S.location?.vehicleLocation?.longAddress||'').split(',').map(x=>x.trim().replace(/^(SE-?)?[\d ]+/i,'')).filter(x=>x&&!/^(sweden|sverige|norway|norge|finland|suomi|denmark|danmark)$/i.test(x)).slice(1).pop();if(h){$('title').innerHTML='<img src="img/logo.png" class="logo" alt="Lynk &amp; Co">';$('title').className=''}else{$('title').textContent=T[id][0];$('title').className=''}
  $('subtitle').textContent=id==='map'&&town?'Lynk & Co 01 • '+town:T[id][1];
  document.querySelector('header').classList.toggle('lined',id==='heat'||id==='map');
- btn($('left'),h?'user':'back',h?'Profil':'Tillbaka',()=>go(h?'set':id==='charge'&&from!=='charge'?from:'home'));
+ btn($('left'),h?'user':'back',h?'Profil':'Tillbaka',()=>go(h?'set':id==='charge'&&from==='home'?'home':UP[id]||'home',true));
  if(h)btn($('right'),'bell','Logg',()=>{$('logd').showModal();jobs().catch(()=>{})});
  else if(id==='map')btn($('right'),'search','Sök',()=>{scrollTo(0,0);$('to').focus({preventScroll:true})});
- else btn($('right'),id==='set'?null:'gear','Inställningar',()=>go('set'));
+ else btn($('right'),id==='set'||UP[id]?null:'gear','Inställningar',()=>go('set'));
  btn($('right2'),id==='map'?'sliders':null,'Alternativ',()=>$('mset').showModal())}
-function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===(id==='charge'?'info':id)));say('');scrollTo(0,0);if(id==='info')guard().catch(()=>{});if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
+const roof=id=>{while(UP[id])id=UP[id];return id};
+function go(id,back){at[cur]=scrollY;head(id);document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.id===id));document.querySelectorAll('nav button').forEach(n=>n.classList.toggle('on',n.dataset.go===roof(id)));say('');scrollTo(0,back?at[id]||0:0);if(id==='info'||id==='p_guard')guard().catch(()=>{});if(id==='p_all'||id==='p_nope')run(()=>all())();if(id==='p_trial')run(()=>trials())();if(id==='map'){drawCar();if(!near.length&&pos())chargers().catch(()=>{})}}
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
-$('trip').onclick=e=>{e.stopPropagation();go('map');$('plan').click()};
+$('trip').onclick=e=>{go('map');$('plan').click()};
 // Egen fråga i stället för webbläsarens. Svarar true eller false
 function sure(text,yes='Ja'){const d=$('ask');$('askt').textContent=text;$('asky').textContent=yes;d.showModal();return new Promise(done=>{const end=v=>{d.onclose=null;d.close();done(v)};$('asky').onclick=()=>end(true);$('askn').onclick=()=>end(false);d.onclose=()=>done(false)})}
 // kommandon
@@ -477,13 +562,13 @@ function setTemp(v){temp=Math.min(28,Math.max(15,v));put('temp',temp);$('t').tex
 let plan_='';
 function quick(){const on=isOn(S.climate),c=S.climate?.interiorTemperature;$('qt').textContent=starting?'Startar värmen…':on?'Stoppa värmen':'Värm bilen till '+temp+'°';$('qs').textContent=[c!=null?'Kupén '+Math.round(c)+'°':'',on||starting?'':plan_].filter(Boolean).join(' • ')||'Tryck för att starta';$('ql').hidden=$('qm').hidden=on||starting}
 $('quick').onclick=()=>$(isOn(S.climate)||starting?'stop':'start').click();$('ql').onclick=()=>setTemp(temp-1);$('qm').onclick=()=>setTemp(temp+1);setTemp(temp);
-// Det som behöver göras, högst tre rader
+// Det som behöver göras, en sak i taget
 function tips(){const b=S.charge?.batteryState||{},s=pct(b.stateOfCharge),o=openings(S.doors),w=S._warnings||[],a=[];if(S._at){
- if(H.ha&&!H.notify)a.push(['bell','Välj din telefon så att du får notiser',()=>{go('set')}]);
+ if(H.ha&&!H.notify)a.push(['bell','Välj din telefon så att du får notiser',()=>go('p_notes')]);
  if(o?.startsWith('Öppet'))a.push(['door',o,()=>detail('door')]);
  if(w.length)a.push(['wrench',w.join(' • '),()=>detail('warn')]);
  if(s!=null&&s<15&&b.status==='DISCONNECTED')a.push(['chargeplug','Batteriet är på '+s+' %. Sätt i laddkabeln.',()=>go('charge')])}
- $('tips').replaceChildren(...a.slice(0,3).map(([i,text,f])=>{const x=el('button',null,'tip');x.innerHTML=icon(i);x.append(el('span',text),el('em','›'));x.onclick=f;return x}))}
+ $('tips').replaceChildren(...a.slice(0,1).map(([i,text,f])=>{const x=el('button',null,'tip');x.innerHTML=icon(i);x.append(el('span',text),el('em','›'));x.onclick=f;return x}))}
 $('less').onclick=()=>setTemp(temp-1);$('more').onclick=()=>setTemp(temp+1);
 $('start').onclick=async()=>{const lock=locked===false;if(lock&&!await sure('Bilen är olåst och värmer då inte. Vill du låsa den och starta värmen?','Lås och värm'))return;
  order('Förvärmning '+temp+'°',async p=>{await api('start','POST',{temp,lock});turn++;starting=true;quick();$('stop').hidden=false;try{const r=await until('heat',p,54e4,()=>starting);
@@ -493,12 +578,12 @@ $('stop').onclick=()=>order('Stoppa förvärmning',async p=>{await api('stop','P
 let std={rear:true,heaters:[]};
 const boxes=id=>[...document.querySelectorAll('#'+id+' input')],setX=(id,x)=>boxes(id).forEach(c=>c.checked=c.value==='rear'?x.rear!==false:(x.heaters||[]).includes(c.value)),getX=id=>{const on=boxes(id).filter(c=>c.checked).map(c=>c.value);return {rear:on.includes('rear'),heaters:on.filter(v=>v!=='rear')}};
 function stdUi(){setX('std',std);$('stdi').textContent=std.rear?'Sparas som standard för Starta nu, schemat och knapparna i Home Assistant.':'Sparat som standard. Utan bakruta går värmen via Lynks äldre tjänst. Den tar nivå i stället för temperatur: 15–18° blir låg, 19–22° mellan och 23–28° hög. Det är inte provat på din bil. Går det inte startar den vanliga värmen, och då säger appen till.'}
-async function loadStd(){std=await api('standard');stdUi()}
-$('std').onchange=run(async()=>{const old=std;std=getX('std');stdUi();try{await api('standard','PUT',std)}catch(e){std=old;stdUi();throw e}say('Sparat som standard',2500);await jobs()});
+async function loadStd(){std=await api('standard');stdUi();rows()}
+$('std').onchange=run(async()=>{const old=std;std=getX('std');stdUi();try{await api('standard','PUT',std)}catch(e){std=old;stdUi();throw e}rows();say('Sparat som standard',2500);await jobs()});
 $('jstd').onchange=()=>{$('jx').hidden=$('jstd').checked};
 const own=j=>'std' in j?!j.std:!!(j.heaters||[]).length,XN={defrost:'Vindruta',steering_wheel:'Ratt',front_left_seat:'Vänster säte',front_right_seat:'Höger säte'},xText=x=>[...(x.heaters||[]).map(h=>XN[h]),x.rear===false?'Utan bakruta':null];
 async function jobs(){const d=await api('jobs');
- const on=d.jobs.filter(j=>j.enabled!==false);plan_=on.length?on.length>1?on.length+' schemalagda tider':'Schema '+on[0].time:'';quick();
+ const on=d.jobs.filter(j=>j.enabled!==false);plan_=on.length?on.length>1?on.length+' schemalagda tider':'Schema '+on[0].time:'';quick();$('s_jobs').textContent=plan_||'Ingen tid vald';
  $('jobs').replaceChildren(...d.jobs.map(j=>{const row=el('div',null,'job'),info=el('div'),k=(j.days||[]).join('');
   const name=j.date||(k==='01234'?'Vardagar':k==='56'?'Helger':k==='0123456'?'Varje dag':j.days.map(i=>D[i]).join(' '));
   const range=k==='01234'?'Må–Fr':k==='56'?'Lö–Sö':k==='0123456'?'Må–Sö':null,sw=el('button',null,'sw');
@@ -531,34 +616,35 @@ const TRIALS=[['Bilen låst och nyckeln utanför',[
  ['wheel','Ratt','Finns bara i några bilar från 2023 och nyare.',zone('steering_wheel')]]],
  ['Bilen låst och förvärmningen av',[
  ['level_one','Förvärmning, nivå 1','Kommandot i den nya tjänsten har ett fält för nivå. Vad siffrorna betyder är okänt.',level(1),1],['level_three','Förvärmning, nivå 3','Jämför med nivå 1.',level(3),1],
- ['battery','Förvärm batteriet','Lägg ett schema i bilen med Batteriet valt. Det är svårt att se. Jämför räckvidden på el med en lika kall morgon utan.','heat']]],
+ ['battery','Förvärm batteriet','Lägg ett schema i bilen med Batteriet valt. Det är svårt att se. Jämför räckvidden på el med en lika kall morgon utan.','p_hcar']]],
  ['Laddkabeln ansluten',[
- ['charge_stop','Stoppa laddning *','Laddlampan ska slockna.',()=>cmd('charge_stop')],['charge_start','Starta laddning','Går bara att prova när kabeln sitter i och bilen inte redan laddar.',()=>charging()?order('Starta laddning',async()=>['bad','Bilen laddar redan, så provet säger inget. Inget är skickat.']):cmd('charge_start')],['limit','Laddningsgräns *','Välj en gräns och se om bilen visar den.','charge'],['charge_plan','Laddschema i bilen','Laddningen ska vänta till starttiden.','charge']]],
+ ['charge_stop','Stoppa laddning *','Laddlampan ska slockna.',()=>cmd('charge_stop')],['charge_start','Starta laddning','Går bara att prova när kabeln sitter i och bilen inte redan laddar.',()=>charging()?order('Starta laddning',async()=>['bad','Bilen laddar redan, så provet säger inget. Inget är skickat.']):cmd('charge_start')],['limit','Laddningsgräns *','Välj en gräns och se om bilen visar den.','p_lim'],['charge_plan','Laddschema i bilen','Laddningen ska vänta till starttiden.','p_plan']]],
  ['Bilen olåst, du sitter i den',[
  ['box_lock','Lås handskfacket *','Du väljer en kod med fyra siffror. Skriv upp den. Den sparas inte i appen.',()=>{const pin=prompt('Välj en kod med fyra siffror. Skriv upp den, för den kan behövas för att öppna handskfacket.');if(pin!=null)return cmd('glovebox_lock',{pin:pin.trim()})}],['box_open','Lås upp handskfacket *','Handskfacket ska gå att öppna.',()=>cmd('glovebox_unlock')]]],
  ['Bara läsning, inget händer i bilen',[['read_light','Laddlampans läge','Rutan visar vad Lynk svarar.',peek('light','Laddlampan')],['read_box','Handskfackets läge','Rutan visar vad Lynk svarar.',peek('glovebox','Handskfacket')]]]];
 let tried={};
+TRIALS.forEach(([title],i)=>{const m=el('main',null,'tab'),b=el('section',null,'box');m.id='p_t'+i;b.id='t'+i;m.append(b);$('p_trial').after(m);T[m.id]=[title,''];UP[m.id]='p_trial'});
 // Vaktläge och bilnyckel
 const GST={off:'Av',waiting:'Väntar på att bilen står låst och stilla',guarding:'Vaktar bilen',paused:'Pausat. Lynks egen app är inloggad, eller så svarar inte Lynk'};
-function guardUi(g){$('gsw').setAttribute('aria-checked',g.on);$('ksw').setAttribute('aria-checked',g.key);$('gst').textContent=g.on?GST[g.state]+(g.at?', avläst '+g.at:'')+'.':'Av.';$('glast').textContent=g.last?'Senaste larmet '+g.last.at+': '+g.last.text+'.':''}
+function guardUi(g){$('s_guard').textContent=g.on?GST[g.state]:'Av';$('s_key').textContent=g.key?'På':'Av';$('gsw').setAttribute('aria-checked',g.on);$('ksw').setAttribute('aria-checked',g.key);$('gst').textContent=g.on?GST[g.state]+(g.at?', avläst '+g.at:'')+'.':'Av.';$('glast').textContent=g.last?'Senaste larmet '+g.last.at+': '+g.last.text+'.':''}
 const guard=async()=>{if(H.ha)guardUi(await api('guard'))},flip=(id,path)=>{$(id).onclick=run(async()=>guardUi(await api(path,'PUT',{on:$(id).getAttribute('aria-checked')!=='true'})))};flip('gsw','guard');flip('ksw','key');
-setInterval(()=>{if(cur==='info'&&!document.hidden)guard().catch(()=>{})},30000);
+setInterval(()=>{if((cur==='info'||cur==='p_guard')&&!document.hidden)guard().catch(()=>{})},30000);
 async function trials(got){tried=got||await api('tests');const sent=trials.sent??=new Set;
- $('trials').replaceChildren(...TRIALS.flatMap(([title,list])=>[el('h4',title),...list.map(([id,name,look,f,ask])=>{const d=el('div',null,'trial'),row=el('div',null,'row'),text=el('div'),r=tried[id],save=ok=>run(async()=>{sent.delete(id);await trials(await api('tests','PUT',{id,name:name.replace(' *',''),ok}))})();
+ $('trials').replaceChildren(...TRIALS.map(([title,list],i)=>{const b=el('button'),s=el('span'),n=list.filter(x=>tried[x[0]]).length;s.append(el('b',title),el('span',list.length+' saker'+(n?', '+n+' provade':''),'mut'));b.append(s,el('em','›'));b.onclick=()=>go('p_t'+i);return b}));
+ TRIALS.forEach(([title,list],i)=>$('t'+i).replaceChildren(...list.map(([id,name,look,f,ask])=>{const d=el('div',null,'trial'),row=el('div',null,'row'),text=el('div'),r=tried[id],save=ok=>run(async()=>{sent.delete(id);await trials(await api('tests','PUT',{id,name:name.replace(' *',''),ok}))})();
   text.append(el('b',name),el('div',look,'mut'));if(r)text.append(el('div',(r.ok?'✓ Fungerade ':'✕ Hände inget ')+r.at,r.ok?'good':'warn'));
   row.append(text,act(typeof f==='string'?'Öppna':'Prova',async()=>{if(ask&&!await sure(ask===1?'Starta förvärmningen? Bensinmotorn kan gå igång, så bilen får inte stå i ett stängt garage.':ask,'Prova'))return;sent.add(id);if(typeof f==='string')go(f);else await f();trials(tried)}));d.append(row);
-  if(sent.has(id)){const q=el('div',null,'ctl');q.append(act('Det fungerade',()=>save(true)),act('Inget hände',()=>save(false)));d.append(q)}else if(r)d.append(act('Ta bort svaret',()=>save(null)));if(!sent.has(id)&&r)d.lastChild.className='link';return d})]))}
-$('trial').ontoggle=()=>{if($('trial').open)run(()=>trials())()};
+  if(sent.has(id)){const q=el('div',null,'ctl');q.append(act('Det fungerade',()=>save(true)),act('Inget hände',()=>save(false)));d.append(q)}else if(r)d.append(act('Ta bort svaret',()=>save(null)));if(!sent.has(id)&&r)d.lastChild.className='link';return d})));$('s_trial').textContent=Object.keys(tried).length+' av '+TRIALS.flatMap(x=>x[1]).length+' provade'}
 // Home Assistant
 let H={};
 async function settings(){H=await api('settings');document.querySelectorAll('.ha').forEach(e=>e.hidden=!H.ha);const o=(v,x)=>{const e=el('option',x);e.value=v;return e};
  const names=[...new Set([...H.notifiers,...(H.notify?[H.notify]:[])])];
- $('sn').replaceChildren(o('','Ingen telefon vald'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('snw').textContent=H.notify?'':'Välj din telefon här, annars syns notiserna bara i Home Assistant.';$('sp').value=H.poll||(H.gentle?'g':0);$('spn').textContent=H.paused?'Pausad just nu, eftersom Lynks egen app är inloggad.':'';$('sa').setAttribute('aria-checked',H.alerts);$('sr').setAttribute('aria-checked',!!H.results);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();$('so').value=H.outdoor;$('sm').value=H.meter;
+ $('sn').replaceChildren(o('','Ingen telefon vald'),...names.map(x=>o(x,x.replace(/^mobile_app_/,'').replace(/_/g,' '))));$('sn').value=H.notify;$('snw').textContent=H.notify?'':'Välj din telefon här, annars syns notiserna bara i Home Assistant.';$('sp').value=H.poll||(H.gentle?'g':0);$('spn').textContent=H.paused?'Pausad just nu, eftersom Lynks egen app är inloggad.':'';$('sa').setAttribute('aria-checked',H.alerts);$('sr').setAttribute('aria-checked',!!H.results);$('st').value=H.plug_time;$('sbt').setAttribute('aria-checked',!!H.buttons);$('sot').setAttribute('aria-checked',!!H.old_trust);if(S._at)draw();else rows();$('so').value=H.outdoor;$('sm').value=H.meter;
  $('son').textContent=H.outdoor_now!=null?'Just nu '+H.outdoor_now.toLocaleString('sv-SE')+'°. Styr automatisk förvärmning.':'Ingen temperatur hittad.'}
 async function software(){const w=await api('software'),c=w.car,u=w.update,now=S.meta?.vehicle?.softwareVersion;
  $('swcar').textContent=c.length?'Version '+c[0].version+(now?'':' (inte rapporterad vid senaste avläsningen)'):S._at?'Bilen rapporterar ingen version till Lynk & Co. Se den i bilens inställningar.':'Ingen avläsning än';
- $('swsum').textContent=c.length?'Version '+c[0].version:'Version och uppdateringar';$('swlog').replaceChildren(...(c.length>1?c:[]).map(x=>el('div',x.version+' · sedd första gången '+x.date)));
- $('swapp').textContent='Version '+w.app+(u?.busy?' • uppdaterar…':u?.available?' • '+u.latest+' finns':u?' • senaste versionen':'');$('swup').hidden=!u?.available||u.busy}
+ $('s_soft').textContent=c.length?'Version '+c[0].version:'Version och uppdateringar';$('swlog').replaceChildren(...(c.length>1?c:[]).map(x=>el('div',x.version+' · sedd första gången '+x.date)));
+ $('s_app').textContent='Version '+w.app+(u?.available?' • uppdatering finns':'');$('swapp').textContent='Version '+w.app+(u?.busy?' • uppdaterar…':u?.available?' • '+u.latest+' finns':u?' • senaste versionen':'');$('swup').hidden=!u?.available||u.busy}
 $('swcheck').onclick=run(async()=>{await status();say('Avläst från Lynk & Co',2500)});
 $('swup').onclick=run(async()=>{if(!await sure('Uppdatera appen? Den startar om och är borta någon minut.','Uppdatera'))return;const r=await api('update','POST',{});$('swup').hidden=true;say('Uppdaterar till '+r.version+'. Ladda om om en stund.',8000)});
 const saveSet=()=>api('settings','PUT',{buttons:$('sbt').getAttribute('aria-checked')==='true',old_trust:$('sot').getAttribute('aria-checked')==='true',notify:$('sn').value,poll:+$('sp').value||0,gentle:$('sp').value==='g',alerts:$('sa').getAttribute('aria-checked')==='true',results:$('sr').getAttribute('aria-checked')==='true',plug_time:$('st').value,outdoor:$('so').value.trim(),meter:$('sm').value.trim()});
@@ -578,7 +664,6 @@ async function all(retry){const a=await api('all'+(retry?'?old=1':''));
  const m={};a.missing.forEach(x=>(m[x.group]??=[]).push(x.name));$('allm').replaceChildren(...(Object.keys(m).length?Object.entries(m).map(([g,n])=>el('p',g+': '+n.map(x=>x[0].toLowerCase()+x.slice(1)).join(', ')+'.')):[el('p','Inget saknas.')]));
  $('allo').replaceChildren(...(a.other.length?a.other.map(r=>kv(r.name,r.value)):[el('p','Inga.','mut')]));
  $('allu').replaceChildren(...a.unreachable.map(([n,w])=>{const d=el('div');d.style.marginTop='10px';d.append(el('div',n),el('div',w,'mut'));return d}))}
-$('all').ontoggle=$('nope').ontoggle=e=>{if(e.target.open&&(e.target===$('all')||e.target===$('nope')))run(()=>all())()};
 $('allr').onclick=run(async()=>{await all(true);S=await api('status?cached=1');draw()});
 // Detaljer bakom korten. Raderna hämtas från samma lista som Allt bilen lämnar.
 const GOOD=/^(stängd|låst|ingen varning|inget fel|ok|normal|inte utlösta|no failure|good|ja, låst)$/i,BAD=/^(öppen|olåst|fel|låg|utlösta|low|failure)$/i;
@@ -628,7 +713,7 @@ const DET={
   ...sec('Bilen rapporterar',['Servicevarning','Service om (motortimmar)','Oljenivå','Oljetryck','Kylvätska','Spolarvätska','Bilen rapporterade'])]},null],
  batt:['12 V-batteri',()=>{const v=Number(S.old?.record?.battery?.voltage);return [verdict(val('12 V spänning')||'Ingen uppgift',v>=13?'Över 13 V betyder att batteriet laddades när bilen läste av.':v>=12.4?'Normalt för ett vilande batteri.':v>0?'Lågt för ett vilande batteri. Kör eller ladda bilen och läs av igen.':''),
   ...sec('Batteriet',[['12 V laddnivå','Laddnivå'],['12 V hälsa','Hälsa'],['12 V laddning','Laddning'],['12 V effektnivå','Effektnivå'],['12 V energinivå','Energinivå']])]},null],
- odo:['Mätarställning',()=>[verdict(S.meta?.vehicle?.odometer!=null?S.meta.vehicle.odometer.toLocaleString('sv-SE')+' km':val('Mätarställning')||'Ingen uppgift'),...sec('Trippmätare',['Trippmätare 1','Trippmätare 2']),...sec('Hastighet',['Hastighet','Snitthastighet','Snitthastighet senaste resan']),...sec('Bilen',['Modellkod','Årsmodell','Drivlina','Mjukvara','Vikt','Släpvagn utan broms, högst','Släpvagn med broms, högst']),jump('Visa körjournal',()=>{$('journal').open=true;$('journal').scrollIntoView({block:'center'})})],'Resor och position']};
+ odo:['Mätarställning',()=>[verdict(S.meta?.vehicle?.odometer!=null?S.meta.vehicle.odometer.toLocaleString('sv-SE')+' km':val('Mätarställning')||'Ingen uppgift'),...sec('Trippmätare',['Trippmätare 1','Trippmätare 2']),...sec('Hastighet',['Hastighet','Snitthastighet','Snitthastighet senaste resan']),...sec('Bilen',['Modellkod','Årsmodell','Drivlina','Mjukvara','Vikt','Släpvagn utan broms, högst','Släpvagn med broms, högst']),jump('Visa körjournal',()=>{go('p_trips')})],'Resor och position']};
 let opened;
 async function detail(k){const [title,build,group]=DET[k];opened=k;$('dett').textContent=title;$('detb').replaceChildren(el('p','Hämtar…','mut'));$('det').showModal();$('det').scrollTop=0;
  try{const a=await api('all');if(opened!==k)return;
