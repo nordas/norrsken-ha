@@ -68,3 +68,16 @@ def test_phones_get_their_real_names():
     ha._call = call
     got = asyncio.run(ha.phones())
     assert got["mobile_app_iphone_o_n"] == "iPhone O.N (Oskar)" and got["mobile_app_iphone_10"] == "Köket" == got["mobile_app_koket" if "mobile_app_koket" in got else "mobile_app_k_ket"]
+
+def test_charger_price_own_then_map_then_operator(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DATA", tmp_path)
+    c = lambda **x: {"name": "Laddstation", "lat": 60.1, "lon": 20.2, "free": None, "price": None, **x}
+    add = lambda x: asyncio.run(prices.add(None, "charging_station", [x]))[0]
+    assert add(c(brand="E.ON Drive"))["kwh"] == 4.95 and add(c(name="Recharge Torget"))["kwh"] == 5.99
+    assert "kwh" not in add(c(brand="Neonhuset")) and "kwh" not in add(c(brand="Recharge", free=True))
+    prices.set_own(60.1, 20.2, 3.5)
+    assert add(c(brand="Recharge", free=True)) | {} == {**c(brand="Recharge", free=False), "kwh": 3.5, "source": "own"}
+    prices.set_own(60.1, 20.2, 0)
+    assert add(c())["free"] is True
+    prices.set_own(60.1, 20.2, None)
+    assert add(c()) == c()

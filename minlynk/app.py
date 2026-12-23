@@ -68,8 +68,8 @@ def heaters_of(body):
     return h
 
 def extras_of(body):
-    """Vad som värms utöver kupén: {"rear", "heaters"}."""
-    return {"rear": body.get("rear") is not False, "heaters": heaters_of(body)}
+    """Vad som värms utöver kupén: {"rear", "heaters", "battery"}."""
+    return {"rear": body.get("rear") is not False, "heaters": heaters_of(body), "battery": body.get("battery") is True}
 
 async def get_standard(r):
     return web.json_response(scheduler.standard())
@@ -413,7 +413,7 @@ async def car_climate(r):
         body = {"preCondition": cabin, "batteryPreheating": battery, "startTime": b["time"], "occurrence": when}
         what = " och ".join(x for x, on in (("kupé", cabin), ("batteri", battery)) if on)
         await to_car(r, f"Schema i bilen, {what} {b['time']} {OCCURRENCE[when]}", "set_climate_schedule", body, "Europe/Stockholm")
-        sent["climate"] = body
+        sent["climate"] = {**body, "at": time.time()}
     store.save("bilschema.json", sent)
     return web.json_response({"ok": True})
 
@@ -441,7 +441,7 @@ async def chargers(r):
         return web.json_response([])
     here = (p["latitude"], p["longitude"])
     spot, cache = [round(x, 2) for x in here], store.load("chargers.json", {})
-    if cache.get("spot") == spot and time.time() - cache["at"] < 86400:
+    if cache.get("spot") == spot and time.time() - cache["at"] < 86400 and all("guests" in c for c in cache["found"]):
         found = cache["found"]
     else:
         try:
@@ -456,7 +456,7 @@ async def chargers(r):
             store.save("chargers.json", {"spot": spot, "at": time.time(), "found": found})
     for c in found:
         c["km"] = round(route.km(here, (c["lat"], c["lon"])), 1)
-    return web.json_response(sorted(found, key=lambda c: c["km"])[:15])
+    return web.json_response(await prices.add(r.app["http"], "charging_station", sorted(found, key=lambda c: c["km"])[:15]))
 
 PLACES = {}  # sökningar i minnet: (sort, punkt) -> (tid, träffar)
 
@@ -491,6 +491,17 @@ async def get_prices(r):
     ha = r.app["ha"]
     return web.json_response({"petrol": await prices.petrol(r.app["http"]), "power": number(await ha.state(settings()["price"]))})
 
+async def put_charger_price(r):
+    """Priset som användaren själv läst på en laddare. 0 är gratis, null tar bort det."""
+    b = await r.json()
+    lat, lon = spot_of(b)
+    if (value := b["price"]) is not None:
+        value = round(float(value), 2)
+        if not 0 <= value <= 30:
+            raise UserError("Skriv priset i kronor per kWh, till exempel 4,50.")
+    prices.set_own(lat, lon, value)
+    return web.json_response({"ok": True})
+
 async def get_battery(r):
     if time.time() - store.load("battery.json", {}).get("at", 0) > 900:
         await battery.check(r.app["ha"], settings()["phase"])
@@ -503,7 +514,7 @@ def cancel_preheat(app):
 
 async def start(r):
     b = await r.json()
-    temp, extras = temp_of(b), extras_of(b) if "heaters" in b or "rear" in b else scheduler.standard()
+    temp, extras = temp_of(b), extras_of(b) if {"heaters", "rear", "battery"} & set(b) else scheduler.standard()
     cancel_preheat(r.app)
     car, wait = r.app["car"], b.get("lock") is True
     if wait:
@@ -521,6 +532,11 @@ async def start(r):
         await scheduler.preheat(car, temp, **extras, notify=r.app["ha"].notify)
     scheduler.spawn(r.app["tasks"], go())
     return web.json_response({"ok": True})
+
+async def start_battery(r):
+    """Värmer bara batteriet, utan kupén."""
+    ok, text = await scheduler.heat_battery(r.app["car"])
+    return web.json_response({"ok": ok, "text": text + "."})
 
 async def heat_state(r):
     """Hur det går med den senaste förvärmningen."""
@@ -858,7 +874,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.put("/api/charger/price", put_charger_price),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 

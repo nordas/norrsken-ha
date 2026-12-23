@@ -221,9 +221,9 @@ def test_more_fields_without_false_warnings():
 
 def test_standard_without_rear_window_uses_old_service_everywhere():
     async def t(c, api, posts):
-        assert await (await c.get("/api/standard")).json() == {"rear": True, "heaters": []}
+        assert await (await c.get("/api/standard")).json() == {"rear": True, "heaters": [], "battery": False}
         assert (await c.put("/api/standard", json={"rear": False, "heaters": ["x"]})).status == 400
-        assert await (await c.put("/api/standard", json={"rear": False, "heaters": ["steering_wheel"]})).json() == {"rear": False, "heaters": ["steering_wheel"]}
+        assert await (await c.put("/api/standard", json={"rear": False, "heaters": ["steering_wheel"]})).json() == {"rear": False, "heaters": ["steering_wheel"], "battery": False}
         api.heats, api.heats_old = False, True
         await c.post("/api/start", json={"temp": 21}); await settle()
         assert api.calls == [("old_climate_start", "MEDIUM", 30, False), ("start_heaters", ["STEERING_WHEEL"])]
@@ -238,7 +238,7 @@ def test_standard_without_rear_window_uses_old_service_everywhere():
 
 def test_scheduled_times_follow_the_standard_unless_they_have_their_own():
     store.save("standard.json", {"rear": False, "heaters": ["defrost"]})
-    std, own = {"rear": False, "heaters": ["defrost"]}, {"rear": True, "heaters": ["front_left_seat"]}
+    std, own = {"rear": False, "heaters": ["defrost"], "battery": False}, {"rear": True, "heaters": ["front_left_seat"], "battery": False}
     assert scheduler.extras({}) == std and scheduler.extras({"heaters": []}) == std
     assert scheduler.extras({"heaters": ["front_left_seat"]}) == own
     assert scheduler.extras({"std": True, **own}) == std and scheduler.extras({"std": False, **own}) == own
@@ -261,4 +261,17 @@ def test_trials_of_newer_models_features_keep_the_code_out_of_the_log():
         assert (await (await put(id="vent", name="Vädra", ok=False)).json())["vent"]["ok"] is False
         assert store.load("log.json", [])[0]["text"] == "Prov, Vädra: hände inget"
         assert await (await put(id="vent", name="Vädra", ok=None)).json() == {}
+    with_app(t)
+
+def test_battery_is_heated_with_the_cabin_or_alone_but_never_over_an_own_schedule():
+    async def t(c, api, posts):
+        sent = lambda: [x for x in api.calls if x[0] == "set_climate_schedule"]
+        assert (await (await c.put("/api/standard", json={"battery": True})).json())["battery"] is True
+        await c.post("/api/start", json={"temp": 21}); await settle()
+        assert len(sent()) == 1 and sent()[0][1]["occurrence"] == "ONCE" and sent()[0][1]["batteryPreheating"] and not sent()[0][1]["preCondition"]
+        assert "batterivärmen" in (await (await c.get("/api/heat")).json())["text"]
+        assert (await (await c.post("/api/heat/battery", json={})).json())["ok"] and len(sent()) == 2
+        await c.post("/api/car/climate", json={"cabin": True, "battery": True, "time": "07:00", "occurrence": "DAILY"})
+        r = await (await c.post("/api/heat/battery", json={})).json()
+        assert not r["ok"] and "eget schema" in r["text"] and len(sent()) == 3
     with_app(t)

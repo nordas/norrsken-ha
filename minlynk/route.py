@@ -160,7 +160,7 @@ async def pois(s, kind, points, radius, digits=4):
                     "hours": t.get("opening_hours"), "phone": t.get("phone") or t.get("contact:phone"), "web": web_link(t)})
         if kind == "charging_station":
             free, charge = cost(t)
-            out[-1].update(free=free, price=charge, guests=t.get("access") in ("customers", "permissive", "private"))
+            out[-1].update(brand=" ".join(filter(None, (t.get("operator"), t.get("network"), t.get("brand")))) or None, free=free, price=charge, guests=t.get("access") in ("customers", "permissive", "private"))
         elif kind == "fuel":
             out[-1]["brand"] = t.get("brand") or t.get("operator")
     return out

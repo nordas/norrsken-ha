@@ -11,6 +11,7 @@ WINDOW = timedelta(minutes=5)  # missad start äldre än så körs inte i efterh
 LATEST = timedelta(minutes=3)  # automatisk tid: starta hellre sent än inte alls, men inte precis före avresa
 VERIFY_WAIT = 90
 REPUBLISH = 600
+BATTERY_LEAD = 20  # minuter fram till avresan som bilen får när batteriet ska värmas
 GENTLE = 15  # minuter mellan avläsningar som inte tar sessionen från Lynks egen app
 log = logging.getLogger("schema")
 
@@ -53,18 +54,39 @@ def note(text):
 
 def standard():
     """Vad som värms utöver kupén när inget annat är valt."""
-    return {"rear": True, "heaters": [], **store.load("standard.json", {})}
+    return {"rear": True, "heaters": [], "battery": False, **store.load("standard.json", {})}
 
 def extras(job):
     """Valen för en schemalagd tid. En tid utan egna val följer standarden, även när den ändras senare."""
     own = not job["std"] if "std" in job else bool(job.get("heaters"))
-    return {"heaters": job.get("heaters", []), "rear": job.get("rear", True)} if own else standard()
+    return {"heaters": job.get("heaters", []), "rear": job.get("rear", True), "battery": job.get("battery", False)} if own else standard()
 
 def level_of(temp):
     """Den äldre tjänsten tar nivå i stället för temperatur."""
     return ("LOW", "låg") if temp <= 18 else ("MEDIUM", "mellan") if temp <= 22 else ("HIGH", "hög")
 
-async def preheat(car, temp, wait=None, heaters=(), rear=True, notify=None):
+def car_schedule():
+    """Klimatschemat som Min Lynk har lagt i bilen, om det fortfarande gäller."""
+    s = store.load("bilschema.json", {}).get("climate")
+    if s and s["occurrence"] == "ONCE" and time.time() - s.get("at", 0) > 86400:
+        return None
+    return s
+
+async def heat_battery(car):
+    """Bilen värmer batteriet bara inför en avresa i sitt eget schema, så en engångstid läggs strax framåt."""
+    if car_schedule():
+        note("Batterivärme: bilen har redan ett eget schema, som inte skrivs över")
+        return False, "Batteriet värms inte nu, för bilen har redan ett eget schema"
+    at = (datetime.now(TZ) + timedelta(minutes=BATTERY_LEAD)).strftime("%H:%M")
+    try:
+        await car.command("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": at, "occurrence": "ONCE"}, TZ.key)
+    except Exception as e:
+        note(f"Batterivärme: {why(e)}")
+        return False, f"Batterivärmen gick inte att starta ({why(e)})"
+    note(f"Batterivärme inför {at}: Lynk & Co tog emot (inte bekräftat av bilen)")
+    return True, "Lynk tog emot batterivärmen, men bilen visar inte om den är igång"
+
+async def preheat(car, temp, wait=None, heaters=(), rear=True, battery=False, notify=None):
     """Skickar kommandot och följer bilen tills värmen är igång. Utfallet finns i car.heat_state och skickas som notis."""
     car.heat_state = {"state": "waiting", "text": "Skickat. Väntar på att bilen ska börja värma."}
     ok, text = False, "avbruten"
@@ -72,6 +94,8 @@ async def preheat(car, temp, wait=None, heaters=(), rear=True, notify=None):
         ok, text = await _preheat(car, temp, VERIFY_WAIT if wait is None else wait, heaters, rear)
         if not ok and "olåst" not in text:
             text += ". Kontrollera att bilen är låst och att nyckeln inte ligger i den"
+        if ok and battery and "körs redan" not in text:
+            text += ". " + (await heat_battery(car))[1]
     finally:  # även när den avbryts
         car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}
     if notify:

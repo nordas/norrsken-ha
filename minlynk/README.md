@@ -16,6 +16,7 @@
 - Varje avläsning skapar `sensor.min_lynk_batteri`, `_elrackvidd`, `_laddstatus`, `_laddeffekt`, `_bensin`, `_bensinrackvidd`, `_matarstallning`, `_kupetemperatur`, `_klimat`, `_position` `_elforbrukning`, `_bensinforbrukning`, och när den äldre tjänsten svarar `_utetemperatur`, `_12v`, `_service_km`, `_service_dagar` och `_dack_…`, samt `binary_sensor.min_lynk_las` och `_oppet`. Attributet `avlast` visar när bilen lästes av.
 - Notiser, avläsning i bakgrunden, laddpåminnelse och utetemperatur ställs in under Profil. Från början läses bilen av var 15:e minut utan att ta sessionen: Lynk & Co tillåter en inloggning per konto, så avläsningen pausas när den officiella appen används. Med ”Alltid” tas sessionen tillbaka, och då loggas den officiella appen ut.
 - Automatisk förvärmning börjar 10 min före avresa vid minst 5 °C, 15 vid 0, 20 vid −10, 25 vid −18 och 30 min vid kallare.
+- Valen på Klimat (säten, ratt, rutor, batteri) sparas i `standard.json`. Batteriet värms med en engångstid 20 min fram i bilens eget schema (`heat_battery`), aldrig ovanpå ett schema som redan ligger där. Obekräftat på bilen.
 - Elmätaren anges som prefix: `sensor.apparat_bil` läser `_effekt`, `_energi_manad` och `_kostnad_manad`.
 - Styr bilen från en automation:
 ```yaml
@@ -63,4 +64,5 @@ Bilens version visas under Bil när bilen rapporterar den, och varje byte sparas
 - Bensinpriset är en uppskattning. Appen hämtar listpriset för företagskort hos Circle K och Preem högst var tredje timme (`prices.py`) och justerar för hur kedjan brukar ligga (Konkurrensverket, rapport 2024:6). Ingen öppen källa har det verkliga priset på varje mack i Sverige.
 - Elpriset hemma läses ur `sensor.elpris_totalt`. Välj en annan sensor under Profil, Avläsning.
 - Gratis och pris på laddare kommer från fälten `fee` och `charge` i OpenStreetMap och saknas på många ställen.
+- Laddare utan pris i kartan får operatörens vanliga pris när det är känt (`CHARGERS` i `prices.py`, Recharge, E.ON och Allego). Du kan skriva in priset själv på laddarens kort, och det går alltid före. Ingen öppen källa har pris per laddare i Sverige; NOBIL saknar prisfält.
 - Batterihälsan räknas ur hemmaladdningar på minst 40 procentenheter (`battery.py`): effekten på den fas som bilen laddar på jämförs med `sensor.min_lynk_batteri`. Antar 14,1 kWh som ny och 88 % verkningsgrad, så värdet är osäkert med ungefär 7 procentenheter.

@@ -4,7 +4,7 @@ import statistics, time
 from datetime import datetime, timedelta, timezone
 import store
 
-NEW_KWH = 14.1     # användbart i en ny 01 laddhybrid (17,6 brutto), enligt auto motor und sport
+NEW_KWH, GROSS_KWH = 14.1, 17.6  # användbart och totalt i en ny 01 laddhybrid, enligt auto motor und sport
 EFFICIENCY = .88   # andel av elen ur uttaget som hamnar i batteriet vid 230 V. Antagen, därav osäkerheten
 MARGIN = 7         # procentenheter
 GAIN = 40          # så många procent måste laddas för att det ska gå att räkna
@@ -94,4 +94,4 @@ async def check(ha, sensor):
 def summary():
     """Medel av de tre senaste laddningarna, eller None innan någon har gått att räkna på."""
     rows = store.load("battery.json", {"list": []})["list"]
-    return {"now": round(statistics.mean(x["health"] for x in rows[:3])) if rows else None, "margin": MARGIN, "new": NEW_KWH, "list": rows}
+    return {"now": round(statistics.mean(x["health"] for x in rows[:3])) if rows else None, "margin": MARGIN, "new": NEW_KWH, "gross": GROSS_KWH, "list": rows}

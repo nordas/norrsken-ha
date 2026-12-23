@@ -55,7 +55,33 @@ def at_station(listed, name):
     n = (name or "").lower()
     return round(listed["price"] + next((v for k, v in LEVELS if re.search(rf"\b{re.escape(k)}\b", n)), OTHER), 1)
 
+# Vanlig laddning (AC) utan abonnemang, kr per kWh. Kontrollerat mot laddpriser.nu 2026-12-05. Övriga operatörer har pris per station i sin app
+CHARGERS = (("recharge", 5.99), ("e.on", 4.95), ("eon", 4.95), ("allego", 6.25))
+
+def spot_key(lat, lon):
+    return f"{lat:.4f},{lon:.4f}"
+
+def at_charger(f, own):
+    """Eget inskrivet pris går först, sedan kartans, sist operatörens vanliga pris."""
+    if (mine := own.get(spot_key(f["lat"], f["lon"]))) is not None:
+        return {**f, "free": mine == 0, "price": None, "kwh": mine or None, "source": "own"}
+    if f.get("free") or f.get("price"):
+        return f
+    name = f"{f.get('brand') or ''} {f['name']}".lower()
+    usual = next((v for k, v in CHARGERS if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", name)), None)
+    return {**f, "kwh": usual, "source": "usual"} if usual else f
+
+def set_own(lat, lon, value):
+    own = store.load("charger_prices.json", {})
+    own.pop(spot_key(lat, lon), None)
+    if value is not None:
+        own[spot_key(lat, lon)] = value
+    store.save("charger_prices.json", own)
+
 async def add(s, kind, found):
-    """Ungefärligt pris på varje mack. Kopior, så att sparade träffar inte får gårdagens pris."""
+    """Pris på varje mack eller laddare. Kopior, så att sparade träffar inte får gårdagens pris."""
+    if kind == "charging_station":
+        own = store.load("charger_prices.json", {})
+        return [at_charger(f, own) for f in found]
     listed = await petrol(s) if kind == "fuel" and found else None
     return [{**f, "price": at_station(listed, f"{f.get('brand') or ''} {f['name']}")} for f in found] if listed else found
