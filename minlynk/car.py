@@ -213,6 +213,10 @@ class Car:
     async def scheduled(self):
         return await self._call(lambda: self.api.get_scheduled_travel(self.vin))
 
+    async def extra(self, name):
+        """Läser en uppgift som bara nyare modeller säkert lämnar."""
+        return await self._call(lambda: getattr(self.api, name)(self.vin))
+
     async def vehicle_data(self):
         return await self._call(lambda: self.api.get_vehicle_data(self.vin))
 

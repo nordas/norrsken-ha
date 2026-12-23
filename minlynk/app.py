@@ -171,7 +171,8 @@ async def test_notify(r):
 
 COMMANDS = {"lock": "lock_door", "unlock": "unlock_door", "flash": "flash_lights", "honk": "honk_horn",
             "charge_start": "start_charging", "charge_stop": "stop_charging", "sunroof_open": "open_sunroof",
-            "sunroof_close": "close_sunroof", "ventilate": "start_ventilate", "windows_close": "close_windows"}
+            "sunroof_close": "close_sunroof", "ventilate": "start_ventilate", "windows_close": "close_windows",
+            "glovebox_unlock": "unlock_glovebox"}
 # via Lynks äldre tjänst
 OLD_COMMANDS = {"engine_start": "engine_start", "engine_stop": "engine_stop", "climate_old": "climate_start", "climate_old_stop": "climate_stop"}
 
@@ -179,6 +180,7 @@ NAMES = {"lock": "Lås", "unlock": "Lås upp", "flash": "Blinka", "honk": "Tuta"
          "charge_start": "Starta laddning", "charge_stop": "Stoppa laddning", "sunroof_open": "Öppna taklucka",
          "sunroof_close": "Stäng taklucka", "ventilate": "Vädra", "windows_close": "Stäng rutor", "heaters_on": "Extra värme på",
          "heaters_off": "Extra värme av", "engine_start": "Starta motorn", "engine_stop": "Stäng av motorn",
+         "glovebox_lock": "Lås handskfacket", "glovebox_unlock": "Lås upp handskfacket", "heat_level": "Förvärmning med nivå",
          "climate_old": "Förvärmning via äldre tjänsten", "climate_old_stop": "Stoppa förvärmning via äldre tjänsten"}
 
 # Bilen säger själv ifrån i senaste avläsningen
@@ -220,6 +222,14 @@ async def run_cmd(r, b):
         if not isinstance(zones, list) or not zones or not set(zones) <= HEATERS:
             raise UserError("Välj minst en sak att värma.")
         await car.heat(action == "heaters_on", zones)
+    elif action == "glovebox_lock":
+        if not re.fullmatch(r"[0-9]{4}", str(b.get("pin"))):  # koden sparas och loggas aldrig
+            raise UserError("Koden ska ha fyra siffror.")
+        await car.command("lock_glovebox", b["pin"])
+    elif action == "heat_level":
+        if b.get("level") not in (1, 2, 3):
+            raise ValueError
+        await car.command("start_conditioning", temp_of(b), b["level"])
     else:
         for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
             await car.command(name)
@@ -426,6 +436,34 @@ async def stop(r):
 async def locate(r):
     await r.app["car"].locate()
     return web.json_response({"ok": True})
+
+# Prov av sådant som är bekräftat på nyare modeller men inte på den här bilen
+EXTRA = {"light": "get_light_charge", "glovebox": "get_glovebox"}
+
+async def get_tests(r):
+    return web.json_response(store.load("prov.json", {}))
+
+async def put_test(r):
+    """Sparar vad som hände vid bilen: ok är true, false eller null för att ta bort svaret."""
+    b, done = await r.json(), store.load("prov.json", {})
+    key, name, ok = b["id"], b["name"], b["ok"]
+    if not re.fullmatch(r"[a-z_]{2,30}", key) or not isinstance(name, str) or not 1 <= len(name) <= 60 or ok not in (True, False, None):
+        raise ValueError
+    if ok is None:
+        done.pop(key, None)
+    else:
+        done[key] = {"ok": bool(ok), "at": date.today().isoformat()}
+        scheduler.note(f"Prov, {name}: " + ("fungerade" if ok else "hände inget"))
+    store.save("prov.json", done)
+    return web.json_response(done)
+
+async def read_extra(r):
+    """En läsning som bara nyare modeller säkert svarar på."""
+    name = EXTRA.get(r.query.get("what"))
+    if not name:
+        raise UserError("Ogiltig läsning.")
+    rows = [f"{p}: {inventory.text(v)}" for p, v in inventory.leaves(redact(await r.app["car"].extra(name) or {}))]
+    return web.json_response({"rows": rows[:12]})
 
 async def everything(r):
     """Allt bilen lämnar, med namn. ?old=1 provar den äldre tjänsten igen direkt."""
@@ -695,7 +733,7 @@ def make_app(key, car=None, ha=None):
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
                     web.delete("/api/jobs/{id}", del_job), web.patch("/api/jobs/{id}", toggle_job), web.put("/api/jobs/{id}", edit_job),
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
-                    web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
+                    web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
                     web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),

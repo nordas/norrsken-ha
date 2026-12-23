@@ -242,3 +242,23 @@ def test_scheduled_times_follow_the_standard_unless_they_have_their_own():
     assert scheduler.extras({}) == std and scheduler.extras({"heaters": []}) == std
     assert scheduler.extras({"heaters": ["front_left_seat"]}) == own
     assert scheduler.extras({"std": True, **own}) == std and scheduler.extras({"std": False, **own}) == own
+
+def test_trials_of_newer_models_features_keep_the_code_out_of_the_log():
+    async def t(c, api, posts):
+        async def do(**b): return (await c.post("/api/cmd", json=b)).status
+        assert await do(action="glovebox_lock", pin="12a4") == 400 and await do(action="glovebox_lock") == 400
+        assert await do(action="glovebox_lock", pin="4711") == 200 and await do(action="glovebox_unlock") == 200
+        assert await do(action="heat_level", temp=21, level=4) == 400 and await do(action="heat_level", temp=21, level=3) == 200
+        assert api.calls == [("lock_glovebox", "4711"), ("unlock_glovebox",), ("start_conditioning", 21, 3)]
+        assert "4711" not in json.dumps(store.load("log.json", []))
+        async def light(vin): return {"status": "ON", "vin": "HEMLIGT"}
+        api.get_light_charge = light
+        got = await (await c.get("/api/extra?what=light")).json()
+        assert "status: på" in " ".join(got["rows"]) and "HEMLIGT" not in str(got)
+        assert (await c.get("/api/extra?what=x")).status == 400
+        put = lambda **b: c.put("/api/tests", json=b)
+        assert (await put(id="../x", name="X", ok=True)).status == 400
+        assert (await (await put(id="vent", name="Vädra", ok=False)).json())["vent"]["ok"] is False
+        assert store.load("log.json", [])[0]["text"] == "Prov, Vädra: hände inget"
+        assert await (await put(id="vent", name="Vädra", ok=None)).json() == {}
+    with_app(t)
