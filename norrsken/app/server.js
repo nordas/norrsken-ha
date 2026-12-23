@@ -1262,9 +1262,10 @@ function sharedWith(ch, dev) {
 /* A device that plays (also straight from the provider, which the server never sees) says so every minute:
    the match recording then waits instead of taking the one connection. */
 route('POST', '/api/watching', async (req, res) => {
-  lastStreamAt = lastPlayAt = Date.now();
   let b = {};
   try { b = await readBody(req); } catch (_) { /* nothing */ }
+  if (b.pv !== undefined) { const d = devOf(b.dev); if (d) { pvOn.delete(d); if (b.pv && pvOn.size < 100) pvOn.set(d, Date.now()); } return ok(res, { ok: true }); } // a preview goes on, or ended
+  lastStreamAt = lastPlayAt = Date.now();
   // a device playing straight from the provider (the server can't see that connection): a download gives way to it
   if (!b.dl) { dlYield('en enhet spelar'); lastPlayDev = devOf(b.dev); }
   // another device wants this channel too: play it through the server instead of holding the connection
@@ -1293,6 +1294,8 @@ route('POST', '/api/watching', async (req, res) => {
  * byte: never started when anything else may be using the connection, and ended by everything that does (dlYield).
  */
 let prep = null; // { dev, tok, url } while the file is read
+const pvOn = new Map(); // device → when it last said that its preview goes on (every 8 s)
+function otherPreview(dev) { for (const [d, at] of pvOn) if (d !== dev && Date.now() - at < 20e3) return true; return false; }
 let warmDev = ''; // the device the last one was for
 let lastPlayDev = ''; // the device that played last (it closed its own film: the connection is free at once)
 function cancelPrep(keep) {
@@ -1304,7 +1307,7 @@ function cancelPrep(keep) {
 function providerBusy(dev, alone) {
   const now = Date.now();
   return now - lastStreamAt < (alone && dev && dev === lastPlayDev ? 2000 : 20000) || (now - lastPlayAt < 3 * 60e3 && !(alone && dev && dev === lastPlayDev))
-    || downloads.active() > 0 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || tsbuf.pauseActive() > 0 || proxy.activeCount() > 0 || !!tsbuf.matchSession() || !!dueAny() || directLive();
+    || downloads.active() > 0 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || tsbuf.pauseActive() > 0 || proxy.activeCount() > 0 || !!tsbuf.matchSession() || !!dueAny() || directLive() || speedBusy || otherPreview(dev);
 }
 route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
   const id = decodeURIComponent(p.id);
@@ -2675,4 +2678,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { store.flush(); 
 
 if (require.main === module) start();
 
-module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); cancelPrep(); ff.stopAll(); } };
+module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); pvOn.clear(); cancelPrep(); ff.stopAll(); } };

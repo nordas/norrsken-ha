@@ -586,6 +586,7 @@
 
   MDetail.prototype.preview = function () {
     if (NS.router.top() !== this) return;
+    if ((window.scrollY || 0) > this.art.clientHeight) return; // back from an episode, further down: the picture is out of sight
     var d = this.data();
     var t = d.t === 'series' ? this.target() : null;
     if (d.t === 'series' && !t) return;

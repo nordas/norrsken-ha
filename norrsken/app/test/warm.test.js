@@ -160,3 +160,11 @@ test('another device previews: the one that played last does not count the conne
   await sleep(2100);
   assert.equal((await warm(1001, A)).json.skipped, true);
 });
+
+test('another device\'s preview goes on for long: nothing is made ready until it says that it ended', async () => {
+  assert.equal((await post('/api/watching', { pv: true, dev: 'bbbbbbbb' })).status, 200);
+  assert.equal((await warm(1001, A)).json.skipped, true);
+  await post('/api/watching', { pv: false, dev: 'bbbbbbbb' });
+  await post('/api/watching', { pv: true, dev: 'aaaaaaaa' });
+  assert.equal((await warm(1001, A)).json.skipped, false, 'its own is over when the title opens');
+});

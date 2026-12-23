@@ -101,6 +101,8 @@
       if (job.opts.before && job.opts.before.parentNode === job.host) job.host.insertBefore(v, job.opts.before);
       else job.host.appendChild(v);
       job.video = v;
+      this._alive(job, true);
+      job.alive = setInterval(function () { NS.preview._alive(job, true); }, 8000);
       // the server already orders sources best-first; fall back in order
       var list = NS.usableSources(res.sources);
       var i = 0;
@@ -130,6 +132,9 @@
       next();
     },
 
+    /** Straight from the provider the server can't see a preview: say so while it goes on (one connection). */
+    _alive: function (job, on) { NS.api.post('api/watching', { pv: on, dev: NS.dev }).catch(function () {}); },
+
     stop: function () {
       var job = cur;
       cur = null;
@@ -137,6 +142,8 @@
       job.stopped = true;
       clearTimeout(job.timer); clearTimeout(job.end); clearTimeout(job.guard);
       if (job.video) {
+        clearInterval(job.alive);
+        this._alive(job, false);
         var v = job.video;
         var td = job.teardown;
         v.classList.remove('on');

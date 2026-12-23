@@ -462,7 +462,7 @@ function stopAll(keep) {
   for (const x of starting.values()) if (!(keep && x.warm && x.group === keep)) x.dead = true;
 }
 /** Is this title made ready (or being made so) and not played yet? */
-function isWarm(group) { for (const m of [sessions, starting]) for (const o of m.values()) if (o.warm && !o.dead && o.group === group) return true; return false; }
+function isWarm(group) { for (const m of [sessions, starting]) for (const o of m.values()) if (o.warm && !o.dead && !(o.done && !fs.existsSync(path.join(o.dir, 'init.mp4'))) && o.group === group) return true; return false; }
 /** End what was only made ready (nobody has asked for it yet). */
 function stopWarm(keep) {
   for (const o of sessions.values()) if (o.warm && (!keep || o.group !== keep)) stopSession(o);

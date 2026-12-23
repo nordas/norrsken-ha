@@ -905,6 +905,7 @@
   };
 
   Detail.prototype.preview = function () {
+    if (this.zone === 'rows') return; // down among the episodes (also back from one): nothing starts behind them
     if (NS.router.top() !== this || this.pvItem === this.item.k && NS.preview.active()) return;
     this.pvItem = this.item.k;
     var d = this.data();
