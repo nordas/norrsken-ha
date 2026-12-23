@@ -17,6 +17,7 @@
 - Notiser, avläsning i bakgrunden, laddpåminnelse och utetemperatur ställs in under Profil. Från början läses bilen av var 15:e minut utan att ta sessionen: Lynk & Co tillåter en inloggning per konto, så avläsningen pausas när den officiella appen används. Med ”Alltid” tas sessionen tillbaka, och då loggas den officiella appen ut.
 - Automatisk förvärmning börjar 10 min före avresa vid minst 5 °C, 15 vid 0, 20 vid −10, 25 vid −18 och 30 min vid kallare.
 - Valen på Klimat (säten, ratt, rutor, batteri) sparas i `standard.json`. Batteriet värms med en engångstid 20 min fram i bilens eget schema (`heat_battery`), aldrig ovanpå ett schema som redan ligger där. Obekräftat på bilen.
+- 12 V: bilen lämnar bara spänningen. Varje avläsning sparas i `volt.json` (`volt.py`), fylls en gång från HA-historiken och ger larm under 12,2 V.
 - Elmätaren anges som prefix: `sensor.apparat_bil` läser `_effekt`, `_energi_manad` och `_kostnad_manad`.
 - Styr bilen från en automation:
 ```yaml

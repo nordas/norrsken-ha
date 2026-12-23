@@ -60,6 +60,9 @@ def readable(record):
         b["voltage"] = b["voltage"] / 10
     if isinstance(b, dict) and b.get("chargeLevel") == 0 and isinstance(b.get("voltage"), (int, float)) and b["voltage"] > 11:
         b["chargeLevel"] = None  # 0 % går inte ihop med spänningen: bilen mäter inte nivån
+        for k in ("health", "powerLevel", "energyLevel"):
+            if b.get(k) in (0, "0"):
+                b[k] = None
     return record
 
 class Legacy:

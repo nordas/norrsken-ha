@@ -15,8 +15,10 @@ VALUES = {"LOCKED": "låst", "UNLOCKED": "olåst", "OPEN": "öppen", "CLOSED": "
           "CHARGER_CONNECTION_POWER_AVAILABLE_BUT_NOT_ACTIVATED": "ansluten, laddar inte", "CHARGER_CONNECTION_INIT": "startar",
           "NOT_TRUSTWORTHY": "osäker", "TRUSTWORTHY": "säker", "PHEV": "laddhybrid", "BEV": "elbil", "TYPE2": "Typ 2",
           "CHARGER_STATE_IDLE": "vilar", "CHARGER_STATE_CHARGN": "laddar", "CHARGER_STATE_ALRM": "larm"}
-EMPTY = (None, "", "UNKNOWN", "UNSPECIFIED", "NOT_APPLICABLE", "NO_ENGINE_INFO", "CHARGER_CONNECTION_UNSPECIFIED",
-         "CHARGER_STATE_UNSPECIFIED")
+EMPTY = (None, "", "UNKNOWN", "UNSPECIFIED", "NOT_APPLICABLE", "NO_ENGINE_INFO")
+
+def empty(v):
+    return v in EMPTY or isinstance(v, str) and v.endswith("_UNSPECIFIED")
 
 def number(v, digits=1):
     return f"{round(v, digits):g}".replace(".", ",") if abs(v) < 1e5 else str(round(v))
@@ -154,10 +156,10 @@ def warnings(s):
              if unit in (None, "bar") for p in paths.split("|") if p.startswith("old.") and not p.endswith(("fuelType", "battery.charge", "powerLevel", "energyLevel"))]
     for name, path in watch:
         v = dig(s, *path.split("."))
-        if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE:
+        if v is True or isinstance(v, str) and not empty(v) and v.upper() not in FINE:
             out.append(name if v is True else f"{name}: {text(v)}")
     for path, v in leaves(redact(dig(s, "vehicle", "statusAndWarnings"))):
-        if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE and not re.match(r"\d{4}-\d\d-", v) and v != "<redacted>":
+        if v is True or isinstance(v, str) and not empty(v) and v.upper() not in FINE and not re.match(r"\d{4}-\d\d-", v) and v != "<redacted>":
             out.append(f"{path}: {text(v)}" if path else text(v))
     return out
 
@@ -172,7 +174,7 @@ def inventory(s):
         for name, paths, unit in rows:
             paths = paths.split("|")
             used.update(paths)
-            path, value = next(((p, v) for p in paths if (v := dig(s, *p.split("."))) not in EMPTY and not isinstance(v, (dict, list))), (None, None))
+            path, value = next(((p, v) for p in paths if not empty(v := dig(s, *p.split("."))) and not isinstance(v, (dict, list))), (None, None))
             if path:
                 found.append({"name": name, "value": text(value, unit),
                               "old": path.startswith("old.")})
@@ -181,5 +183,5 @@ def inventory(s):
         if found:
             groups.append({"title": title, "rows": found})
     other = [{"name": p, "value": text(v)} for p, v in leaves(redact({k: v for k, v in s.items() if k[0] != "_"}))
-             if p not in used and not REPEATED.match(p) and v not in EMPTY and v != "<redacted>"]
+             if p not in used and not REPEATED.match(p) and not empty(v) and v != "<redacted>"]
     return {"groups": groups, "missing": missing, "other": other, "unreachable": UNREACHABLE}

@@ -8,7 +8,7 @@ from car import Car, NotLoggedIn, why
 from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import battery, inventory, monitor, prices, route, scheduler, store, vakt
+import battery, inventory, monitor, prices, route, scheduler, store, vakt, volt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -95,6 +95,9 @@ def observer(ha):
             store.save("software.json", [new, *versions])
             if versions:
                 found.append(f"Bilens mjukvara är uppdaterad från {versions[0]['version']} till {new['version']}.")
+        weak = volt.remember(s)
+        if weak:
+            found.append(weak)
         store.save("seen.json", now)
         for text in found:
             scheduler.note(text)
@@ -507,6 +510,10 @@ async def get_battery(r):
         await battery.check(r.app["ha"], settings()["phase"])
     return web.json_response(battery.summary())
 
+async def get_volt(r):
+    await volt.seed(r.app["ha"])
+    return web.json_response(volt.summary())
+
 def cancel_preheat(app):
     """Avbryter pågående förvärmning, även schemalagd, så att ett omförsök inte startar värmen igen."""
     for t in list(app["tasks"]):
@@ -874,7 +881,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.put("/api/charger/price", put_charger_price),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.get("/api/12v", get_volt), web.put("/api/charger/price", put_charger_price),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
