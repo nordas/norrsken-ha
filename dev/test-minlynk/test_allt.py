@@ -209,3 +209,12 @@ def test_preheat_without_extra_heat(server):
         await old.climate_start("V")
         assert state["seen"][-1][2]["heatItems"] == ["ALL"]
     server(t)
+
+def test_more_fields_without_false_warnings():
+    import inventory
+    s = {"old": {"record": {"battery": {"charge": "LEVEL_3", "energyLevel": "HIGH"}},
+                 "shadow": {"vls": {"doorLockStatusDriver": "LOCKED"}, "vrs": {"seatBeltStatus": {"driver": {"fastened": False}}},
+                            "vms": {"bulbStatus": {"trailerStopAny": "NO_FAULT", "multiple": False}}}}}
+    rows = {r["name"]: r["value"] for g in inventory.inventory(s)["groups"] for r in g["rows"]}
+    assert rows["Lås förardörr"] == "låst" and rows["Bälte förare"] == "nej" and rows["Släpvagnens bromsljus"] == "inget fel"
+    assert inventory.warnings(s) == []

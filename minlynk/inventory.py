@@ -52,7 +52,7 @@ B, F, C, D = "charge.batteryState.", "fuel.fuelState.", "climate.", "doors."
 GROUPS = [
     ("Batteri och laddning", [
         ("Laddnivå", B + "stateOfCharge", "%"), ("Elräckvidd", B + "remainingRange|" + R + "electricStatus.distanceToEmptyOnBatteryOnly", "km"),
-        ("Laddstatus", B + "status", None), ("Laddeffekt", B + "chargingSpeed.kW", "kW"), ("Laddtid kvar", B + "remainingChargingTime", "min"),
+        ("Laddstatus", B + "status", None), ("Laddeffekt", B + "chargingSpeed.kW", "kW"), ("Laddtid kvar", B + "remainingChargingTime|" + R + "electricStatus.timeToFullyCharged", "min"),
         ("Laddgräns", B + "chargeLimit.value", "%"), ("Elförbrukning i snitt", B + "powerAverageConsumption", "kWh/100 km"),
         ("Batterikapacitet", "meta.batteryInfo.batteryCapacity", "kWh"),
         ("Laddkontakt", "charge.batteryInfo.chargerType|meta.batteryInfo.chargerType", None), ("Laddtiden är tillförlitlig", B + "isChargingDataAccurate", None),
@@ -84,11 +84,16 @@ GROUPS = [
         ("Ruta vänster bak", D + "windowRearLeftStatus|" + V + "vls.windowStatusDriverRear", None), ("Ruta höger bak", D + "windowRearRightStatus|" + V + "vls.windowStatusPassengerRear", None),
         ("Taklucka", D + "sunroofStatus|" + V + "vls.sunroofOpenStatus", None), ("Motorhuv", D + "hoodStatus|" + V + "vls.engineHoodStatus", None),
         ("Baklucka", D + "trunkStatus|" + V + "vls.trunkOpenStatus", None), ("Tanklock", D + "tankFlapStatus|" + V + "vls.tankFlapStatus", None),
+        *((f"Lås {n}", V + "vls.doorLockStatus" + k, None) for n, k in (("förardörr", "Driver"), ("passagerardörr", "Passenger"),
+                                                                     ("bakdörr förarsidan", "DriverRear"), ("bakdörr passagerarsidan", "PassengerRear"))),
+        *((f"Bälte {n}", V + f"vrs.seatBeltStatus.{k}.fastened", None) for n, k in (("förare", "driver"), ("passagerare", "passenger"),
+            ("bak förarsidan", "driverRear"), ("bak mitten", "midRear"), ("bak passagerarsidan", "passengerRear"))),
         ("Laddlucka", D + "chargeLidStatus", None), ("Larm", V + "vls.alarmStatusData", None), ("Bilen rapporterade", D + "updatedAt", "tid")]),
     ("Däck, 12 V och service", [
         ("Däck förarsidan fram", V + "vrs.vehicleTyresStatus.driverFrontTyre.pressure", "bar"), ("Däck passagerarsidan fram", V + "vrs.vehicleTyresStatus.passengerFrontTyre.pressure", "bar"),
         ("Däck förarsidan bak", V + "vrs.vehicleTyresStatus.driverRearTyre.pressure", "bar"), ("Däck passagerarsidan bak", V + "vrs.vehicleTyresStatus.passengerRearTyre.pressure", "bar"),
-        ("12 V laddnivå", R + "battery.chargeLevel", "%"), ("12 V spänning", R + "battery.voltage", "V"), ("12 V hälsa", R + "battery.health", None),
+        ("12 V laddnivå", R + "battery.chargeLevel", "%"), ("12 V spänning", R + "battery.voltage", "V"), ("12 V hälsa", R + "battery.health", None), ("12 V laddning", R + "battery.charge", None),
+        ("12 V effektnivå", R + "battery.powerLevel", None), ("12 V energinivå", R + "battery.energyLevel", None),
         ("Service om", R + "maintenanceStatus.distanceToService", "km"), ("Service om (dagar)", R + "maintenanceStatus.daysToService", "dagar"),
         ("Service om (motortimmar)", R + "maintenanceStatus.engineHoursToService", "h"), ("Servicevarning", R + "maintenanceStatus.serviceWarningStatus", None),
         ("Oljenivå", R + "maintenanceStatus.engineOilLevelStatus", None), ("Oljetryck", R + "maintenanceStatus.engineOilPressureStatus", None),
@@ -97,7 +102,8 @@ GROUPS = [
     ("Lampor", [(n, V + "vms.bulbStatus." + k, None) for n, k in (
         ("Halvljus vänster", "lowBeamLeft"), ("Halvljus höger", "lowBeamRight"), ("Helljus vänster", "highBeamLeft"), ("Helljus höger", "highBeamRight"),
         ("Varselljus", "dayRunningAny"), ("Positionsljus", "positionAny"), ("Bromsljus", "stopAny"), ("Blinkers vänster", "leftTurnAny"),
-        ("Blinkers höger", "rightTurnAny"), ("Dimljus fram", "fogFrontAny"), ("Dimljus bak", "fogRearAny"), ("Släpvagnens elfel", "trailerElFailure"))]),
+        ("Blinkers höger", "rightTurnAny"), ("Dimljus fram", "fogFrontAny"), ("Dimljus bak", "fogRearAny"), ("Släpvagnens elfel", "trailerElFailure"),
+        ("Släpvagnens bromsljus", "trailerStopAny"), ("Släpvagnens blinkers", "trailerTurnAny"), ("Flera lampor", "multiple"))]),
     ("Resor och position", [
         ("Mätarställning", "meta.vehicle.odometer|" + R + "odometer.odometerKm", "km"), ("Körs nu", "vehicle.driveModeEnabled", None),
         ("Hastighet", R + "speed.speed", "km/h"), ("Trippmätare 1", R + "trip.tripMeter", "km"), ("Trippmätare 2", R + "trip.tripMeter2", "km"),
@@ -116,12 +122,14 @@ GROUPS = [
 # Sådant som ingen av de genomgångna kopplingarna har en väg till.
 UNREACHABLE = [
     ("Starta en mjukvaruuppdatering av bilen", "Lynk & Co skickar ut dem. Installationen godkänns på bilens skärm."),
-    ("Skicka ett resmål till bilens navigator", "Sök i telefonen och visa kartan i bilen med Apple CarPlay eller Android Auto."),
+    ("Skicka ett resmål till bilens navigator", "Lynks egen app kan det under Ruttplanerare. Kommandot den använder är inte känt här ännu."),
     ("Läsa felkoder (P-, B-, C- och U-koder)", "Lynk & Co skickar dem inte. Varningar som bilen rapporterar visas under Bil. Själva koderna kräver en OBD-läsare i bilen eller en verkstad."),
     ("Byta körläge, bromsåtervinning eller förarstöd", "Ställs in på bilens skärm."),
     ("Se kamerorna", "Ses på bilens skärm."),
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),
-    ("Ställa bilens egen laddtimer", "Använd laddboxens eller uttagets timer i stället."),
+    ("Ställa bilens egen laddtimer", "Lynks egen app kan det på vissa modeller. Kommandot är inte känt här ännu."),
+    ("Förvärma batteriet", "Lynks egen app har det för schemalagda resor på vissa modeller. Kommandot är inte känt här ännu."),
+    ("Köra med mobilen som nyckel och dela bilen", "Finns bara i Lynks egen app."),
 ]
 
 # Samma uppgifter en gång till, behörigheter och bildadresser. Finns kvar under Visa rådata.
@@ -144,8 +152,9 @@ FINE = {"NOT_DEPLOYED", "OK", "NORMAL", "NO_WARNING", "NO_FAILURE", "NO_FAULT", 
 def warnings(s):
     """Det bilen rapporterar som avviker: servicevarningar, oljenivå, krockkuddar, lampor och Lynks egen varningslista."""
     out = []
+    # Bälten och 12 V-nivåer beskriver ett läge och är inga fel i sig
     watch = [(n, p) for title, rows in GROUPS if title in ("Däck, 12 V och service", "Lampor", "Bränsle och förbrukning") for n, paths, unit in rows
-             if unit in (None, "bar") for p in paths.split("|") if p.startswith("old.") and not p.endswith("fuelType")]
+             if unit in (None, "bar") for p in paths.split("|") if p.startswith("old.") and not p.endswith(("fuelType", "battery.charge", "powerLevel", "energyLevel"))]
     for name, path in watch:
         v = dig(s, *path.split("."))
         if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE:
