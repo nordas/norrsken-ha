@@ -80,30 +80,57 @@ class Car:
             store.save("last.json", s)
         return s
 
-    async def status(self, force_old=False):
+    async def status(self, force_old=False, quick=False):
+        """quick=True svarar så fort den nya tjänsten har svarat. Den äldres värden fylls på i last.json när de kommer."""
         began = time.monotonic()
         await self._ready(force=True)
         calls = {"charge": self.api.get_charge_state, "climate": self.api.get_climate_state,
                  "fuel": self.api.get_fuel_state, "doors": self.api.get_doors_windows,
                  "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
                  "location": self.api.get_location}
-        *res, old = await asyncio.gather(*(f(self.vin) for f in calls.values()), self._old(force_old), return_exceptions=True)
-        if all(isinstance(v, Exception) for v in res):
-            raise res[0]
+        reading = asyncio.create_task(self._old(force_old))
+        try:
+            res = await asyncio.gather(*(f(self.vin) for f in calls.values()), return_exceptions=True)
+            if all(isinstance(v, Exception) for v in res):
+                raise res[0]
+            if not quick:
+                await reading
+        except BaseException:
+            reading.cancel()
+            raise
         s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
         if self.known_lock[0] > began and isinstance(s["vehicle"], dict):
             s["vehicle"] = {**s["vehicle"], "centralLock": {**(s["vehicle"].get("centralLock") or {}), "status": self.known_lock[1]}}
         s["_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        s["old"] = old if isinstance(old, dict) else None
-        s["_old_error"] = self.old.error if self.old else None
+        if reading.done():
+            s["old"], s["_old_error"] = reading.result(), self.old.error if self.old else None
+        else:  # visa de senast kända så länge
+            before = store.load("last.json", {})
+            s["old"], s["_old_error"], s["_old_pending"] = before.get("old"), before.get("_old_error"), True
+            self.filling = asyncio.create_task(self._fill(reading, s["_at"]))
         s["_missing"] = [k for k, v in zip(calls, res) if isinstance(v, Exception)]
         store.save("last.json", s)
+        if not s.get("_old_pending"):
+            await self._tell(s)
+        return s
+
+    async def _tell(self, s):
         if self.on_status:
             try:
                 await self.on_status(s)
             except Exception:  # journal och larm får inte stoppa visningen
                 logging.getLogger("bil").exception("tolkning av status")
-        return s
+
+    async def _fill(self, reading, at):
+        """Lägger in den äldre tjänstens värden i avläsningen som redan har visats."""
+        old = await reading
+        s = store.load("last.json", {})
+        if s.get("_at") != at:
+            return  # en nyare avläsning har hunnit före
+        s.pop("_old_pending", None)
+        s["old"], s["_old_error"] = old, self.old.error if self.old else None
+        store.save("last.json", s)
+        await self._tell(s)
 
     async def _old(self, force):
         if not self.old:
@@ -112,7 +139,10 @@ class Car:
             return await asyncio.wait_for(self.old.read(self.vin, force), OLD_WAIT)
         except TimeoutError:
             self.old.error, self.old.failed = "Lynks äldre tjänst svarade inte i tid.", time.monotonic()
-            return None
+        except Exception:  # ett fel där får inte dölja resten av bilen
+            logging.getLogger("bil").exception("äldre tjänsten")
+            self.old.error = "Den äldre tjänstens svar gick inte att läsa."
+        return None
 
     async def old_command(self, name, *args):
         """Kommando via Lynks äldre tjänst (förvärmning med tid och nivå, motorstart)."""

@@ -99,7 +99,7 @@ async def status(r):
     if "cached" in r.query:
         s = store.load("last.json", {})
     else:
-        s = await r.app["car"].status()
+        s = await r.app["car"].status(quick=True)
     return web.json_response({**s, "_warnings": inventory.warnings(s)} if s else s)
 
 async def trips(r):

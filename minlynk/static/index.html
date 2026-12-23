@@ -232,7 +232,9 @@ function old(){const o=S.old;if(!o){const c=card('batt','12 V-batteri, däcktryc
 async function status(){
  try{S=await api('status')}
  catch(x){S={...S,_stale:true};draw();if(!S._at)$('sub').textContent=x.message.startsWith('Inte inloggad')?'Inte inloggad hos Lynk. Öppna Profil.':'Kunde inte hämta status';throw x}
- draw();await trips();await month();await software()}
+ draw();fill();await Promise.all([trips(),month(),software()])}
+// Den äldre tjänsten är långsammare. Dess värden hämtas när de har kommit.
+async function fill(){const at=S._at;for(let i=0;i<8&&S._old_pending;i++){await new Promise(x=>setTimeout(x,1500+i*500));if(S._at!==at)return;const s=await api('status?cached=1').catch(()=>null);if(s?._at===at&&!s._old_pending){S={...S,old:s.old,_old_error:s._old_error,_warnings:s._warnings,_old_pending:false};draw();trips().catch(()=>{})}}}
 async function month(){const m=await api('stats'),e=m.meter,n=v=>Math.round(v).toLocaleString('sv-SE');
  $('month').textContent=[m.km+' km körda'+(m.since?' sedan '+m.since:''),m.liters!=null?m.liters.toLocaleString('sv-SE')+' L bensin':null,e?.kwh!=null?n(e.kwh)+' kWh laddat hemma'+(e.kr!=null?' ('+n(e.kr)+' kr)':''):null,e?.w>50?'laddar nu med '+(e.w/1000).toLocaleString('sv-SE',{maximumFractionDigits:1})+' kW':null].filter(Boolean).join(' • ')}
 async function trips(){const t=await api('trips'),o=$('trips');
@@ -463,5 +465,5 @@ $('lc').onclick=()=>copy($('lu').href);$('lsc').onclick=()=>copy(script);
 $('lf').onclick=run(async()=>{await api('login/finish','POST',{url:$('lr').value});$('lr').value='';await status();say('Inloggad hos Lynk',3000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S._at&&Date.now()-Date.parse(S._at)>3e5)run(status)()});
 run(async()=>{const last=await api('status?cached=1');if(last._at){S={...last,_stale:true};draw()}
- await Promise.all([jobs(),photo(),settings(),software()]);await status()})();
+ await Promise.all([status(),jobs(),photo(),settings()])})();
 </script></body></html>

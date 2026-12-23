@@ -387,7 +387,10 @@ def test_slow_old_service_does_not_block_status(monkeypatch):
         async def slow(vin, force=False): await asyncio.sleep(30)
         c.server.app["car"].old.read = slow
         s = await (await asyncio.wait_for(c.get("/api/status"), 5)).json()
-        assert s["old"] is None and "i tid" in s["_old_error"] and s["charge"]
+        assert s["_old_pending"] and s["charge"]
+        await settle()
+        s = await (await c.get("/api/status?cached=1")).json()
+        assert s["old"] is None and "i tid" in s["_old_error"] and "_old_pending" not in s
     with_app(t, old=True)
 
 def test_buttons_in_home_assistant(monkeypatch):
@@ -494,3 +497,18 @@ def test_command_takes_session_back_once():
         await c.post("/api/cmd", json={"action": "flash"})
         assert len(tries) == 3 and len(claims) == 2  # sessionen är nyss kontrollerad
     with_app(t)
+
+def test_old_service_fills_in_later():
+    async def t(c, api, posts):
+        old, gate = c.app_car.old, asyncio.Event()
+        await c.get("/api/status"); await settle()
+        posts.clear()
+        async def slow(vin, force=False): await gate.wait(); return {**fake.old_payload(), "ny": 1}
+        old.read = slow
+        s = await (await asyncio.wait_for(c.get("/api/status"), 2)).json()
+        assert s["_old_pending"] and s["old"] and "ny" not in s["old"]  # senast kända så länge
+        gate.set(); await settle()
+        s = await (await c.get("/api/status?cached=1")).json()
+        assert s["old"]["ny"] == 1 and "_old_pending" not in s
+        assert any(p == "states/sensor.min_lynk_12v" for p, _ in posts)
+    with_app(t, old=True)
