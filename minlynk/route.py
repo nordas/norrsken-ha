@@ -13,7 +13,7 @@ OVERPASS = ("https://ovp.dresel.systems/api/interpreter", "https://overpass.priv
 HEDGE = 5
 # En annan sorts tjänst på samma kartdata. Den saknar öppettider och effekt, men har namn och plats
 PHOTON = "https://photon.komoot.io/reverse"
-HEADERS = {"User-Agent": "MinLynk/0.9.1 (privat bruk)"}
+HEADERS = {"User-Agent": "MinLynk/0.9.2 (privat bruk)"}
 RESERVE_KM = 60
 DOWN = "Karttjänsten svarar inte just nu. Försök igen om en stund."
 
@@ -76,6 +76,12 @@ def type2(tags):
     """Falskt bara när OpenStreetMap anger uttag och inget av dem passar en laddhybrid."""
     sockets = [k for k, v in tags.items() if re.fullmatch(r"socket:[a-z0-9_]+", k) and v != "no"]
     return not sockets or any(k in ("socket:type2", "socket:type2_cable") for k in sockets)
+
+def cost(tags):
+    """(gratis, pris) för en laddare enligt OpenStreetMap. gratis är None när ingen har fyllt i det."""
+    fee, charge = tags.get("fee", "").lower(), (tags.get("charge") or "").strip()[:60]
+    free = True if fee == "no" else False if fee.startswith("yes") or charge else None
+    return free, None if free else charge or None
 
 def label(t):
     street = " ".join(filter(None, (t.get("addr:street"), t.get("addr:housenumber"))))
@@ -152,6 +158,11 @@ async def pois(s, kind, points, radius, digits=4):
             continue
         out.append({"name": label(t) or UNNAMED.get(kind, "Okänd"), "lat": c["lat"], "lon": c["lon"], "kw": power(t),
                     "hours": t.get("opening_hours"), "phone": t.get("phone") or t.get("contact:phone"), "web": web_link(t)})
+        if kind == "charging_station":
+            free, charge = cost(t)
+            out[-1].update(free=free, price=charge, guests=t.get("access") in ("customers", "permissive", "private"))
+        elif kind == "fuel":
+            out[-1]["brand"] = t.get("brand") or t.get("operator")
     return out
 
 def thin(line, most=1200):

@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import aiohttp
 from aiohttp import web
 from car import Car, NotLoggedIn, why
-from ha import HA, KEY, SCRIPTS, check_settings, settings
+from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import inventory, monitor, route, scheduler, store, vakt
+import battery, inventory, monitor, prices, route, scheduler, store, vakt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -152,7 +152,7 @@ async def get_settings(r):
     ha = r.app["ha"]
     outdoor = await ha.outdoor()
     paused = store.load("poll.json", {}).get("paused") or ""
-    return web.json_response({**settings(), "paused": paused > (store.load("last.json", {}).get("_at") or ""), "ha": bool(ha.token), "notifiers": await ha.notifiers(),
+    return web.json_response({**settings(), "paused": paused > (store.load("last.json", {}).get("_at") or ""), "ha": bool(ha.token), "notifiers": await ha.notifiers(), "phones": await ha.phones(),
                               "outdoor_now": outdoor, "auto_lead": scheduler.auto_lead(outdoor)})
 
 async def put_settings(r):
@@ -484,7 +484,17 @@ async def places(r):
             PLACES.clear()
         PLACES[kind, spot] = (time.time(), found)
     out = [{**p, "km": round(route.km(here, (p["lat"], p["lon"])), 1)} for p in found]
-    return web.json_response(sorted(out, key=lambda p: p["km"])[:40])
+    return web.json_response(await prices.add(r.app["http"], kind, sorted(out, key=lambda p: p["km"])[:40]))
+
+async def get_prices(r):
+    """Bensin och el just nu. Det som inte går att få fram är null."""
+    ha = r.app["ha"]
+    return web.json_response({"petrol": await prices.petrol(r.app["http"]), "power": number(await ha.state(settings()["price"]))})
+
+async def get_battery(r):
+    if time.time() - store.load("battery.json", {}).get("at", 0) > 900:
+        await battery.check(r.app["ha"], settings()["phase"])
+    return web.json_response(battery.summary())
 
 def cancel_preheat(app):
     """Avbryter pågående förvärmning, även schemalagd, så att ett omförsök inte startar värmen igen."""
@@ -620,7 +630,8 @@ async def plan_fuel(r):
     if not trip["reach"]:
         return web.json_response([])
     try:
-        return web.json_response(await route.fuel_stops(r.app["http"], trip, *trip["reach"]))
+        stops = await route.fuel_stops(r.app["http"], trip, *trip["reach"])
+        return web.json_response([{**x, "stations": await prices.add(r.app["http"], "fuel", x["stations"])} for x in stops])
     except LookupError as e:
         return web.json_response({"error": str(e)}, status=502)
 
@@ -649,7 +660,8 @@ async def along(r):
     if r.query.get("kind") not in route.KINDS:
         return web.json_response({"error": "Ogiltig sökning"}, status=400)
     try:
-        return web.json_response((await route.along(r.app["http"], planned(r), r.query["kind"]))[:60])
+        found = await route.along(r.app["http"], planned(r), r.query["kind"])
+        return web.json_response(await prices.add(r.app["http"], r.query["kind"], found[:60]))
     except LookupError as e:
         return web.json_response({"error": str(e)}, status=502)
 
@@ -846,7 +858,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 

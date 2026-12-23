@@ -58,3 +58,9 @@ Bilens version visas under Bil när bilen rapporterar den, och varje byte sparas
 
 ## Utveckling
 `pip install aiohttp pkce tzdata pytest`, kör `pytest` i `dev/test-minlynk`. `python dev/test-minlynk/fake.py` startar appen med en simulerad bil på port 8420 (appkod `testkod1234`).
+
+## Priser och batterihälsa
+- Bensinpriset är en uppskattning. Appen hämtar listpriset för företagskort hos Circle K och Preem högst var tredje timme (`prices.py`) och justerar för hur kedjan brukar ligga (Konkurrensverket, rapport 2024:6). Ingen öppen källa har det verkliga priset på varje mack i Sverige.
+- Elpriset hemma läses ur `sensor.elpris_totalt`. Välj en annan sensor under Profil, Avläsning.
+- Gratis och pris på laddare kommer från fälten `fee` och `charge` i OpenStreetMap och saknas på många ställen.
+- Batterihälsan räknas ur hemmaladdningar på minst 40 procentenheter (`battery.py`): effekten på den fas som bilen laddar på jämförs med `sensor.min_lynk_batteri`. Antar 14,1 kWh som ny och 88 % verkningsgrad, så värdet är osäkert med ungefär 7 procentenheter.

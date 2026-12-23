@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
-import monitor, store, vakt
+import battery, monitor, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
 UTC = ZoneInfo("UTC")
@@ -230,6 +230,8 @@ async def run(car, ha, tasks):
             if vakt.load()["on"] and time.monotonic() - looked >= vakt.EVERY - 5 and not guard:
                 looked = time.monotonic()
                 spawn(guard, vakt.look(car, ha, note))
+            if time.time() - store.load("battery.json", {}).get("at", 0) >= battery.EVERY:
+                await battery.check(ha, wish["phase"])
             if time.monotonic() - published >= REPUBLISH:  # entiteterna försvinner när HA startas om
                 published = time.monotonic()
                 spawn(background, ha.publish(store.load("last.json", None)))

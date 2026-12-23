@@ -8,7 +8,7 @@ BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "results": True}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
 POLLS = (0, 15, 30, 60, 120)
 
 def connection(env=os.environ):
@@ -24,14 +24,14 @@ def settings():
 
 def check_settings(b):
     s = {k: b.get(k, v) for k, v in settings().items()}
-    ok = (all(isinstance(s[k], str) for k in ("notify", "plug_time", "outdoor", "meter"))
+    ok = (all(isinstance(s[k], str) for k in ("notify", "plug_time", "outdoor", "meter", "phase", "price"))
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
           and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
-          and re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s["meter"]))
+          and all(re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s[k]) for k in ("meter", "phase", "price")))
     if not ok:
         raise ValueError("inställningar")
     return s
@@ -89,6 +89,23 @@ class HA:
             if d.get("domain") == "notify":
                 return sorted(k for k in d.get("services", {}) if k != "send_message")
         return []
+
+    async def phones(self):
+        """Telefonernas riktiga namn i Home Assistant och vems de är: {"mobile_app_…": "iPhone O.N (Oskar)"}."""
+        template = ("{% set o = namespace(x=[]) %}{% for d in integration_entities('mobile_app') | map('device_id') | reject('none') | unique %}"
+                    "{% set u = namespace(x=[]) %}{% for p in states.person if p.attributes.device_trackers | default([]) | select('in', device_entities(d)) | list %}{% set u.x = u.x + [p.name] %}{% endfor %}"
+                    "{% set o.x = o.x + [[device_attr(d, 'name'), device_attr(d, 'name_by_user'), u.x]] %}{% endfor %}{{ o.x | to_json }}")
+        out = {}
+        for name, own, people in await self._call("POST", "template", {"template": template}) or []:
+            label = (own or name or "") + (f" ({' och '.join(people[:2])})" if people else "")
+            for n in filter(None, (name, own)):
+                out["mobile_app_" + re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_")] = label
+        return out
+
+    async def history(self, entity, start):
+        """Värdena sedan start, i tidsordning."""
+        got = await self._call("GET", f"history/period/{start}?filter_entity_id={entity}&end_time=2100-01-01T00:00:00Z&minimal_response&no_attributes&significant_changes_only=0")
+        return got[0] if got else []
 
     async def notify(self, text, data=None):
         """Notis till vald telefon, annars i Home Assistants egen notislista. True om den gick fram till HA."""
