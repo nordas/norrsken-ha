@@ -1252,6 +1252,8 @@
     clearTimeout(this.bufT);
     if (on && !this._buffering && this.played) this.noteStall();
     this._buffering = !!on;
+    clearTimeout(this.askT);
+    if (on) this.askT = setTimeout(function () { if (self.relay()) self.relayAlive(self.tshift); }, 3000); // still loading: is it there at all?
     if (on) this.bufT = setTimeout(function () { self.el.classList.add('buffering'); }, 250);
     else this.el.classList.remove('buffering');
   };
@@ -1849,6 +1851,16 @@
     } catch (err) { /* a picture from another site can't always be drawn: black then */ }
   };
   /** Play the server's recording of the paused channel (it keeps growing while we watch). */
+  /** Tell the server this screen still watches. Gone there: ask why and start again now – Safari's own player may stand still for long. */
+  Player.prototype.relayAlive = function (ts) {
+    var self = this;
+    if (!ts || !ts.id || this.tshift !== ts) return;
+    NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function (e) {
+      if (!e || e.status !== 404) return;
+      ts.lost = true;
+      if (self.tshift === ts && self.relayOf(ts) && !self.livePausedAt && !self.airNative && !self.suspended && !self.dead) self.recLost();
+    });
+  };
   /** Live TV on iPhone/iPad through the server: its pause recording, played at the live end (one provider connection). */
   Player.prototype.iosLive = function () {
     var self = this, item = this.item;
@@ -1859,9 +1871,7 @@
       if (self.tshift !== ts || self.item !== item) { NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
       ts.id = r.id; ts.url = r.url; ts.max = r.max; ts.edge = true;
       if (r.match) ts.match = true; // the channel's match is being recorded: this is that recording (never stopped by us)
-      ts.aliveT = setInterval(function () {
-        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { ts.sec = a.sec; ts.full = a.full; self.paintTshift(); }).catch(function (e) { if (e && e.status === 404) ts.lost = true; });
-      }, 30000);
+      ts.aliveT = setInterval(function () { self.relayAlive(ts); }, 30000);
       self.startRec(0);
     }).catch(function (e) {
       if (self.tshift !== ts) return;

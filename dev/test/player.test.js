@@ -203,3 +203,19 @@ test('live leaves the server for the provider only when no other device shares t
     }
   } finally { NS.api.post = real; }
 });
+
+test('live through the server that is gone there starts again at once, but not while paused', async () => {
+  const real = NS.api.post;
+  try {
+    NS.api.post = () => Promise.reject(Object.assign(new Error('slut'), { status: 404, data: { taken: false } }));
+    for (const paused of [false, true]) {
+      const p = player();
+      Object.assign(p, { tshift: { mode: 'rec', ios: true, id: 'z.1', url: 'u' }, livePausedAt: paused ? 1 : 0 });
+      let lost = 0;
+      p.recLost = () => { lost++; };
+      p.relayAlive(p.tshift);
+      await settle();
+      assert.deepEqual([lost, p.tshift.lost], [paused ? 0 : 1, true]);
+    }
+  } finally { NS.api.post = real; }
+});

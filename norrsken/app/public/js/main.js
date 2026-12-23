@@ -53,6 +53,10 @@
       ts.lost = true; // (Safari may bring the page back as it was: then the channel starts again)
       try { navigator.sendBeacon('api/pause/' + ts.id + '/stop'); } catch (e) { /* ignore */ }
     });
+    window.addEventListener('pageshow', function (e) {
+      var P = e.persisted && NS.router.top();
+      if (P && P.relayAlive) P.relayAlive(P.tshift);
+    });
     document.addEventListener('visibilitychange', function () { if (!document.hidden) checkVersion(); });
     // keep "Live" progress bars honest without user input
     setInterval(function () {
