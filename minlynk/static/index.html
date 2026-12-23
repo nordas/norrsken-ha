@@ -44,7 +44,9 @@ h2{font-size:13px;text-transform:uppercase;margin:22px 0 9px;font-weight:700}
 #start{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:14px 16px;border:0;border-radius:11px;background:#1c3a3b;color:#fff;min-height:70px}:root[data-theme=dark] #start{background:var(--acc);color:var(--on)}
 #start b{font-size:15px}#start small{font-size:13px;opacity:.75}.fan{width:40px;height:40px;border-radius:50%;background:#fff;color:#14181F;display:grid;place-items:center}
 .wide{width:100%;margin-top:10px}
-.side{display:block;width:57%;margin:14px auto 16px}
+/* Bilen kör in från vänster: bakre delen tonas ut, ljuset ligger under den */
+.side{position:relative;height:232px;margin:0 -12px 10px;overflow:hidden}:root:not([data-theme=dark]) .side{margin:12px 0 14px;border-radius:14px;background:#111317}.side:before{content:"";position:absolute;inset:0;background:radial-gradient(70% 60% at 62% 58%,#23608c55,transparent 72%)}
+.side img{position:absolute;width:112%;max-width:none;right:3%;top:6px;-webkit-mask-image:linear-gradient(90deg,transparent 9%,#000 48%);mask-image:linear-gradient(90deg,transparent 9%,#000 48%)}
 #cards{margin-top:20px}
 .card,.card2{display:flex;gap:18px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 16px;margin-top:13px;min-height:73px}
 .alarm{border-color:#c9702b}.alarm>svg.i{color:#c9702b}.card>svg.i{width:24px;height:24px}.card b,.card2 b{display:block;font-size:16px}
@@ -106,7 +108,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <h2>Händelser</h2><div class="box" id="logbox"><b>Logg</b><div id="log" class="mut"></div><button class="add" id="logmore" hidden>Visa hela loggen</button></div></main>
 <main class="tab" id="map"></main>
 <main class="tab" id="info">
-<img class="side" src="img/side.png" alt=""><div class="mut center" id="conn">Hämtar…</div>
+<div class="side"><img src="img/hero.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
 <div id="cards"></div>
 <details class="card2" id="journal"><summary><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="lasttrip">Senaste resa: –</span></span><em>›</em></summary><div id="trips" class="list"></div></details>
 <section class="box"><b>Bilens mjukvara</b><div id="swcar" class="mut">–</div><div id="swlog" class="list mut"></div><div class="row"><button id="swcheck">Kontrollera nu</button><a class="link" href="https://www.lynkco.com/en/help/software-updates" target="_blank" rel="noreferrer">Lynks versionslista</a></div>
@@ -279,7 +281,7 @@ function menu(on){$('bas').hidden=!on;$('lay').setAttribute('aria-expanded',on)}
 $('big').onclick=()=>{$('map').classList.toggle('big');map?.invalidateSize()};
 // Utforska: platser runt kartans mitt
 const KIND={charging_station:'Laddare',fuel:'Bensin',food:'Mat',cafe:'Kafé',shop:'Mataffär',parking:'Parkering',toilets:'Toalett',hotel:'Hotell',sight:'Sevärt'};let kind=null,spots=[],pins;
-function card(p){const d=el('div'),b=el('b',p.name);d.append(b);[p.kw&&'Upp till '+p.kw+' kW',p.hours&&'Öppet: '+p.hours,p.phone].filter(Boolean).forEach(x=>d.append(el('div',x)));
+function spotCard(p){const d=el('div'),b=el('b',p.name);d.append(b);[p.kw&&'Upp till '+p.kw+' kW',p.hours&&'Öppet: '+p.hours,p.phone].filter(Boolean).forEach(x=>d.append(el('div',x)));
  const a=place(p);a.textContent='Vägbeskrivning';d.append(a);if(p.web){const w=el('a','Webbplats');w.href=p.web;w.target='_blank';w.rel='noreferrer';d.append(w)}return d}
 function list(n){$('spots').replaceChildren(...spots.slice(0,n).map(p=>{const b=el('button',p.name,'spot');b.append(el('span',' • '+p.km.toLocaleString('sv-SE')+' km'+(p.kw?' • '+p.kw+' kW':''),'mut'));b.onclick=()=>{scrollTo({top:0,behavior:'smooth'});map.setView([p.lat,p.lon],Math.max(map.getZoom(),16));p.pin.openPopup()};return b}));$('more').hidden=spots.length<=n}
 $('more').onclick=()=>list(spots.length);
@@ -288,7 +290,7 @@ const clear=()=>{kind=null;spots=[];pins?.clearLayers();$('found').textContent='
 const explore=run(async()=>{if(!map)throw Error('Kartan är inte laddad');const k=kind,c=map.getCenter().wrap();$('again').hidden=true;$('found').textContent='Söker…';let got;
  try{got=await api('places?kind='+k+'&lat='+c.lat.toFixed(4)+'&lon='+c.lng.toFixed(4))}catch(e){if(kind===k)$('found').textContent=e.message;throw e}
  if(kind!==k)return;spots=got;pins??=L.layerGroup().addTo(map);pins.clearLayers();
- spots.forEach(p=>{const d=el('div',p.name);p.pin=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).bindPopup(card(p)).addTo(pins)});
+ spots.forEach(p=>{const d=el('div',p.name);p.pin=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).bindPopup(spotCard(p)).addTo(pins)});
  $('found').textContent=spots.length?spots.length+' träffar, närmast kartans mitt först.':'Inget hittades inom 5 mil.';list(6);
  if(spots.length)map.fitBounds(L.latLngBounds([c,...spots.slice(0,6).map(p=>[p.lat,p.lon])]),{padding:[50,50],maxZoom:16});
 });
