@@ -888,10 +888,31 @@ html.m .profiles .p { width: 24rem; font-size: 3rem; }
 html.m .profiles .p .av { width: 24rem; height: 24rem; border-radius: 2.6rem; margin-bottom: 1.6rem; }
 html.m .profiles .p .av::after { display: none; }
 html.m .profiles .foot { display: none; }
-.pf-zoom { position: fixed; z-index: 9000; overflow: hidden; border-radius: 22px; transition: transform 460ms cubic-bezier(.5,0,.2,1), border-radius 460ms, opacity 420ms ease; will-change: transform; }
-.pf-zoom svg { width: 100%; height: 100%; display: block; }
-.pf-zoom.go { border-radius: 0; }
-.pf-zoom.gone { opacity: 0; }
+.pf-fly { position: fixed; z-index: 9000; overflow: hidden; transform-origin: 0 0; transition: transform 700ms cubic-bezier(.45,.05,.15,1), border-radius 700ms, opacity 200ms ease; will-change: transform; }
+.pf-fly svg, .pav svg { width: 100%; height: 100%; display: block; }
+.pf-fly.gone { opacity: 0; }
+.pav { overflow: hidden; }
+.topnav .avatar .pav svg { font-size: inherit; }
+.profiles h1, .profiles .foot, .profiles .p { transition: opacity 240ms ease; }
+.profiles.leaving h1, .profiles.leaving .foot, .profiles.leaving .p, .m-screen.leaving > * { opacity: 0; transition: opacity 240ms ease; }
+.screen.entering { animation: pf-enter 700ms ease both; }
+@keyframes pf-enter { from { opacity: 0; } to { opacity: 1; } }
+
+/* AirPlay on the computer (Safari): top right in the player */
+.player.mouse .tair.mac { right: 11.5rem; }
+.player.mouse:not(.nofs) .osd > .clock { right: 20.5rem !important; }
+.player.mouse .obtns { right: 6rem; gap: 1.2rem; }
+.player.mouse .obtns .btn { padding: 0 2.3rem; font-size: 2.1rem; }
+.player .tair.mac.dim { color: rgba(255,255,255,.5); }
+.player .tair.mac.on { color: #4da3ff; }
+
+/* choose the profile's emoji */
+.dialog .emo-box { width: 104rem; padding: 5rem; }
+.emo-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 1rem; margin-top: 3rem; max-height: 62rem; overflow-y: auto; padding: .6rem; }
+.emo { padding: 0; border: 0; background: rgba(255,255,255,.06); border-radius: 1.6rem; overflow: hidden; aspect-ratio: 1; cursor: pointer; }
+.emo .pav { display: block; width: 100%; height: 100%; }
+.emo.on { box-shadow: inset 0 0 0 .4rem var(--accent, #4ff0b4); }
+.emo.focus { background: rgba(255,255,255,.28); box-shadow: 0 0 0 .5rem var(--white); }
 
 /* the app fades in as the intro fades out */
 #app { transition: opacity 700ms ease; }

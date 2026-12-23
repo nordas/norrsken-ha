@@ -252,6 +252,10 @@
   /* ================================================================ PROFILES */
   /** A profile's own little character (drawn here, one per name): a coloured square with a face. */
   NS.avatarSvg = function (p) {
+    var em = String(p.emoji || '').replace(/[<>&]/g, '');
+    if (em && NS.canEmoji()) {
+      return '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="50" dy=".35em" text-anchor="middle" font-size="60" font-family="\'Apple Color Emoji\',\'Segoe UI Emoji\',\'Noto Color Emoji\',sans-serif">' + em + '</text></svg>';
+    }
     var n = 0, name = p.name || '?', i;
     for (i = 0; i < name.length; i++) n = (n * 31 + name.charCodeAt(i)) >>> 0;
     var c = p.color || '#35d0a0', ink = '#10141c';
@@ -276,6 +280,89 @@
     return '<svg viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="av' + n + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#000" stop-opacity=".22"/></linearGradient></defs>' +
       '<rect width="100" height="100" fill="' + c + '"/><rect width="100" height="100" fill="url(#av' + n + ')"/>' +
       top[n % top.length] + eyes[(n >> 3) % eyes.length] + mouths[(n >> 6) % mouths.length] + '</svg>';
+  };
+
+  /** The profile's picture as an element, the same everywhere: the picker, the header, Min sida. */
+  NS.avatar = function (p, tag, cls) { return h(tag || 'span', { class: 'pav ' + (cls || ''), style: 'background:' + (p.color || '#888'), html: NS.avatarSvg(p) }); };
+  var EMOJIS = '😀 😎 🤩 😍 🥳 😴 🤠 🤓 👑 🤖 👽 👻 🦊 🐻 🐼 🐯 🦁 🐶 🐱 🐰 🐸 🐵 🐧 🦉 🦄 🐲 🦈 🐙 🦖 🦋 🏒 ⚽ 🏀 🎾 🏆 🎮 🎸 🎬 🍿 🚗 🚀 🏍️ 🔥 ⭐ 🌈 ❄️ 🌙 🌲 🍕 🍩 🍓 ☕ ❤️ 💎 🎈 ⚡ 🌻 🍀 🎧'.split(' ');
+  /** Choose the profile's emoji: a grid for the remote, the mouse and the finger. Resolves true when it was changed. */
+  NS.pickEmoji = function (p) {
+    return new Promise(function (resolve) {
+      var list = [''].concat(EMOJIS), touch = document.documentElement.classList.contains('m');
+      var i = Math.max(0, list.indexOf(p.emoji || '')), busy = false;
+      var els = list.map(function (e, j) {
+        return h('button', { class: 'emo', type: 'button', 'aria-label': e || 'Ingen emoji, profilens ansikte', onclick: function (ev) { ev.stopPropagation(); i = j; paint(); save(e); } },
+          NS.avatar({ name: p.name, color: e ? 'transparent' : p.color, emoji: e }));
+      });
+      var grid = h('div', { class: 'emo-grid scrollable' }, els);
+      // a phone or an iPad has the whole emoji keyboard
+      var own = touch ? h('input', { class: 'emo-own', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: 'Eller skriv en egen emoji' }) : null;
+      if (own) own.addEventListener('input', function () { var v = own.value.trim(); if (v) { own.value = ''; save(v); } });
+      var el = h('div', { class: 'dialog', onclick: function (e) { if (e.target === el) close(false); } }, h('div', { class: 'box emo-box' }, [h('h2', { text: 'Emoji för ' + p.name }), grid, own]));
+      function paint() { els.forEach(function (b, j) { b.classList.toggle('focus', j === i && !touch); b.classList.toggle('on', list[j] === (p.emoji || '')); }); if (els[i].scrollIntoView && !touch) els[i].scrollIntoView({ block: 'nearest' }); }
+      function close(v) { el.remove(); NS.dialog = null; resolve(v); }
+      function save(e) {
+        if (busy) return;
+        if (e === (p.emoji || '')) return close(false);
+        busy = true;
+        NS.api.post('api/profile/' + encodeURIComponent(p.id) + '/emoji' + NS.pq(), { emoji: e }).then(function (r) {
+          p.emoji = r.emoji;
+          ((NS.status && NS.status.profiles) || []).forEach(function (x) { if (x.id === p.id) x.emoji = r.emoji; });
+          close(true);
+        }).catch(function (err) { busy = false; NS.toast((err && err.message) || 'Det gick inte att spara', 'info'); });
+      }
+      NS.dialog = { onKey: function (a) {
+        var cols = Math.max(1, els.filter(function (b) { return b.offsetTop === els[0].offsetTop; }).length);
+        if (a === 'back') close(false);
+        else if (a === 'ok') save(list[i]);
+        else if (a === 'left' && i % cols) i--;
+        else if (a === 'right' && i % cols < cols - 1 && i < list.length - 1) i++;
+        else if (a === 'up' && i >= cols) i -= cols;
+        else if (a === 'down' && Math.floor(i / cols) < Math.floor((list.length - 1) / cols)) i = Math.min(list.length - 1, i + cols);
+        if (NS.dialog) paint();
+        return true;
+      } };
+      paint();
+      document.getElementById('app').appendChild(el);
+      if (els[i].scrollIntoView) els[i].scrollIntoView({ block: 'nearest' });
+    });
+  };
+  /**
+   * Into a profile: its picture leaves the tile and glides up to where it sits on the start page, while the rest of
+   * the picker fades away and the start page fades in under it.
+   */
+  NS.enterProfile = function (from, screen, make) {
+    var fly = NS.flyFrom(from);
+    if (fly && screen) screen.classList.add('leaving');
+    return Promise.all([NS.loadState(), new Promise(function (ok) { setTimeout(ok, fly ? 220 : 0); })]).then(function () {
+      var s = make();
+      if (fly) s.el.classList.add('entering');
+      NS.router.reset(s);
+      if (fly) { fly.to(s.el.querySelector('.avatar-btn, .topnav .avatar b')); setTimeout(function () { s.el.classList.remove('entering'); }, 800); }
+      return s;
+    });
+  };
+  NS.flyFrom = function (av) {
+    var svg = av && av.querySelector && av.querySelector('svg');
+    if (!svg || document.body.classList.contains('no-anim') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return null;
+    var r = av.getBoundingClientRect(), cs = getComputedStyle(av), z = document.createElement('div');
+    if (!r.width) return null;
+    z.className = 'pf-fly';
+    z.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;border-radius:' + cs.borderTopLeftRadius + ';background:' + cs.backgroundColor;
+    z.innerHTML = svg.outerHTML;
+    document.body.appendChild(z);
+    av.style.visibility = 'hidden';
+    return { el: z, to: function (target) {
+      var end = function () { if (z.parentNode) z.parentNode.removeChild(z); };
+      var t = target && target.getBoundingClientRect();
+      if (!t || !t.width) { z.classList.add('gone'); setTimeout(end, 400); return; }
+      var k = t.width / r.width;
+      target.style.opacity = '0';
+      void z.offsetWidth;
+      z.style.borderRadius = (parseFloat(getComputedStyle(target).borderTopLeftRadius) || 0) / k + 'px';
+      z.style.transform = 'translate(' + (t.left - r.left) + 'px,' + (t.top - r.top) + 'px) scale(' + k + ')';
+      setTimeout(function () { target.style.opacity = ''; z.classList.add('gone'); setTimeout(end, 220); }, 700);
+    } };
   };
 
   function Profiles(profiles, fromMenu) {
@@ -315,29 +402,9 @@
       NS.profile = p;
       NS.store.set('profile', p.id);
       if (NS.welcomeSound) NS.welcomeSound();
-      var state = NS.loadState();
-      var zoom = self.zoomFrom(self.els[self.i]);
-      // the chosen character grows to fill the screen, then the start page fades in behind it
-      Promise.all([state, new Promise(function (ok) { setTimeout(ok, zoom ? 470 : 0); })]).then(function () {
-        NS.router.reset(new NS.Browse('home'));
-        if (zoom) { zoom.classList.add('gone'); setTimeout(function () { if (zoom.parentNode) zoom.parentNode.removeChild(zoom); }, 460); }
-      });
+      var tile = self.els[self.i];
+      NS.enterProfile(tile && tile.querySelector('.av'), self.el, function () { return new NS.Browse('home'); });
     });
-  };
-  Profiles.prototype.zoomFrom = function (tile) {
-    var av = tile && tile.querySelector && tile.querySelector('.av');
-    if (!av || !av.querySelector('svg') || document.body.classList.contains('no-anim')) return null;
-    var r = av.getBoundingClientRect(), z = document.createElement('div');
-    z.className = 'pf-zoom';
-    z.style.cssText = 'left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' + (this.list[this.i] && this.list[this.i].color || '#333');
-    z.innerHTML = av.querySelector('svg').outerHTML;
-    document.body.appendChild(z);
-    var s = Math.max(innerWidth / r.width, innerHeight / r.height) * 1.08;
-    var dx = innerWidth / 2 - (r.left + r.width / 2), dy = innerHeight / 2 - (r.top + r.height / 2);
-    void z.offsetWidth;
-    z.classList.add('go');
-    z.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + s + ')';
-    return z;
   };
   Profiles.prototype.onKey = function (a) {
     if (a === 'left' && this.i > 0) this.i--;
@@ -369,7 +436,7 @@
     this.el.appendChild(this.emptyEl);
     var p = NS.profile || { name: '?', color: '#888' };
     this.nav = new NS.TopNav([
-      { id: 'profile', avatar: p.color, label: p.name },
+      { id: 'profile', avatar: p, label: p.name },
       { id: 'search', icon: 'search' },
       { id: 'home', label: 'Hem' },
       { id: 'live', label: 'Live-tv' },

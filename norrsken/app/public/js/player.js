@@ -367,7 +367,7 @@
     if (this.tok) { try { var u = 'rx/stop?t=' + encodeURIComponent(this.tok); if (navigator.sendBeacon) navigator.sendBeacon(u); else NS.api.post(u, {}); } catch (e) { /* ignore */ } }
     this.timers.forEach(clearInterval);
     clearInterval(this.clk);
-    clearTimeout(this.osdT); clearTimeout(this.scrubT); clearTimeout(this.numT); clearInterval(this.nextT); clearTimeout(this.zapT); clearTimeout(this.airT);
+    clearTimeout(this.osdT); clearTimeout(this.scrubT); clearTimeout(this.numT); clearInterval(this.nextT); clearTimeout(this.zapT); clearTimeout(this.airT); clearTimeout(this.tvT);
     document.removeEventListener('nsk-epg', this._epg);
     if (this._winOff) this._winOff();
     if (this._lMove) { window.removeEventListener('pointermove', this._lMove); window.removeEventListener('pointerup', this._lUp); }
@@ -554,7 +554,7 @@
     if (this.suspended || this.errShown) return;
     // iPhone/iPad and a live channel sent as MPEG-TS: play the server's HLS of it in Safari's own player from the
     // start, so AirPlay to a TV gets the picture without switching source (which ends AirPlay on those TVs)
-    if (this.live && !this.tshift && this.item.t !== 'catchup' && !this.iosLiveOff && (this.share || NS.iosNative(this.video) || NS.steadyLive(this.item))) {
+    if (this.live && !this.tshift && this.item.t !== 'catchup' && !this.iosLiveOff && (this.share || this.onTv || NS.iosNative(this.video) || NS.steadyLive(this.item))) {
       // every live channel, also one the provider sends as HLS: handed the provider's own address over AirPlay the
       // Philips TV went on and straight off again (log 12 Nov); the server's recording is the form it plays
       var c0 = this.sources && this.sources[this.si];
@@ -583,9 +583,11 @@
       this._cuFresh = false;
       this._cuSi = this.si;
     }
+    if (this.onTv) this.airPick();
     var src = this.sources[this.si];
     var v = this.video;
     this.airEnd(); // (also its stream on the server: this one takes over)
+    this.airNative = !!this.onTv; // the next episode, another channel or sound track: the TV goes on getting a picture
     this.airUrl = ''; // a converted film sets its own below; a live channel uses the add-on's address of the channel
     clearTimeout(this.airT);
     this.teardown();
@@ -599,7 +601,7 @@
     at = at || 0;
     if (src.kind === 'hls') {
       // "Tv:ns egen spelare" chosen in the player settings: the screen's own HLS instead of hls.js
-      var ownHls = (NS.store.get('engine', '') === 'native' || this.iosOwn()) && v.canPlayType('application/vnd.apple.mpegurl');
+      var ownHls = (NS.store.get('engine', '') === 'native' || this.iosOwn() || this.airNative) && v.canPlayType('application/vnd.apple.mpegurl');
       if (window.Hls && window.Hls.isSupported() && !ownHls) {
         var hls = this.hls = new window.Hls({
           enableWorker: true, lowLatencyMode: false, backBufferLength: 30, maxBufferLength: 40, maxMaxBufferLength: 120,
@@ -617,7 +619,7 @@
         hls.attachMedia(v);
         return;
       }
-      if (v.canPlayType('application/vnd.apple.mpegurl')) { this.kind = 'native'; this.pendingSeek = at; v.src = src.url; this.playPromise(); return; }
+      if (v.canPlayType('application/vnd.apple.mpegurl')) { this.kind = 'native'; this.pendingSeek = at; v.src = this.tvUrl(src.url); this.playPromise(); return; }
       return this.next('HLS stöds inte');
     }
     if (src.kind === 'ts') {
@@ -643,8 +645,19 @@
     if (this.sub && this.sub.kind === 'ff' && this.toRemux(at)) return;
     // plain file
     this.pendingSeek = at;
-    v.src = src.url;
+    v.src = this.tvUrl(src.url);
     this.playPromise();
+  };
+  /** While AirPlay is on: an address the TV can fetch itself (not Home Assistant's menu, which needs a login). */
+  Player.prototype.tvUrl = function (u) { return this.airNative ? this.lanify(u) || u : u; };
+  /** While AirPlay is on: the source a TV can fetch and play by itself – HLS from the server rather than a raw stream or file. */
+  Player.prototype.airPick = function () {
+    var self = this, now = (this.sources || [])[this.si], better = -1;
+    if (!now || now.kind === 'remux' || now.kind === 'hls') return;
+    ['remux', 'hls'].forEach(function (k) {
+      for (var i = self.si + 1; better < 0 && i < self.sources.length; i++) if (self.sources[i].kind === k && !self.sources[i].direct) better = i;
+    });
+    if (better >= 0) this.si = better;
   };
   /** Play through the server's conversion from `at` (for the film's own subtitles). False when there is none. */
   Player.prototype.toRemux = function (at) {
@@ -696,7 +709,7 @@
       hls.attachMedia(v);
       return;
     }
-    v.src = this.airNative ? new URL(url, location.href).href : url;
+    v.src = this.tvUrl(url);
     this.airUrl = url;
     this.playPromise();
   };
@@ -795,7 +808,7 @@
     // a recording (live, a paused channel, a match from its start): the TV always gets it as an ordinary live playlist
     // with the whole recording in it (live.m3u8) – the only form the Philips TV played (/airtest, 12 Nov). Behind
     // live, the TV is moved to our spot once it plays; its own remote can rewind all the way back.
-    if (this.live && src && /\/(mrec|pause)\/[^/]+\/index\.m3u8/.test(src)) src = src.replace(/index\.m3u8(\?[^#]*)?/, function (m, qs) { var w = /[?&]v=(\w+)/.exec(qs || ''); return 'live.m3u8' + (w ? '?v=' + w[1] : ''); }); // (v: which viewer)
+    if (this.live) src = this.airList(src);
     if (!src) { NS.toast('AirPlay: öppna Norrsken på tv-adressen (http://…:8787), inte från Home Assistant-menyn', 'info'); return false; }
     // Safari already plays the recording itself (live on iPhone/iPad): give it the live playlist before the TV is picked
     if (this.live && !this.hls && !this.airNative && /\/live\.m3u8/.test(src) && v.currentSrc !== src) {
@@ -827,6 +840,36 @@
       this.airT = setTimeout(function () { if (self.airNative && !v.webkitCurrentPlaybackTargetIsWireless) self.airBack(); }, 120000);
     }
     return true;
+  };
+  /** A recording's playlist in the form an AirPlay TV plays (an ordinary live playlist; v: which viewer it is). */
+  Player.prototype.airList = function (src) {
+    if (!/\/(mrec|pause)\/[^/]+\/index\.m3u8/.test(src || '')) return src;
+    return src.replace(/index\.m3u8(\?[^#]*)?/, function (m, qs) { var w = /[?&]v=(\w+)/.exec(qs || ''); return 'live.m3u8' + (w ? '?v=' + w[1] : ''); });
+  };
+  /**
+   * AirPlay went on or off. "Off" can come for a moment while the TV loads something new (the next episode, another
+   * channel, a TV that is not an Apple TV): it is over only when it is still off a while later.
+   */
+  Player.prototype.airState = function (on) {
+    var self = this, v = this.video;
+    clearTimeout(this.tvT);
+    if (on) {
+      this.onTv = true;
+      clearTimeout(this.airT);
+      if (this.errShown) return;
+      if (this.airNeedsHls()) this.airLiveHls();
+      else if (!this.airNative && this.hls) this.airToNative(); // also when AirPlay was started from the phone's control centre or Safari's own button
+      else if (!this.airNative && this.live && this.tshift && this.tshift.url) { if (this.relay()) this.airNative = true; else this.airToNative(); } // a recording from its start is a form the TV does not play
+      return;
+    }
+    if (!this.onTv && !this.airNative) return;
+    var check = function () {
+      if (v.webkitCurrentPlaybackTargetIsWireless || self.dead) return;
+      if (!self.played && !self.errShown && Date.now() - (self.srcStart || 0) < 25000) { self.tvT = setTimeout(check, 3000); return; } // still loading
+      self.onTv = false;
+      if (self.airNative) self.airBack();
+    };
+    this.tvT = setTimeout(check, 8000);
   };
   /** Live TV the phone plays through Media Source (mpegts.js) or a raw stream the TV can't take over: needs an HLS. */
   Player.prototype.airNeedsHls = function () {
@@ -930,7 +973,6 @@
     this.airWatching = false;
     clearInterval(this.airWT);
     clearTimeout(this.airT);
-    clearTimeout(this.airOffT);
     if (this.airPause) { NS.api.post('api/pause/' + this.airPause + '/stop', {}).catch(function () {}); this.airPause = ''; }
   };
   /** The live stream made for AirPlay stopped: another device's turn, or back to playing here. */
@@ -1937,9 +1979,10 @@
     this.srcStart = Date.now();
     this.lastMove = Date.now();
     this.buffering(true);
+    if (this.onTv) this.airNative = true; // a new channel while AirPlay is on: the TV gets this one too
     var url = ts.url;
     this.airUrl = url; // AirPlay of a recording: the recording itself (fMP4 HLS from the add-on)
-    if (window.Hls && window.Hls.isSupported() && !NS.iosNative(v)) {
+    if (window.Hls && window.Hls.isSupported() && !NS.iosNative(v) && !this.airNative) {
       // live on an iPhone (and "Gå till live"): near the end of the recording, as Safari's own player does; otherwise
       // the time it took to start, and every stall, would add up behind live
       var edge = !!(ts.ios && ts.edge);
@@ -2006,7 +2049,7 @@
         url = url + (url.indexOf('?') < 0 ? '?' : '&') + 'edge=1';
       } else if (at) this.pendingSeek = at;
       this.airUrl = url;
-      v.src = url;
+      v.src = this.airNative ? this.tvUrl(this.airList(url)) : url;
       this.playPromise();
     }
     var off = function () { v.removeEventListener('playing', off); self.freezeEl.classList.remove('on'); };
@@ -2765,6 +2808,7 @@
   /* ------------------------------------------------------------ mouse (Mac/PC browser) */
   Player.prototype.mouseUi = function () {
     var self = this, el = this.el;
+    this.airUi(h('button', { class: 'mbtn tair mac', 'aria-label': 'AirPlay', title: 'AirPlay', onclick: function (e) { e.stopPropagation(); self.airplay(); } }, [NS.icon('airplay')]));
     el.classList.add('mouse');
     var hideT = null;
     el.addEventListener('mousemove', function () {
@@ -2825,6 +2869,25 @@
     clearTimeout(this.seekFxT);
     this.seekFxT = setTimeout(function () { fx.classList.remove('on'); }, 600);
   };
+  /** The way to the TV, in every Safari: the phone, the iPad and the computer. */
+  Player.prototype.airUi = function (air) {
+    var self = this;
+    // AirPlay: iPhone Safari has no element fullscreen, so this must not depend on the fullscreen button.
+    // Always shown in Safari (the picker says itself when no Apple TV is found); dimmed while none is seen.
+    if (window.WebKitPlaybackTargetAvailabilityEvent) {
+      // a film on the phone plays in Norrsken's player: this button is the way to the TV, so say so
+      if (NS.touch && !this.live) { air.classList.add('tv'); air.appendChild(h('span', { text: 'Spela på tv' })); }
+      this.osd.appendChild(air);
+      this.video.addEventListener('webkitplaybacktargetavailabilitychanged', function (e) { air.classList.toggle('dim', e.availability !== 'available'); });
+      this.video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
+        var on = !!self.video.webkitCurrentPlaybackTargetIsWireless;
+        air.classList.toggle('on', on);
+        var vs = self.video.currentSrc || '';
+        NS.diag('AirPlay ' + (on ? 'på' : 'av') + ': motor ' + (self.hls ? 'hls.js' : self.mp ? 'mpegts' : self.kind || '?') + (self.airNative ? ', Safaris egen spelare' : '') + ', källa ' + (/^blob:/.test(vs) ? 'Media Source (bara ljud når tv:n)' : vs.replace(/\?.*$/, '').replace(/^https?:\/\/[^/]+/, '')) + (self.live ? ', live' : ', film'));
+        self.airState(on);
+      });
+    }
+  };
   Player.prototype.touchUi = function () {
     var self = this;
     var el = this.el;
@@ -2835,25 +2898,7 @@
       return b;
     };
     this.osd.appendChild(btn('tclose', 'back', function () { self.exit(); }, 'Stäng'));
-    // AirPlay: iPhone Safari has no element fullscreen, so this must not depend on the fullscreen button.
-    // Always shown in Safari (the picker says itself when no Apple TV is found); dimmed while none is seen.
-    if (window.WebKitPlaybackTargetAvailabilityEvent) {
-      var air = btn('tair', 'airplay', function () { self.airplay(); }, 'AirPlay');
-      // a film on the phone plays in Norrsken's player: this button is the way to the TV, so say so
-      if (NS.touch && !this.live) { air.classList.add('tv'); air.appendChild(h('span', { text: 'Spela på tv' })); }
-      this.osd.appendChild(air);
-      this.video.addEventListener('webkitplaybacktargetavailabilitychanged', function (e) { air.classList.toggle('dim', e.availability !== 'available'); });
-      this.video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', function () {
-        var on = !!self.video.webkitCurrentPlaybackTargetIsWireless;
-        air.classList.toggle('on', on);
-        var vs = self.video.currentSrc || '';
-        NS.diag('AirPlay ' + (on ? 'på' : 'av') + ': motor ' + (self.hls ? 'hls.js' : self.mp ? 'mpegts' : self.kind || '?') + (self.airNative ? ', Safaris egen spelare' : '') + ', källa ' + (/^blob:/.test(vs) ? 'Media Source (bara ljud når tv:n)' : vs.replace(/\?.*$/, '').replace(/^https?:\/\/[^/]+/, '')) + (self.live ? ', live' : ', film'));
-        if (on && !self.errShown) { clearTimeout(self.airT); clearTimeout(self.airOffT); if (self.airNeedsHls()) self.airLiveHls(); else if (!self.airNative && self.hls) self.airToNative(); } // also when AirPlay was started from the phone's control centre or Safari's own button
-        // "off" can come for a moment while the TV reloads the stream (a TV that is not an Apple TV): only go back to the
-        // phone when it is still off 8 s later – going back at once cut the TV off
-        else if (self.airNative) { clearTimeout(self.airOffT); self.airOffT = setTimeout(function () { if (self.airNative && !self.video.webkitCurrentPlaybackTargetIsWireless) self.airBack(); }, 8000); }
-      });
-    }
+    this.airUi(btn('tair', 'airplay', function () { self.airplay(); }, 'AirPlay'));
     if (!(el.requestFullscreen || el.webkitRequestFullscreen)) el.classList.add('nofs');
     else {
       this.osd.appendChild(btn('tfs', 'fs', function () {

@@ -72,6 +72,7 @@ input:focus, select:focus { border-color: var(--violett); }
 .prof { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .prof .av { width: 48px; height: 48px; border-radius: 12px; border: 0; flex: none; font: inherit; font-weight: 800; font-size: 20px; color: var(--natt); cursor: pointer; }
 .prof input[type=text] { flex: 1; min-width: 0; }
+.prof input.emo { flex: 0 0 52px; width: 52px; text-align: center; padding-left: 4px; padding-right: 4px; }
 .prof .kid { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; color: var(--frost); }
 .prof .lock { width: 40px; height: 40px; border-radius: 50%; border: 1.5px solid var(--skymning-2); background: transparent; color: var(--frost); font-size: 16px; cursor: pointer; flex: none; }
 .prof .lock.on { background: var(--is); color: var(--natt); border-color: var(--is); }
@@ -336,12 +337,15 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
       var row = document.createElement('div');
       row.className = 'prof';
       var av = document.createElement('button');
-      av.type = 'button'; av.className = 'av'; av.style.background = p.color; av.textContent = (p.name || '?').charAt(0).toUpperCase();
+      av.type = 'button'; av.className = 'av'; av.style.background = p.color; av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase();
       av.title = 'Byt färg';
       av.onclick = function () { p.color = COLORS[(COLORS.indexOf(p.color) + 1) % COLORS.length]; renderProfiles(); };
       var name = document.createElement('input');
       name.type = 'text'; name.value = p.name; name.maxLength = 24; name.placeholder = 'Namn';
-      name.oninput = function () { p.name = name.value; av.textContent = (p.name || '?').charAt(0).toUpperCase(); };
+      name.oninput = function () { p.name = name.value; av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase(); };
+      var emo = document.createElement('input');
+      emo.type = 'text'; emo.className = 'emo'; emo.value = p.emoji || ''; emo.maxLength = 40; emo.placeholder = '🙂'; emo.title = 'Emoji (lämna tomt för profilens ansikte)'; emo.setAttribute('aria-label', 'Emoji');
+      emo.oninput = function () { p.emoji = emo.value.trim(); av.textContent = p.emoji || (p.name || '?').charAt(0).toUpperCase(); };
       var kid = document.createElement('label');
       kid.className = 'kid';
       kid.innerHTML = '<span class="sw"><input type="checkbox"' + (p.kids ? ' checked' : '') + '><i></i></span>Barn';
@@ -363,7 +367,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
       rm.type = 'button'; rm.className = 'rm'; rm.textContent = '×'; rm.title = 'Ta bort profil';
       rm.disabled = profiles.length < 2;
       rm.onclick = function () { profiles.splice(i, 1); renderProfiles(); };
-      row.appendChild(av); row.appendChild(name); row.appendChild(kid); row.appendChild(lock); row.appendChild(rm);
+      row.appendChild(av); row.appendChild(name); row.appendChild(emo); row.appendChild(kid); row.appendChild(lock); row.appendChild(rm);
       box.appendChild(row);
     });
     $('addProf').disabled = profiles.length >= 8;
@@ -386,7 +390,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
       xtream: { server: $('xServer').value.trim(), username: $('xUser').value.trim(), password: $('xPass').value },
       m3u: { url: $('mUrl').value.trim(), epgUrl: $('mEpg').value.trim() },
       // the PIN is only sent when it was changed here; otherwise the server keeps the old one
-      profiles: profiles.filter(function (p) { return p.name.trim(); }).map(function (p) { var o = { id: p.id, name: p.name, color: p.color, kids: p.kids }; if (p.pin !== undefined) o.pin = p.pin; return o; }),
+      profiles: profiles.filter(function (p) { return p.name.trim(); }).map(function (p) { var o = { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: p.kids }; if (p.pin !== undefined) o.pin = p.pin; return o; }),
       options: {
         appName: $('appName').value.trim(), hideAdult: $('hideAdult').checked, cleanNames: $('cleanNames').checked,
         liveFormat: $('liveFormat').value, maxRes: $('maxRes').value, previews: $('previews').value, directPlay: $('directPlay').value, audioMode: $('audioMode').value, userAgent: $('ua').value.trim(),
@@ -567,7 +571,7 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
     $('tmdbKey').value = '';
     $('tmdbKey').dataset.saved = o.tmdbKey ? '1' : '';
     $('tmdbKey').placeholder = o.tmdbKey ? 'En nyckel är sparad – lämna tomt för att behålla den' : 'API-nyckel eller läsnyckel';
-    profiles = (cfg.profiles || []).map(function (p) { return { id: p.id, name: p.name, color: p.color, kids: p.kids, hasPin: p.hasPin }; });
+    profiles = (cfg.profiles || []).map(function (p) { return { id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: p.kids, hasPin: p.hasPin }; });
     renderProfiles();
     setSource(cfg.source || 'xtream');
   }

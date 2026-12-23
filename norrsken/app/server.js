@@ -508,7 +508,7 @@ function publicConfig() {
 
 /** Profiles as shown to devices: never the PIN itself. */
 function publicProfiles() {
-  return (store.config.profiles || []).map(p => ({ id: p.id, name: p.name, color: p.color, kids: !!p.kids, hasPin: !!p.pin }));
+  return (store.config.profiles || []).map(p => ({ id: p.id, name: p.name, color: p.color, emoji: p.emoji || '', kids: !!p.kids, hasPin: !!p.pin }));
 }
 
 /**
@@ -554,6 +554,10 @@ function checkPin(req, res) {
   return false;
 }
 
+/** One emoji (a flag, a joined family, a skin tone…) or nothing: what a profile may show as its picture. */
+const EMOJI = /^(?:\p{Regional_Indicator}{2}|\p{Extended_Pictographic}[\u{E0020}-\u{E007F}\p{Emoji_Modifier}\uFE0F]*(?:\u200D\p{Extended_Pictographic}[\p{Emoji_Modifier}\uFE0F]*)*)$/u;
+const cleanEmoji = (x) => { const e = String(x || '').trim(); return e.length <= 40 && EMOJI.test(e) ? e : ''; };
+
 function cleanProfiles(list) {
   const out = [];
   const used = new Set();
@@ -566,7 +570,7 @@ function cleanProfiles(list) {
     const old = (store.config.profiles || []).find(o => o.id === id) || {};
     let pin = p.pin === undefined || p.pin === null ? old.pin || '' : String(p.pin).replace(/\D/g, '').slice(0, 4);
     if (pin && pin.length !== 4) pin = '';
-    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', kids: !!p.kids, pin });
+    out.push({ id, name, color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : '#35d0a0', emoji: cleanEmoji(p.emoji === undefined ? old.emoji : p.emoji), kids: !!p.kids, pin });
     if (out.length >= 8) break;
   }
   return out.length ? out : [{ id: 'p1', name: 'Jag', color: '#35d0a0', kids: false }];
@@ -941,6 +945,18 @@ route('POST', '/api/state/:profile/recent', async (req, res, q, p) => {
   ok(res, { ok: true });
 });
 
+/* The profile's picture: an emoji, or '' for its own drawn face. Chosen on any screen, shown on all of them. */
+route('POST', '/api/profile/:id/emoji', async (req, res, q, p) => {
+  const b = await readBody(req);
+  const prof = (store.config.profiles || []).find(x => x.id === p.id);
+  if (!prof) return bad(res, 'Profilen finns inte', 404);
+  if (!pinOk(q, prof)) return bad(res, 'Profilen är låst', 401);
+  const e = cleanEmoji(b.emoji);
+  if (b.emoji && !e) return bad(res, 'Välj en enda emoji', 400);
+  prof.emoji = e;
+  store.saveConfig();
+  ok(res, { ok: true, emoji: e });
+});
 route('POST', '/api/profile/:id/unlock', async (req, res, q, p) => {
   const b = await readBody(req);
   const prof = (store.config.profiles || []).find(x => x.id === p.id);
@@ -1880,12 +1896,15 @@ route('GET', '/pause/:id/index.m3u8', async (req, res, q, p) => {
   try { send(res, 200, await tsbuf.playlist(s, ingressBase(req) + '/pause', { edge: q.get('edge') === '1' }), 'application/vnd.apple.mpegurl', { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }); } catch (e) { bad(res, e.message, 502); }
 });
 // AirPlay of live: an ordinary sliding live playlist of the newest pieces (see tsbuf.livePlaylist)
-route('GET', '/pause/:id/live.m3u8', (req, res, q, p) => {
+route('GET', '/pause/:id/live.m3u8', async (req, res, q, p) => {
   const s = tsbuf.get(p.id);
   if (!s) return bad(res, 'Inspelningen finns inte längre', 404);
   if (q.get('v')) tsbuf.seen(s, q.get('v'));
   const w = Math.max(6, Math.min(100000, parseInt(q.get('w'), 10) || 0)) || undefined;
-  const t = tsbuf.livePlaylist([s], ingressBase(req) + '/pause', w ? { window: w } : {});
+  const make = () => tsbuf.livePlaylist([s], ingressBase(req) + '/pause', w ? { window: w } : {});
+  let t = make();
+  // a channel changed while AirPlay is on: the TV asks before the first piece is there
+  for (const t0 = Date.now(); !t && !s.dead && !s.done && Date.now() - t0 < 30000; t = make()) await new Promise(r => setTimeout(r, 300));
   if (!t) return bad(res, 'Inspelningen kom inte igång', 503);
   send(res, 200, t, 'application/vnd.apple.mpegurl', { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
 });

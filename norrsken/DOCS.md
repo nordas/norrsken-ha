@@ -10,7 +10,7 @@ Adresserna gäller så länge Home Assistant har IP-adressen 192.168.85.51. Ge d
 ## Kom igång
 
 1. Öppna inställningarna i mobilen och fyll i uppgifterna från din IPTV-leverantör (Xtream Codes eller M3U-länk). Tryck *Testa anslutningen* och sedan *Spara och hämta utbudet*.
-2. Bocka ur kategorier du inte vill se och lägg upp profiler.
+2. Bocka ur kategorier du inte vill se och lägg upp profiler. Profilbilden kan vara en emoji: välj den här, eller i appen under profilbilden → **Välj emoji**.
 3. Lägg in tv-appens adress i Titan OS Partner Portal (DevView → Sandbox), para tv:n med koden i DevView-appen och starta Norrsken.
 
 ## Om något inte fungerar
@@ -40,6 +40,8 @@ Tryck på **Ladda ner** på en film eller ett avsnitt (eller **Ladda ner säsong
 **Samma kanal på flera enheter:** öppnar du en kanal som redan visas på en annan enhet delar de på en ström, så det fungerar även när kontot bara tillåter en ström åt gången. Spelar tv:n kanalen direkt från leverantören byter den över till servern, vilket ger ett kort uppehåll i bilden. Stänger du på den ena enheten fortsätter den andra. Väljer någon en **annan** kanal eller en film tar den över, och de andra får veta det. En längre paus kan inte spelas in medan en annan enhet tittar på samma kanal – bilden står still, och **Spela** fortsätter live.
 
 **Film och serier på iPhone/iPad** spelas i Norrskens egen spelare, som buffrar långt framåt. Vill du se på tv:n: tryck **Spela på tv** (AirPlay-knappen uppe till höger) – då byter filmen till Safaris spelare innan du väljer tv, så tv:n får bilden. Live-tv spelas i Safaris spelare från början och går via serverns minne (ungefär den senaste minuten) – **kanalen spelas inte in** och inget skrivs på Time Capsule. Trycker du **AirPlay** på live får tv:n samma live-ström. Pausar du längre än några sekunder börjar en pausinspelning, precis som på tv:n. En matchinspelning (Luleå) skickas till tv:n med hela inspelningen, så tv:ns egen fjärrkontroll kan pausa och spola ända till början. Vilken form tv:n klarar syns på testsidan `/airtest`, där det som spelas in just nu finns i tre former. Under **Min sida → Nedladdningar** kan du spela, spara filen på telefonen eller datorn, eller ta bort den.
+
+**AirPlay på iMac**: i Safari finns samma AirPlay-knapp uppe till höger i spelaren. Nästa avsnitt och byte av kanal följer med till tv:n.
 
 Leverantören ger bara en eller ett par anslutningar. Därför väntar en nedladdning tills ingen tittar, och den pausas (och börjar om från början) när du startar något annat eller en matchinspelning ska börja.
 

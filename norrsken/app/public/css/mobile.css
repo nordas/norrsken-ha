@@ -274,6 +274,11 @@ html.m .m-star.on { color: #ffc93c; }
 html.m .dialog { position: fixed; z-index: 200; align-items: flex-end; background: rgba(0,0,0,.6); }
 html.m .dialog .box { width: 100%; max-width: 560px; border-radius: 20px 20px 0 0; padding: 22px 18px calc(22px + env(safe-area-inset-bottom)); background: #1c1c20; }
 html.m .dialog h2 { font-size: 19px; }
+html.m .emo-grid { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; margin-top: 14px; padding: 2px; max-height: 44vh; -webkit-overflow-scrolling: touch; }
+html.m .emo { border-radius: 12px; }
+html.m .emo.on { box-shadow: inset 0 0 0 3px var(--accent, #4ff0b4); }
+html.m .emo-own { width: 100%; margin-top: 14px; height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 16px; }
+.m-me .m-prof-av { border: 0; padding: 0; cursor: pointer; }
 html.m .dialog p { font-size: 14px; }
 html.m .menu-list { gap: 4px; margin-top: 14px; }
 html.m .menu-list .btn { height: 52px; font-size: 16px; padding: 0 14px; border-radius: 12px; gap: 14px; }
@@ -717,7 +722,9 @@ html .player.touch .osd .lctl.tl .btn { flex: 1 1 0; max-width: 96px; }
   html.m .player.touch .osd .obtns .btn svg, .player.touch .osd .obtns .btn svg { width: 19px; height: 19px; font-size: 19px; }
   .player.touch .osd .ttl { left: 72px; }
   .player.touch .tclose { left: 20px; }
-  .player.touch .tair { right: 20px; }
+  .player.touch.nofs .tair { right: 20px; }
+  html.m .m-sport-btns { align-items: center; align-self: center; }
+  html.m .m-sport-btns .m-btn { height: 46px; flex: none; }
 }
 .player.touch .tmid .tbtn { font-size: 42px; }
 .player.touch .tmid .tplay { font-size: 64px; }

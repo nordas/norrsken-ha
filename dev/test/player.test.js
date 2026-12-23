@@ -219,3 +219,25 @@ test('live through the server that is gone there starts again at once, but not w
     }
   } finally { NS.api.post = real; }
 });
+
+test('AirPlay stays with a picture: HLS from the server is chosen, a short "off" is not the end, a real one is', () => {
+  const p = player();
+  Object.assign(p, { live: false, onTv: true, si: 0, sources: [{ kind: 'file', direct: true }, { kind: 'file' }, { kind: 'remux' }] });
+  p.airPick();
+  assert.equal(p.si, 2);
+  assert.equal(p.airList('/pause/ab/index.m3u8?v=77&edge=1'), '/pause/ab/live.m3u8?v=77');
+  assert.equal(p.airList('/rx/play.m3u8?t=1'), '/rx/play.m3u8?t=1');
+  const v = { webkitCurrentPlaybackTargetIsWireless: true };
+  let backs = 0;
+  Object.assign(p, { video: v, airNative: true, hls: null, kind: 'native', airBack() { backs++; } });
+  const run = [];
+  const old = ctx.setTimeout;
+  ctx.setTimeout = (f) => { run.push(f); return 1; };
+  try {
+    p.airState(false); run.pop()(); // on again by then
+    assert.deepEqual([backs, p.onTv], [0, true]);
+    v.webkitCurrentPlaybackTargetIsWireless = false;
+    p.airState(false); run.pop()();
+    assert.deepEqual([backs, p.onTv], [1, false]);
+  } finally { ctx.setTimeout = old; }
+});

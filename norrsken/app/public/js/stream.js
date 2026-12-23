@@ -150,7 +150,7 @@
     this.side = h('aside', { class: 'tv-sidebar', 'aria-label': 'Meny' });
     var sideItems = [{ id: 'search', label: 'Sök', icon: 'search' }].concat(TABS).concat([{ id: 'profile', label: p.name }]);
     sideItems.forEach(function (t) {
-      var kids = t.id === 'profile' ? [h('span', { class: 'av', style: 'background:' + (p.color || '#888'), text: String(p.name || '?').slice(0, 1).toUpperCase() }), h('span', { text: t.label })]
+      var kids = t.id === 'profile' ? [NS.avatar(p, 'span', 'av'), h('span', { text: t.label })]
         : [svgIcon(t.icon), h('span', { text: t.label })];
       var b = btn('tv-nav-item', kids, function () { self.navTo(t.id); }, { 'data-tab': t.id, 'data-zone': 'side' });
       self.side.appendChild(b);
@@ -180,7 +180,8 @@
     });
     this.airBtn = btn('icon-btn', svgIcon('airplay'), function () { self.airplay(); }, { id: 'airplay-btn', title: 'AirPlay och Cast', 'aria-label': 'AirPlay' });
     this.clockEl = h('span', { class: 'clock' });
-    var avatar = btn('avatar-btn', String(p.name || '?').slice(0, 1).toUpperCase(), function () { self.profileMenu(); }, { style: 'background:' + (p.color || '#888'), title: p.name || '', 'aria-label': 'Profil' });
+var avatar = this.avatarBtn = btn('avatar-btn pav', '', function () { self.profileMenu(); }, { style: 'background:' + (p.color || '#888'), title: p.name || '', 'aria-label': 'Profil' });
+    avatar.innerHTML = NS.avatarSvg(p);
     // the phone: a small mark and the page's name, as the phone apps do
     this.mTitle = h('span', { class: 'm-title', text: 'Hem' });
     var mBrand = btn('m-brand', [h('span', { class: 'm-mark', text: (appName.charAt(0) || 'N').toUpperCase() }), this.mTitle], function () { self.navTo('home'); }, { 'aria-label': appName });
@@ -859,6 +860,7 @@
     var kids = !!(NS.profile && NS.profile.kids);
     var items = [
       { label: 'Byt profil', icon: 'user', value: 'profiles' },
+      NS.canEmoji() ? { label: 'Välj emoji', icon: 'smile', value: 'emoji' } : null,
       kids ? null : { label: 'Favoritlag', icon: 'star', value: 'team' },
       { label: 'Tv-guide', icon: 'guide', value: 'guide' },
       NS.openDownloads ? { label: 'Nedladdningar', icon: 'download', value: 'downloads' } : null,
@@ -867,6 +869,7 @@
     ].filter(Boolean);
     NS.menu((NS.profile && NS.profile.name) || 'Profil', items).then(function (v) {
       if (v === 'profiles') NS.router.push(new NS.Profiles(NS.status.profiles, true));
+      else if (v === 'emoji') NS.pickEmoji(NS.profile).then(function (ch) { if (ch) [].forEach.call(self.el.querySelectorAll('.pav'), function (e) { e.innerHTML = NS.avatarSvg(NS.profile); }); });
       else if (v === 'guide') NS.router.push(new NS.Guide());
       else if (v === 'downloads') NS.openDownloads();
       else if (v === 'settings') NS.router.push(NS.touch && NS.MMe ? new NS.MMe() : new NS.Settings());

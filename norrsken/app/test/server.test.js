@@ -371,3 +371,17 @@ test('an M3U or guide link that fails never shows its account (status, log)', as
     assert.doesNotMatch(all, /Hemligt/, all.slice(0, 400));
   } finally { console.error = orig; }
 });
+
+test('a profile chooses its emoji: one emoji only, kept when the profiles are saved from a page that does not know it', async () => {
+  const set = (id, emoji) => post('/api/profile/' + id + '/emoji', { emoji });
+  const of = async (id) => (await get('/api/status')).json.profiles.find(p => p.id === id).emoji;
+  for (const e of ['🦊', '🇸🇪', '❤️', '👨‍👩‍👧', '👍🏽']) { assert.equal((await set('p1', e)).status, 200, e); assert.equal(await of('p1'), e); }
+  for (const e of ['<b>', 'abc', '🦊🦊', '🦊<']) assert.equal((await set('p1', e)).status, 400, e);
+  assert.equal(await of('p1'), '👍🏽');
+  assert.equal((await set('finns-inte', '🦊')).status, 404);
+  const st = (await get('/api/status')).json;
+  await post('/api/setup', { profiles: st.profiles.map(p => ({ id: p.id, name: p.name, color: p.color, kids: p.kids })) });
+  assert.equal(await of('p1'), '👍🏽');
+  assert.equal((await set('p1', '')).status, 200);
+  assert.equal(await of('p1'), '');
+});

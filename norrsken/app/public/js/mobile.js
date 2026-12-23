@@ -173,7 +173,7 @@
   function tabbar(active) {
     var p = NS.profile || { name: '?', color: '#888' };
     return h('nav', { class: 'm-tabbar' }, TABBAR.map(function (t) {
-      var lead = t.id === 'me' ? h('span', { class: 'm-tab-av', style: 'background:' + p.color, text: p.name.charAt(0).toUpperCase() }) : NS.icon(t.icon);
+      var lead = t.id === 'me' ? NS.avatar(p, 'span', 'm-tab-av') : NS.icon(t.icon);
       return h('button', { class: 'm-tab' + (t.id === active ? ' on' : ''), onclick: function () {
         if (t.id === active) { top0(); return; }
         if (t.id === 'search') { NS.router.push(new MSearch()); return; }
@@ -861,17 +861,20 @@
     var body = h('div', { class: 'm-body' });
     this.el.appendChild(body);
     this.el.appendChild(tabbar('me'));
-    body.appendChild(h('div', { class: 'm-me' }, [h('span', { class: 'm-prof-av big', style: 'background:' + p.color, text: p.name.charAt(0).toUpperCase() }), h('h2', { text: p.name })]));
+    var meAv = h('button', { class: 'm-prof-av big pav', 'aria-label': 'Välj emoji', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
+    var choose = function () { NS.pickEmoji(p).then(function (ch) { if (ch) [meAv, self.el.querySelector('.m-tab-av')].forEach(function (e) { if (e) e.innerHTML = NS.avatarSvg(p); }); }); };
+    body.appendChild(h('div', { class: 'm-me' }, [meAv, h('h2', { text: p.name })]));
     var list = h('div', { class: 'm-profiles' });
     ((NS.status && NS.status.profiles) || []).forEach(function (q) {
       if (q.id === p.id) return;
+      var av = NS.avatar(q, 'span', 'm-prof-av');
       list.appendChild(h('button', { class: 'm-prof', onclick: function () {
         (NS.pinNeeded(q, NS.profile) ? NS.askPin(q, NS.profile) : Promise.resolve(true)).then(function (okd) {
           if (!okd) return;
           NS.profile = q; NS.store.set('profile', q.id);
-          NS.loadState().then(function () { NS.router.reset(new MBrowse('home')); top0(); });
+          NS.enterProfile(av, self.el, function () { return new NS.Browse('home'); }).then(top0);
         });
-      } }, [h('span', { class: 'm-prof-av', style: 'background:' + q.color, text: q.name.charAt(0).toUpperCase() }), h('span', { text: 'Byt till ' + q.name }), q.hasPin ? h('span', { class: 'm-lock' }, NS.icon('lock')) : null]));
+      } }, [av, h('span', { text: 'Byt till ' + q.name }), q.hasPin ? h('span', { class: 'm-lock' }, NS.icon('lock')) : null]));
     });
     if (list.childNodes.length) body.appendChild(list);
     // the profile's own choices (kept on the server, so the TV gets them too)
@@ -881,6 +884,7 @@
     NS.dl.refresh().then(paintDlV);
     var paintSet = function () { teamV.textContent = NS.teamNames(); subV.textContent = NS.pref('sub') ? NS.langName(NS.pref('sub')) : 'Av'; };
     body.appendChild(h('div', { class: 'm-sets' }, [
+      h('button', { class: 'm-set', onclick: function () { choose(); } }, [NS.icon('smile'), h('span', { text: 'Välj emoji' }), h('span', { class: 'm-set-v' }), NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('star'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickSubLang().then(function (ch) { if (ch) paintSet(); }); } }, [NS.icon('sub'), h('span', { text: 'Undertexter' }), subV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.router.push(new MDownloads()); } }, [NS.icon('download'), h('span', { text: 'Nedladdningar' }), dlV, NS.icon('right')])
