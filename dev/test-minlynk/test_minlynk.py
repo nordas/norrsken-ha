@@ -353,3 +353,27 @@ def test_names_for_what_the_2022_car_sends():
     got = inventory.inventory(s)
     rows = {r["name"]: r["value"] for g in got["groups"] for r in g["rows"]}
     assert got["other"] == [] and rows["Vikt"] == "1879 kg" and rows["Laddkontakt"] == "Typ 2" and rows["Positionen är"] == "osäker"
+
+def test_places_round_position_widen_and_cache(monkeypatch):
+    import app, route
+    asked = []
+    async def fake(s, method, url, **kw):
+        asked.append(kw["data"]["data"])
+        if len(asked) == 1:
+            return {"elements": []}
+        return {"elements": [{"lat": 67.2, "lon": 20.7, "tags": {"name": "Långt bort", "website": "javascript:alert(1)"}},
+                             {"lat": 67.14, "lon": 20.66, "tags": {"name": "Nära", "opening_hours": "24/7", "website": "https://exempel.se"}}]}
+    monkeypatch.setattr(route, "_json", fake)
+    app.PLACES.clear()
+    async def t(c, api, posts):
+        for bad in ("kind=x&lat=67&lon=20", "kind=fuel&lat=nan&lon=20", "kind=fuel&lat=95&lon=20", "kind=fuel"):
+            assert (await c.get("/api/places?" + bad)).status == 400
+        assert not asked
+        url = "/api/places?kind=fuel&lat=67.1342&lon=20.6598"
+        got = await (await c.get(url)).json()
+        assert [p["name"] for p in got] == ["Nära", "Långt bort"]
+        assert got[0]["hours"] == "24/7" and got[0]["web"] and got[1]["web"] is None
+        assert "around:10000,67.13,20.66)" in asked[0] and "around:50000" in asked[1] and "67.1342" not in "".join(asked)
+        await c.get(url)
+        assert len(asked) == 2
+    with_app(t)

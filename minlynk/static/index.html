@@ -52,10 +52,14 @@ h2{font-size:13px;text-transform:uppercase;margin:22px 0 9px;font-weight:700}
 input{accent-color:var(--acc)}.warn{color:#c9702b}.warn:empty{display:none}
 .card2{display:block;padding:16px}.card2 summary{display:flex;gap:18px;align-items:center;list-style:none;cursor:pointer}.card2 summary::-webkit-details-marker{display:none}.card2 summary i svg.i{width:24px;height:24px}.card2 summary .mut{display:block}.card2 em{margin-left:auto;font-style:normal;font-size:24px;color:var(--mut)}
 #map{padding:0}#mapbox{height:max(300px,calc(100vh - 480px));position:relative;z-index:0;background:var(--line)}
-:root[data-theme=dark] .leaflet-tile{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(.9) saturate(.4)}
+:root[data-theme=dark] .osm{filter:invert(1) hue-rotate(180deg) brightness(.75) contrast(.9) saturate(.4)}
 .leaflet-bottom{margin-bottom:11px}.leaflet-control-attribution{font-size:9px}
 .tools{position:absolute;right:14px;top:14px;z-index:500;display:grid;gap:8px}.tools button{width:37px;height:37px;padding:0;display:grid;place-items:center;font-size:24px;font-weight:300}.tools .zoom{display:grid;border:1px solid var(--line);border-radius:10px;overflow:hidden}.tools .zoom button{border:0;border-radius:0}.tools .zoom button+button{border-top:1px solid var(--line)}
 .sheet{position:relative;z-index:2;margin-top:-10px;border-radius:14px 14px 0 0;background:var(--bg);border-top:1px solid var(--line);padding:8px 15px 16px}
+.bas{position:absolute;right:60px;top:14px;z-index:600;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;display:grid;gap:2px;box-shadow:0 6px 20px #0004}.bas[hidden]{display:none}.bas button{border:0;background:none;text-align:left;padding:10px 14px;border-radius:8px}.bas .on{background:var(--acc);color:var(--on)}
+.kinds{display:flex;gap:8px;overflow-x:auto;margin:12px -15px 0;padding:0 15px 2px;scrollbar-width:none}.kinds::-webkit-scrollbar{display:none}.kinds button{flex:none;border-radius:18px;padding:8px 14px;font-size:14px}.kinds .on{background:var(--acc);color:var(--on);border-color:transparent}
+.again{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;z-index:500;border-radius:18px;padding:8px 16px;font-size:14px;box-shadow:0 4px 14px #0004}.big #mapbox{height:calc(100vh - 270px - var(--st) - var(--sb))}
+.spot{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:12px 0}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--fg)}.leaflet-popup-content{font:14px/1.45 inherit}.leaflet-popup-content a{color:var(--el);display:block;margin-top:6px}
 .grip{width:34px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}.sheet h3{margin:0;font-size:18px}
 .search{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:0 12px;margin-top:12px;background:var(--card);color:var(--mut)}.search input{flex:1;min-width:0;border:0;background:none;padding:11px 0}
 .parked{display:flex;gap:10px;margin:16px -15px 0;padding:14px 15px 0;border-top:1px solid var(--line)}
@@ -228,20 +232,28 @@ let map,layer,near=[],nearAt=null;
 const gmaps=q=>open('https://www.google.com/maps/'+q,'_blank','noreferrer');
 const load=u=>new Promise((ok,no)=>{const s=el('script');s.src=u;s.onload=ok;s.onerror=no;document.head.append(s)});
 // Skarp vektorkarta. Går den inte att visa används OpenStreetMaps vanliga bilder.
-let base,wanted;
-async function basemap(){const dark=document.documentElement.dataset.theme==='dark',style='https://tiles.openfreemap.org/styles/'+(dark?'dark':'liberty');if(wanted===style)return;wanted=style;
- const plain=()=>{if(wanted!==style)return;base?.remove();base=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map)};
+let base,wanted,bas='karta';try{bas=localStorage.getItem('bas')||bas}catch(e){}
+const ESRI='https://server.arcgisonline.com/ArcGIS/rest/services/',BAS={karta:'Karta',satellit:'Satellit',hybrid:'Satellit med namn',terrang:'Terräng'};
+const tiles=(u,o)=>L.tileLayer(u,{maxZoom:19,...o});
+// Esri saknar närbilder på vissa platser. Då förstoras närmast grövre bild i stället för att lämna hål.
+const sat=()=>{const t=tiles(ESRI+'World_Imagery/MapServer/tile/{z}/{y}/{x}?blankTile=false',{maxNativeZoom:18,attribution:'© Esri, Maxar, Earthstar Geographics'});let bad=0;
+ t.on('tileerror',e=>{if(e.coords.z===t.options.maxNativeZoom&&e.coords.z>14&&++bad>2){bad=0;t.options.maxNativeZoom--;setTimeout(()=>t.redraw())}});return t};
+async function basemap(){if(!BAS[bas])bas='karta';const dark=document.documentElement.dataset.theme==='dark',style=bas==='karta'?'https://tiles.openfreemap.org/styles/'+(dark?'dark':'liberty'):bas;if(wanted===style)return;wanted=style;
+ const put=l=>{if(wanted!==style)return;base?.remove();base=l.addTo(map)};
+ if(bas==='satellit')return put(sat());
+ if(bas==='hybrid')return put(L.layerGroup([sat(),tiles(ESRI+'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:17}),tiles(ESRI+'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:17})]));
+ if(bas==='terrang')return put(tiles('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',{maxNativeZoom:17,attribution:'© OpenStreetMap, SRTM, OpenTopoMap (CC-BY-SA)'}));
  try{if(!window.maplibregl){const c=el('link');c.rel='stylesheet';c.href='vendor/maplibre-gl.css';document.head.append(c);await load('vendor/maplibre-gl.js')}if(!L.maplibreGL)await load('vendor/leaflet-maplibre-gl.js');
-  const r=await fetch(style);if(!r.ok)throw 0;const j=await r.json();if(wanted!==style)return;base?.remove();
-  base=L.maplibreGL({style:j,attributionControl:false}).addTo(map);if(!map._credit){map._credit=1;map.attributionControl.addAttribution('OpenFreeMap © OpenMapTiles © OpenStreetMap')}}catch(e){plain()}}
-$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Satellitbild i Google Maps"></button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div></div><div class="sheet"><div class="grip"></div><h3>Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste laddare</b><span class="mut" id="nearsub">Söker…</span></div><button class="wide" id="gch">Sök laddare i Google Maps</button><div class="row mut" id="facrow" hidden>Räckvidd <input type="number" id="fac" value="80" min="50" max="110" style="width:70px"> % av bilens siffra · <button class="link" id="locate">Hämta ny position</button></div><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
+  const r=await fetch(style);if(!r.ok)throw 0;const j=await r.json(),v=L.maplibreGL({style:j,attributionControl:false});v.getAttribution=()=>'OpenFreeMap © OpenMapTiles © OpenStreetMap';put(v)}
+ catch(e){put(tiles('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{className:'osm',attribution:'© OpenStreetMap'}))}}
+$('map').innerHTML='<div style="position:relative"><div id="mapbox"></div><div class="tools"><button id="me" data-i="target" aria-label="Visa bilen"></button><button id="lay" data-i="layers" aria-label="Välj karta" aria-expanded="false"></button><button id="big" aria-label="Större karta">⤢</button><div class="zoom"><button id="zin" aria-label="Zooma in">+</button><button id="zout" aria-label="Zooma ut">−</button></div></div><div class="bas" id="bas" hidden></div><button class="again" id="again" hidden>Sök i området</button></div><div class="sheet"><div class="grip"></div><h3>Utforska</h3><div class="kinds" id="kinds"></div><div class="mut" id="found" style="margin-top:8px"></div><div id="spots"></div><button class="link" id="more" hidden>Visa fler</button><div style="height:18px"></div><h3>Planera resa</h3><div class="search"><i data-i="search"></i><input id="to" placeholder="Sök adress, laddstation, resmål..." enterkeyhint="search"></div><div class="parked"><i data-i="pin"></i><div><div id="parked">Ingen position än</div><div class="mut" id="pinfo"></div></div></div><div class="two"><button id="find"><i data-i="chargeplug"></i>Hitta laddare</button><button id="plan"><i data-i="route"></i>Ruttplanering</button><button data-cmd="find"><i data-i="light"></i>Tuta och blinka</button><button id="walk"><i data-i="pin"></i>Gå till bilen</button></div><div class="near"><b id="near">Närmaste laddare</b><span class="mut" id="nearsub">Söker…</span></div><button class="wide" id="gch">Sök laddare i Google Maps</button><div class="row mut" id="facrow" hidden>Räckvidd <input type="number" id="fac" value="80" min="50" max="110" style="width:70px"> % av bilens siffra · <button class="link" id="locate">Hämta ny position</button></div><div id="route" class="list"></div><div id="chargers" class="list"></div></div>';
 $('map').querySelectorAll('[data-i]').forEach(e=>setIcon(e,e.dataset.i));$('mapt').remove();
 const pos=()=>S.location?.vehicleLocation?.coordinates;
 function drawCar(){const p=pos(),l=S.location?.vehicleLocation,b=S.charge?.batteryState||{};
  $('parked').textContent=l?'Parkerad på '+(l.longAddress||'okänd adress'):'Ingen position än';
  $('pinfo').textContent='Avläst '+(when(S._at)||'–')+' • '+(b.remainingRange??'–')+' km elräckvidd';
  if(!$('map').classList.contains('on')||!window.L)return;
- if(!map){map=L.map('mapbox',{zoomControl:false}).setView([67.13,20.66],13);map.setMaxZoom(19);layer=L.layerGroup().addTo(map);map.attributionControl.setPrefix(false)}
+ if(!map){map=L.map('mapbox',{zoomControl:false}).setView([67.13,20.66],13);map.setMaxZoom(19);layer=L.layerGroup().addTo(map);map.attributionControl.setPrefix(false);map.on('dragend',()=>{$('again').hidden=!kind}).on('click',()=>menu(false))}
  basemap();map.invalidateSize();const first=!layer.getLayers().length;layer.clearLayers();
  if(p?.latitude!=null){L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'pin',html:'<span>'+icon('car')+'</span>',iconSize:[36,36],iconAnchor:[18,40]})}).addTo(layer);
   L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'chip',html:'<b>●</b>'+((get('home')||'')&&l?.longAddress?.toLowerCase().includes(get('home').toLowerCase())?'Hemma • ':'')+'Lynk &amp; Co 01',iconSize:null,iconAnchor:[-30,12]})}).addTo(layer);if(first)map.setView([p.latitude,p.longitude],16)}
@@ -262,7 +274,27 @@ $('plan').onclick=plan;$('to').onkeydown=e=>{if(e.key==='Enter')plan()};
 $('locate').onclick=run(async()=>{await api('locate','POST',{});await new Promise(r=>setTimeout(r,15000));await status()});
 $('me').onclick=()=>{const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16)};
 $('walk').onclick=()=>{const p=pos();if(p?.latitude!=null)gmaps('dir/?api=1&travelmode=walking&destination='+p.latitude+','+p.longitude);else say('Ingen position än',2500)};
-$('lay').onclick=()=>{const p=pos();if(p?.latitude==null)return say('Ingen position än',2500);gmaps('@?api=1&map_action=map&basemap=satellite&zoom=18&center='+p.latitude+','+p.longitude)};$('zin').onclick=()=>map?.zoomIn();$('zout').onclick=()=>map?.zoomOut();
+$('bas').replaceChildren(...Object.entries(BAS).map(([k,n])=>{const b=el('button',n);b.classList.toggle('on',k===bas);b.onclick=()=>{bas=k;try{localStorage.setItem('bas',k)}catch(e){}[...$('bas').children].forEach(x=>x.classList.toggle('on',x===b));menu(false);if(map)basemap()};return b}));
+function menu(on){$('bas').hidden=!on;$('lay').setAttribute('aria-expanded',on)}$('lay').onclick=()=>menu($('bas').hidden);
+$('big').onclick=()=>{$('map').classList.toggle('big');map?.invalidateSize()};
+// Utforska: platser runt kartans mitt
+const KIND={charging_station:'Laddare',fuel:'Bensin',food:'Mat',cafe:'Kafé',shop:'Mataffär',parking:'Parkering',toilets:'Toalett',hotel:'Hotell',sight:'Sevärt'};let kind=null,spots=[],pins;
+function card(p){const d=el('div'),b=el('b',p.name);d.append(b);[p.kw&&'Upp till '+p.kw+' kW',p.hours&&'Öppet: '+p.hours,p.phone].filter(Boolean).forEach(x=>d.append(el('div',x)));
+ const a=place(p);a.textContent='Vägbeskrivning';d.append(a);if(p.web){const w=el('a','Webbplats');w.href=p.web;w.target='_blank';w.rel='noreferrer';d.append(w)}return d}
+function list(n){$('spots').replaceChildren(...spots.slice(0,n).map(p=>{const b=el('button',p.name,'spot');b.append(el('span',' • '+p.km.toLocaleString('sv-SE')+' km'+(p.kw?' • '+p.kw+' kW':''),'mut'));b.onclick=()=>{scrollTo({top:0,behavior:'smooth'});map.setView([p.lat,p.lon],Math.max(map.getZoom(),16));p.pin.openPopup()};return b}));$('more').hidden=spots.length<=n}
+$('more').onclick=()=>list(spots.length);
+const chips=()=>[...$('kinds').children].forEach(x=>x.classList.toggle('on',x.dataset.k===kind));
+const clear=()=>{kind=null;spots=[];pins?.clearLayers();$('found').textContent='';$('again').hidden=true;list(0);chips()};
+const explore=run(async()=>{if(!map)throw Error('Kartan är inte laddad');const k=kind,c=map.getCenter().wrap();$('again').hidden=true;$('found').textContent='Söker…';let got;
+ try{got=await api('places?kind='+k+'&lat='+c.lat.toFixed(4)+'&lon='+c.lng.toFixed(4))}catch(e){if(kind===k)$('found').textContent=e.message;throw e}
+ if(kind!==k)return;spots=got;pins??=L.layerGroup().addTo(map);pins.clearLayers();
+ spots.forEach(p=>{const d=el('div',p.name);p.pin=L.marker([p.lat,p.lon],{icon:L.divIcon({className:'chip',html:d.innerHTML,iconSize:null})}).bindPopup(card(p)).addTo(pins)});
+ $('found').textContent=spots.length?spots.length+' träffar, närmast kartans mitt först.':'Inget hittades inom 5 mil.';list(6);
+ if(spots.length)map.fitBounds(L.latLngBounds([c,...spots.slice(0,6).map(p=>[p.lat,p.lon])]),{padding:[50,50],maxZoom:16});
+});
+$('again').onclick=explore;
+$('kinds').replaceChildren(...Object.entries(KIND).map(([k,n])=>{const b=el('button',n);b.dataset.k=k;b.onclick=e=>{if(kind===k)return clear();kind=k;chips();explore(e)};return b}));
+$('zin').onclick=()=>map?.zoomIn();$('zout').onclick=()=>map?.zoomOut();
 // flikar
 const T={home:['LYNK&CO',''],heat:['Klimat & Schema','Lynk & Co 01 • Plug-in Hybrid'],map:['Karta','Lynk & Co 01'],info:['Bil & Status','Lynk & Co 01 • Plug-in Hybrid'],set:['Profil','']};
 let cur='home';

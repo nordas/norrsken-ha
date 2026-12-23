@@ -76,9 +76,21 @@ def label(t):
     street = " ".join(filter(None, (t.get("addr:street"), t.get("addr:housenumber"))))
     return t.get("name") or t.get("brand") or t.get("operator") or t.get("network") or street or None
 
-async def pois(s, amenity, points, radius, digits=4):
+# Det som går att utforska på kartan: OpenStreetMaps märkning, i ordning efter knapparna i appen
+KINDS = {"charging_station": '"amenity"="charging_station"', "fuel": '"amenity"="fuel"',
+         "food": '"amenity"~"^(restaurant|fast_food)$"', "cafe": '"amenity"="cafe"',
+         "shop": '"shop"~"^(supermarket|convenience)$"', "parking": '"amenity"="parking"["access"!="private"]',
+         "toilets": '"amenity"="toilets"', "hotel": '"tourism"~"^(hotel|motel|hostel|guest_house)$"',
+         "sight": '"tourism"~"^(attraction|viewpoint|museum)$"'}
+UNNAMED = {"charging_station": "Laddstation", "parking": "Parkering", "toilets": "Toalett", "sight": "Sevärdhet"}
+
+def web_link(t):
+    url = t.get("website") or t.get("contact:website") or ""
+    return url if re.match(r"https?://", url) else None
+
+async def pois(s, kind, points, radius, digits=4):
     coords = ",".join(f"{a:.{digits}f},{b:.{digits}f}" for a, b in points)
-    q = f'[out:json][timeout:30];nwr["amenity"="{amenity}"](around:{radius},{coords});out center 200;'
+    q = f'[out:json][timeout:30];nwr[{KINDS[kind]}](around:{radius},{coords});out center 200;'
     for i, url in enumerate(OVERPASS):
         try:
             data = await _json(s, "POST", url, data={"data": q})
@@ -90,9 +102,10 @@ async def pois(s, amenity, points, radius, digits=4):
     for e in data.get("elements", []):
         c = e.get("center", e)
         t = e.get("tags", {})
-        if amenity == "charging_station" and not type2(t):
+        if kind == "charging_station" and not type2(t):
             continue
-        out.append({"name": label(t) or ("Laddstation" if amenity == "charging_station" else "Okänd"), "lat": c["lat"], "lon": c["lon"], "kw": power(t)})
+        out.append({"name": label(t) or UNNAMED.get(kind, "Okänd"), "lat": c["lat"], "lon": c["lon"], "kw": power(t),
+                    "hours": t.get("opening_hours"), "phone": t.get("phone") or t.get("contact:phone"), "web": web_link(t)})
     return out
 
 async def plan(s, start, dest_text, now_km, full_km):

@@ -243,6 +243,34 @@ async def chargers(r):
         c["km"] = round(route.km(here, (c["lat"], c["lon"])), 1)
     return web.json_response(sorted(found, key=lambda c: c["km"])[:15])
 
+PLACES = {}  # sökningar i minnet: (sort, punkt) -> (tid, träffar)
+
+async def places(r):
+    """Platser runt kartans mitt. Punkten avrundas till ungefär en kilometer innan den skickas."""
+    kind = r.query.get("kind")
+    try:
+        here = (float(r.query["lat"]), float(r.query["lon"]))
+    except (KeyError, ValueError):
+        here = (999, 999)
+    if kind not in route.KINDS or not (abs(here[0]) <= 90 and abs(here[1]) <= 180):
+        return web.json_response({"error": "Ogiltig sökning"}, status=400)
+    spot = (round(here[0], 2), round(here[1], 2))
+    at, found = PLACES.get((kind, spot), (0, None))
+    if found is None or time.time() - at > 3600:
+        try:
+            # Glest mellan ställena i norr: sök längre bort när det är tomt i närheten
+            for radius in (10, 50):
+                found = await route.pois(r.app["http"], kind, [spot], radius * 1000, digits=2)
+                if found:
+                    break
+        except LookupError as e:
+            return web.json_response({"error": str(e)}, status=502)
+        if len(PLACES) > 100:
+            PLACES.clear()
+        PLACES[kind, spot] = (time.time(), found)
+    out = [{**p, "km": round(route.km(here, (p["lat"], p["lon"])), 1)} for p in found]
+    return web.json_response(sorted(out, key=lambda p: p["km"])[:40])
+
 def cancel_preheat(app):
     """Avbryter pågående förvärmning, även schemalagd, så att ett omförsök inte startar värmen igen."""
     for t in list(app["tasks"]):
@@ -434,7 +462,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers),
+                    web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
