@@ -2,9 +2,11 @@ import asyncio, logging, time
 from datetime import datetime, timezone
 from lynk.api import LynkCoAPI
 from lynk.legacy import Legacy
+import aiohttp
 import store
 
 OLD_WAIT = 20  # sekunder
+CLAIM_FOR = 600  # så länge räknas sessionen som vår innan den kontrolleras igen
 
 class NotLoggedIn(Exception):
     pass
@@ -21,6 +23,7 @@ class Car:
     def load(self):
         t = store.load("tokens.json", None)
         self.vin, self.api, self.old = None, None, None
+        self.claimed, self.known_lock = None, (0, None)
         if t:
             self.device = t["device"]
             self.api = LynkCoAPI(self.session, t["access"], t["refresh"], self.device, self._save)
@@ -49,17 +52,47 @@ class Car:
             if not self.vin:
                 raise RuntimeError("Lynk & Co lämnade inget chassinummer")
 
-    async def status(self, force_old=False):
+    async def _ready(self, force=False):
+        """Ett kommando ska inte vänta på en ny kontroll av sessionen när den nyss var vår."""
+        if not force and self.vin and self.claimed is not None and time.monotonic() - self.claimed < CLAIM_FOR:
+            return
         async with self.lock:
             await self._claim()
-            calls = {"charge": self.api.get_charge_state, "climate": self.api.get_climate_state,
-                     "fuel": self.api.get_fuel_state, "doors": self.api.get_doors_windows,
-                     "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
-                     "location": self.api.get_location}
-            *res, old = await asyncio.gather(*(f(self.vin) for f in calls.values()), self._old(force_old), return_exceptions=True)
+            self.claimed = time.monotonic()
+
+    async def _call(self, f):
+        """Kör anropet direkt. Har en annan enhet tagit sessionen tas den tillbaka och anropet görs om en gång."""
+        await self._ready()
+        try:
+            return await f()
+        except aiohttp.ClientResponseError as e:
+            if e.status not in (401, 403):
+                raise
+        await self._ready(force=True)
+        return await f()
+
+    def lock_seen(self, status):
+        """Låsets läge har lästs separat. Spara det, så att en äldre avläsning som är på väg in inte skriver över det."""
+        self.known_lock = (time.monotonic(), status)
+        s = store.load("last.json", {})
+        if s:
+            s["vehicle"] = {**(s.get("vehicle") or {}), "centralLock": {**((s.get("vehicle") or {}).get("centralLock") or {}), "status": status}}
+            store.save("last.json", s)
+        return s
+
+    async def status(self, force_old=False):
+        began = time.monotonic()
+        await self._ready(force=True)
+        calls = {"charge": self.api.get_charge_state, "climate": self.api.get_climate_state,
+                 "fuel": self.api.get_fuel_state, "doors": self.api.get_doors_windows,
+                 "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
+                 "location": self.api.get_location}
+        *res, old = await asyncio.gather(*(f(self.vin) for f in calls.values()), self._old(force_old), return_exceptions=True)
         if all(isinstance(v, Exception) for v in res):
             raise res[0]
         s = {k: (None if isinstance(v, Exception) else v) for k, v in zip(calls, res)}
+        if self.known_lock[0] > began and isinstance(s["vehicle"], dict):
+            s["vehicle"] = {**s["vehicle"], "centralLock": {**(s["vehicle"].get("centralLock") or {}), "status": self.known_lock[1]}}
         s["_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         s["old"] = old if isinstance(old, dict) else None
         s["_old_error"] = self.old.error if self.old else None
@@ -83,24 +116,16 @@ class Car:
 
     async def old_command(self, name, *args):
         """Kommando via Lynks äldre tjänst (förvärmning med tid och nivå, motorstart)."""
-        async with self.lock:
-            await self._claim()
-            await getattr(self.old, name)(self.vin, *args)
+        await self._call(lambda: getattr(self.old, name)(self.vin, *args))
 
     async def locate(self):
-        async with self.lock:
-            await self._claim()
-            await self.api.request_location(self.vin)
+        await self._call(lambda: self.api.request_location(self.vin))
 
     async def set_limit(self, percent, wait=30):
         """Skickar laddgränsen och läser tillbaka den. Returnerar värdet bilen rapporterar."""
-        async with self.lock:
-            await self._claim()
-            await self.api.set_charge_limit(self.vin, percent)
+        await self._call(lambda: self.api.set_charge_limit(self.vin, percent))
         await asyncio.sleep(wait)
-        async with self.lock:
-            await self._claim()
-            state = await self.api.get_charge_state(self.vin)
+        state = await self._call(lambda: self.api.get_charge_state(self.vin))
         return ((state.get("batteryState") or {}).get("chargeLimit") or {}).get("value")
 
     async def heat(self, on, zones):
@@ -108,29 +133,19 @@ class Car:
         await self.command("start_heaters" if on else "stop_heaters", [z.upper() for z in zones])
 
     async def command(self, name, *args):
-        async with self.lock:
-            await self._claim()
-            await getattr(self.api, name)(self.vin, *args)
+        await self._call(lambda: getattr(self.api, name)(self.vin, *args))
 
     async def vehicle_data(self):
-        async with self.lock:
-            await self._claim()
-            return await self.api.get_vehicle_data(self.vin)
+        return await self._call(lambda: self.api.get_vehicle_data(self.vin))
 
     async def climate(self):
-        async with self.lock:
-            await self._claim()
-            return await self.api.get_climate_state(self.vin)
+        return await self._call(lambda: self.api.get_climate_state(self.vin))
 
     async def start(self, temp):
-        async with self.lock:
-            await self._claim()
-            await self.api.start_conditioning(self.vin, temp)
+        await self._call(lambda: self.api.start_conditioning(self.vin, temp))
 
     async def stop(self):
-        async with self.lock:
-            await self._claim()
-            await self.api.stop_conditioning(self.vin)
+        await self._call(lambda: self.api.stop_conditioning(self.vin))
 
 def is_active(climate):
     return str((climate or {}).get("status") or "").upper().startswith("ACTIVE")

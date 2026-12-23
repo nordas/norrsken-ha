@@ -132,7 +132,7 @@ async def main():
                               {"date": "2026-12-20", "odo": 61150, "fuel": .85, "liters": 35.7, "soc": .9}])
     _, base, _ = await fake_ha()
     async with aiohttp.ClientSession() as s:
-        app = minlynk.make_app(KEY, fake_car(old=True), HA(s, "t", base)); app["verify"] = 0
+        app = minlynk.make_app(KEY, fake_car(old=True), HA(s, "t", base)); app["pace"] = 0
         runner = web.AppRunner(app); await runner.setup()
         await web.TCPSite(runner, "127.0.0.1", 8420).start()
         await asyncio.Event().wait()

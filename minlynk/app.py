@@ -185,7 +185,7 @@ async def cmd(r):
         raise
 
 async def run_cmd(r, b):
-    action, car = b["action"], r.app["car"]
+    action, car, began = b["action"], r.app["car"], time.monotonic()
     if action not in NAMES:
         raise ValueError
     path, why = BLOCKED.get(action, ((), ""))
@@ -215,15 +215,39 @@ async def run_cmd(r, b):
             await car.command(name)
     result = {"ok": True, "confirmed": False}
     if action in ("lock", "unlock"):
-        want = "LOCKED" if action == "lock" else "UNLOCKED"
-        for _ in range(4):
-            await asyncio.sleep(r.app["verify"])
-            got = ((await car.vehicle_data()).get("centralLock") or {}).get("status")
-            if got == want:
-                result["confirmed"] = True
-                break
-    scheduler.note(f"{NAMES[action]}: " + ("bekräftad" if result["confirmed"] else "skickad, inte bekräftad"))
+        if (old := r.app["confirm"].get("task")):
+            old.cancel()
+        r.app["confirm"] = {"want": "LOCKED" if action == "lock" else "UNLOCKED", "state": "waiting"}
+        r.app["confirm"]["task"] = scheduler.spawn(r.app["ha"].tasks, confirm(r.app, action, r.app["confirm"], time.monotonic() - began))
+        result["pending"] = True
+    else:
+        scheduler.note(f"{NAMES[action]}: skickad")
     return web.json_response(result)
+
+# Tätt i början, sedan glesare. Tillsammans ungefär en och en halv minut.
+CONFIRM_STEPS = (1, 1.5, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15)
+
+async def confirm(app, action, job, sent):
+    """Läser låset tills bilen svarar. Kommandot är redan skickat, så ingen väntar på det här."""
+    began, car = time.monotonic(), app["car"]
+    for pause in CONFIRM_STEPS:
+        await asyncio.sleep(pause * app["pace"])
+        try:
+            got = ((await car.vehicle_data()).get("centralLock") or {}).get("status")
+        except Exception as e:
+            logging.warning("låsets läge: %s", type(e).__name__)
+            continue
+        if got == job["want"]:
+            job["state"] = "confirmed"
+            scheduler.note(f"{NAMES[action]}: bekräftad av bilen efter {time.monotonic() - began + sent:.0f} s (Lynk tog emot efter {sent:.0f} s)")
+            await app["ha"].publish(car.lock_seen(got))
+            return
+    job["state"] = "unconfirmed"
+    scheduler.note(f"{NAMES[action]}: skickad, men bilen har inte bekräftat")
+
+async def lock_state(r):
+    """Hur det går med det senaste låskommandot."""
+    return web.json_response({k: v for k, v in r.app["confirm"].items() if k != "task"})
 
 CHARGER_KM = 60
 
@@ -462,6 +486,8 @@ def buttons(app):
                     await stop(r)
                 else:
                     await run_cmd(r, {"action": {"las": "lock", "blinka": "flash"}[name]})
+                    if name == "las":
+                        await asyncio.wait({app["confirm"]["task"]})
                 await car.status()
             except Exception as e:
                 logging.warning("knapp %s: %s", name, type(e).__name__)
@@ -489,7 +515,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
-    app["verify"], app["supervisor"] = 8, SUPERVISOR
+    app["pace"], app["confirm"], app["supervisor"] = 1, {}, SUPERVISOR
     if car:
         app["car"] = car
     if ha:
@@ -504,7 +530,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 

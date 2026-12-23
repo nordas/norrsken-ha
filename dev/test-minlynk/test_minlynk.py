@@ -18,7 +18,7 @@ def with_app(test, old=False):
         runner, base, posts = await fake.fake_ha()
         async with aiohttp.ClientSession() as s:
             car = fake.fake_car(old)
-            app = minlynk.make_app(fake.KEY, car, hass.HA(s, "t", base)); app["verify"] = 0
+            app = minlynk.make_app(fake.KEY, car, hass.HA(s, "t", base)); app["pace"] = 0
             async with TestClient(TestServer(app), headers={"X-App-Key": fake.KEY}) as c:
                 c.app_car = car
                 await test(c, car.api, posts)
@@ -119,7 +119,9 @@ def test_published_to_home_assistant():
 def test_commands():
     async def t(c, api, posts):
         r = await (await c.post("/api/cmd", json={"action": "unlock"})).json()
-        assert r == {"ok": True, "confirmed": True}
+        assert r["ok"] and r["pending"]
+        await settle()
+        assert await (await c.get("/api/lock")).json() == {"want": "UNLOCKED", "state": "confirmed"}
         await c.post("/api/cmd", json={"action": "find"})
         assert api.calls == [("unlock_door",), ("flash_lights",), ("honk_horn",)]
         assert (await c.post("/api/cmd", json={"action": "nej"})).status == 400
@@ -442,4 +444,53 @@ def test_log_says_when_car_ignores_temperature():
         assert await scheduler.preheat(c.app_car, 25, wait=0)
         texts = [x["text"] for x in store.load("log.json", [])]
         assert any("tog inte emot 25" in x and "21 °C" in x for x in texts)
+    with_app(t)
+
+def test_lock_answers_at_once_and_does_not_wait_for_status(monkeypatch):
+    async def t(c, api, posts):
+        await c.get("/api/status")
+        gate, asked = asyncio.Event(), []
+        real = api.get_vehicle_data
+        async def slow(vin):
+            asked.append(1)
+            before = {"centralLock": {"status": "LOCKED"}}
+            if len(asked) == 1:  # avläsningen som redan pågår har det gamla läget
+                await gate.wait()
+                return before
+            return await real(vin) if len(asked) > 4 else before
+        api.get_vehicle_data = slow
+        reading = asyncio.create_task(c.get("/api/status"))
+        await asyncio.sleep(.05)
+        r = await asyncio.wait_for(c.post("/api/cmd", json={"action": "unlock"}), 2)
+        assert (await r.json())["pending"]
+        await settle()
+        assert (await (await c.get("/api/lock")).json())["state"] == "confirmed"
+        gate.set()
+        s = await (await reading).json()
+        assert s["vehicle"]["centralLock"]["status"] == "UNLOCKED"  # den gamla avläsningen vinner inte
+        assert [b for p, b in posts if p == "states/binary_sensor.min_lynk_las"][-1]["state"] == "on"
+        assert any("bekräftad av bilen efter" in x["text"] for x in store.load("log.json", []))
+    with_app(t)
+
+def test_lock_not_confirmed_is_said():
+    async def t(c, api, posts):
+        api.unlock_door = lambda vin: asyncio.sleep(0)
+        await c.post("/api/cmd", json={"action": "unlock"})
+        await settle()
+        assert (await (await c.get("/api/lock")).json())["state"] == "unconfirmed"
+    with_app(t)
+
+def test_command_takes_session_back_once():
+    async def t(c, api, posts):
+        tries, claims = [], []
+        err = aiohttp.ClientResponseError(None, (), status=403)
+        async def flash(vin):
+            tries.append(1)
+            if len(tries) == 1: raise err
+        async def valid(): claims.append(1); return True
+        api.flash_lights, api.validate_session = flash, valid
+        assert (await c.post("/api/cmd", json={"action": "flash"})).status == 200
+        assert len(tries) == 2 and len(claims) == 2
+        await c.post("/api/cmd", json={"action": "flash"})
+        assert len(tries) == 3 and len(claims) == 2  # sessionen är nyss kontrollerad
     with_app(t)

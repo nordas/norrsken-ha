@@ -62,6 +62,7 @@ input{accent-color:var(--acc)}.warn{color:#c9702b}.warn:empty{display:none}
 .kinds{display:flex;gap:8px;overflow-x:auto;margin:12px -15px 0;padding:0 15px 2px;scrollbar-width:none}.kinds::-webkit-scrollbar{display:none}.kinds button{flex:none;border-radius:18px;padding:8px 14px;font-size:14px}.kinds .on{background:var(--acc);color:var(--on);border-color:transparent}
 .again{position:absolute;left:50%;transform:translateX(-50%);bottom:26px;z-index:500;border-radius:18px;padding:8px 16px;font-size:14px;box-shadow:0 4px 14px #0004}.big #mapbox{height:calc(100vh - 270px - var(--st) - var(--sb))}
 .spot{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:12px 0}.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--fg)}.leaflet-popup-content{font:14px/1.45 inherit}.leaflet-popup-content a{color:var(--el);display:block;margin-top:6px}
+@keyframes puls{50%{opacity:.35}}.wait{animation:puls 1.2s infinite}
 .grip{width:34px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}.sheet h3{margin:0;font-size:18px}
 .search{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:0 12px;margin-top:12px;background:var(--card);color:var(--mut)}.search input{flex:1;min-width:0;border:0;background:none;padding:11px 0}
 .parked{display:flex;gap:10px;margin:16px -15px 0;padding:14px 15px 0;border-top:1px solid var(--line)}
@@ -206,7 +207,7 @@ function draw(){
  $('soc').textContent=soc!=null?soc+'%':'–';$('fill').style.width=(soc||0)+'%';$('er').textContent=(b.remainingRange??'–')+' km';
  const street=loc?.longAddress?.split(',')[0],hm=(get('home')||'').toLowerCase();
  $('sub').textContent=[sv(lock),hm&&street?.toLowerCase().includes(hm)?'Hemma':street].filter(Boolean).join(' • ')||'Ingen status';$('subi').innerHTML=locked==null?'':icon(locked?'lock':'unlock');
- setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';$('lockb').setAttribute('aria-label',$('lockt').textContent);
+ setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';if(moving){$('lockt').textContent=moving.text;$('sub').textContent=moving.text}$('lockb').disabled=!!moving;$('lockb').classList.toggle('wait',!!moving);$('lockb').setAttribute('aria-label',$('lockt').textContent);
  $('stop').hidden=!isOn(cl);$('cabin').textContent=cl.interiorTemperature!=null?' • Kupén '+Math.round(cl.interiorTemperature)+'° '+(when(cl.updatedAt)||'nu'):'';
   abilities();setTemp(temp);const own=cl.isTargetTemperatureConfigurable===false;$('tnote').textContent=own?'Lynk uppger att din bil inte tar emot temperaturen'+(cl.targetTemperature!=null?', utan använder '+Math.round(cl.targetTemperature)+'° som är inställt i bilen':'')+'. Ditt val skickas ändå, och loggen visar om bilen ändrade sig.':'';
  $('engine').textContent=[cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':cl.engineStartingForLowBattery===true?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
@@ -322,7 +323,15 @@ function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classLis
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 // kommandon
 async function cmd(a){const x=a==='engine_start'?{minutes:+$('emin').value}:a==='climate_old'?{level:$('olev').value,minutes:+$('omin').value,extra:!$('obare').checked}:a.startsWith('heaters')?{zones:[...document.querySelectorAll('#zones input:checked')].map(c=>c.value)}:{};
- const r=await api('cmd','POST',{action:a,...x});say(r.confirmed?'Bekräftat av bilen':'Skickat, inte bekräftat av bilen',4000);if(a==='lock'||a==='unlock')await status()}
+ const lk=a==='lock'||a==='unlock';if(lk){moving={text:a==='lock'?'Låser…':'Låser upp…'};draw()}
+ let r;try{r=await api('cmd','POST',{action:a,...x})}catch(e){if(lk){moving=null;draw()}throw e}if(!r.pending)return say('Skickat till bilen',4000);await follow(a)}
+// Visar direkt vad som är på gång och byter läge när bilen har svarat
+let moving=null;
+async function follow(a){const mine=moving;say(mine.text+' Väntar på bilen.');
+ let r={state:'waiting'};const end=Date.now()+15e4;
+ while(r.state==='waiting'&&Date.now()<end){await new Promise(x=>setTimeout(x,1000));if(moving!==mine)return;try{r=await api('lock')}catch(e){}}
+ moving=null;if(r.state==='confirmed'){S.vehicle={...S.vehicle,centralLock:{...S.vehicle?.centralLock,status:r.want}};S._stale=false;draw();say(a==='lock'?'Bilen är låst':'Bilen är upplåst',4000)}
+ else{draw();say('Skickat, men bilen har inte bekräftat. Kontrollera bilen.',8000)}}
 document.querySelectorAll('[data-cmd]').forEach(x=>x.onclick=run(()=>{if(x.dataset.ask&&!confirm(x.dataset.ask)){say('');return}if(x.dataset.cmd==='find'&&!confirm('Tuta och blinka med bilen?'))return;return cmd(x.dataset.cmd)}));
 $('lockb').onclick=run(async()=>{const a=locked===true?'unlock':'lock';if(a==='unlock'&&!confirm('Låsa upp bilen?'))return;await cmd(a)});
 // klimat
