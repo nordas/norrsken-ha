@@ -89,6 +89,7 @@ nav button{flex:1;max-width:100px;border:0;background:none;color:var(--mut);font
 section.box{margin-top:13px}
 dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);padding:20px}dialog::backdrop{background:#0008}
 .days{display:flex;gap:4px;margin-top:12px}.days label{flex:1;text-align:center;font-size:12px}
+#pops{position:fixed;inset:0;z-index:1002;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;pointer-events:none}.pop{pointer-events:auto;width:min(300px,84vw);background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:20px;padding:22px 20px 18px;text-align:center;box-shadow:0 14px 50px #0007;animation:popin .18s ease-out}@keyframes popin{from{opacity:0;transform:scale(.94)}}.pop b{display:block;font-size:17px;margin-bottom:6px}.pop .mut{font-size:14px}.pop .mark{display:grid;place-items:center;width:52px;height:52px;margin:0 auto 12px;border-radius:50%;font-style:normal;font-size:26px;font-weight:700;color:#fff;background:#2f9e5f}.pop.bad .mark{background:#c9502b}.pop.sent .mark{background:var(--acc)}.pop.busy .mark{background:none;border:4px solid var(--line);border-top-color:var(--el);animation:spin .9s linear infinite}.pop button{margin-top:16px;width:100%}.pop.busy button{background:none;color:var(--mut);border-color:var(--line)}
 #msg{position:fixed;bottom:calc(var(--sb) + 84px);left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 36px);z-index:1001;display:flex;gap:9px;align-items:center;background:var(--fg);color:var(--bg);border-radius:18px;padding:9px 16px;font-size:14px;box-shadow:0 4px 16px #0004}#msg:empty{display:none}
 #msg.busy::before{content:"";width:14px;height:14px;flex:none;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
 #log div{padding:8px 0;border-bottom:1px solid var(--line)}#log div:last-child{border:0}
@@ -169,7 +170,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <div class="row">Temperatur <input type="number" id="jtemp" value="21" min="15" max="28" style="width:76px"> °C</div>
 <div id="jheat"><div class="row"><label><input type="checkbox" id="hw" value="steering_wheel"> Rattvärme</label><label><input type="checkbox" id="hs" value="seats"> Sätesvärme fram</label></div><div class="mut">Ratt- och sätesvärme är obekräftat på din modell.</div></div>
 <div class="row" style="justify-content:space-between"><button id="cancel">Avbryt</button><button id="jdel" hidden>Ta bort</button><button class="p" id="add">Spara</button></div></dialog>
-<div id="msg" role="status"></div>
+<div id="pops"></div><div id="msg" role="status"></div>
 <nav><button class="on" data-go="home" data-i="home">Hem</button><button data-go="heat" data-i="fan">Klimat</button><button data-go="map" data-i="pin">Karta</button><button data-go="info" data-i="car">Bil</button><button data-go="set" data-i="person" id="prof">Profil</button></nav>
 <template id="mapt"></template>
 <script>
@@ -306,23 +307,24 @@ const plan=run(async()=>{if(!$('to').value.trim()){$('to').focus();say('Skriv et
  if(!p.stops.length)o.append(el('div','Du når fram utan att tanka.'));
  p.stops.forEach(s=>o.append(el('div','Tanka före '+s.before_km+' km'),...(s.stations.length?s.stations.map(place):[el('div','Ingen mack hittad på sträckan.')])));
  o.append(el('div','Laddare vid målet'),...p.chargers.map(place))});
-const toCar=(to,name)=>run(async()=>{await api('car/route','POST',{to});say((name||to)+' är skickat. Titta på bilens skärm om det kom fram.',8000)})();
+const toCar=(to,name)=>order('Resmål till bilen',async()=>{await api('car/route','POST',{to});return ['sent',(name||to)+' är skickat och Lynk tog emot. Titta på bilens skärm om det kom fram.']});
 $('tocar').onclick=()=>{const to=$('to').value.trim();if(!to){$('to').focus();return say('Skriv ett resmål först',2500)}toCar(to)};
 // Scheman som bilen kör själv
-async function carSched(){const s=await api('car/schedules'),c=s.climate,h=s.charge,o=[...$('cso').options];
+let S_={};
+async function carSched(){const s=S_=await api('car/schedules'),c=s.climate,h=s.charge,o=[...$('cso').options];
  $('csx').hidden=!c;$('csi').textContent=c?'Skickat: '+[c.preCondition&&'kupé',c.batteryPreheating&&'batteri'].filter(Boolean).join(' och ')+' '+c.startTime+', '+o.find(x=>x.value===c.occurrence).text.toLowerCase()+'. '+(c.confirmed?'Lynk visar samma tid.':'Inte bekräftat av Lynk.'):'Inte provat på din bil än.';
  if(c){$('cst').value=c.startTime;$('cso').value=c.occurrence;$('csk').checked=c.preCondition;$('csb').checked=c.batteryPreheating}
  $('chx').hidden=!h;$('chi').textContent=h?'Skickat: '+h.cycleStartTime+'–'+h.cycleEndTime+(h.cycle?', varje dag':', en gång')+'. Lynk bekräftar inte laddschemat, så kontrollera första natten.':'Bilen laddar bara mellan tiderna. Inte provat på din bil än.';
  if(h){$('cht').value=h.cycleStartTime;$('che').value=h.cycleEndTime;$('chl').checked=h.useBatteryLimit;$('chc').checked=h.cycle}}
-const send=(path,f,text)=>run(async()=>{await api('car/'+path,'POST',f());await carSched();say(text,4000)});
-$('css').onclick=send('climate',()=>({time:$('cst').value,occurrence:$('cso').value,cabin:$('csk').checked,battery:$('csb').checked}),'Skickat till Lynk');
-$('csx').onclick=send('climate',()=>({on:false}),'Schemat är borttaget');
-$('chss').onclick=send('charge',()=>({start:$('cht').value,end:$('che').value,limit:$('chl').checked,cycle:$('chc').checked}),'Skickat till Lynk');
-$('chx').onclick=send('charge',()=>({on:false}),'Laddschemat är borttaget');
+const send=(path,f,title)=>()=>order(title,async()=>{await api('car/'+path,'POST',f());await carSched();const c=S_.climate;return path==='climate'&&c?.confirmed?['ok','Lynk visar samma tid.']:['sent','Lynk tog emot. Bilen svarar inte på om det är utfört.']});
+$('css').onclick=send('climate',()=>({time:$('cst').value,occurrence:$('cso').value,cabin:$('csk').checked,battery:$('csb').checked}),'Schema i bilen');
+$('csx').onclick=send('climate',()=>({on:false}),'Ta bort schemat i bilen');
+$('chss').onclick=send('charge',()=>({start:$('cht').value,end:$('che').value,limit:$('chl').checked,cycle:$('chc').checked}),'Laddschema i bilen');
+$('chx').onclick=send('charge',()=>({on:false}),'Ta bort laddschemat i bilen');
 $('plan').onclick=plan;$('to').onkeydown=e=>{if(e.key==='Enter')plan()};
 $('msetx').onclick=()=>$('mset').close();$('mset').onclick=e=>{if(e.target===$('mset'))$('mset').close()};
 $('fac').value=get('fac')||80;const facv=()=>$('facv').textContent=$('fac').value+' %';facv();$('fac').oninput=()=>{facv();put('fac',$('fac').value)};
-$('locate').onclick=run(async()=>{$('mset').close();await api('locate','POST',{});say('Bilen letar efter sin position…');await new Promise(r=>setTimeout(r,15000));await status();const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16);say('Positionen är hämtad',3000)});
+$('locate').onclick=()=>{$('mset').close();order('Hämta position',async p=>{await api('locate','POST',{});p.busy('Bilen letar efter sin position…');await new Promise(r=>setTimeout(r,15000));await status();const c=pos();if(c?.latitude==null)return ['bad','Bilen lämnade ingen position.'];map?.setView([c.latitude,c.longitude],16);return ['ok',$('parked').textContent+'.']})};
 $('me').onclick=()=>{const p=pos();if(map&&p?.latitude!=null)map.setView([p.latitude,p.longitude],16)};
 $('walk').onclick=()=>{const p=pos();if(p?.latitude!=null)gmaps('dir/?api=1&travelmode=walking&destination='+p.latitude+','+p.longitude);else say('Ingen position än',2500)};
 for(const box of ['bas','mbas'])$(box).replaceChildren(...Object.entries(BAS).map(([k,n])=>{const b=el('button',n);b.dataset.k=k;b.onclick=()=>{bas=k;put('bas',k);basOn();menu(false);if(map)basemap()};return b}));
@@ -366,28 +368,42 @@ function go(id){head(id);document.querySelectorAll('.tab').forEach(t=>t.classLis
 document.querySelectorAll('[data-go]').forEach(x=>x.onclick=e=>{e.stopPropagation();go(x.dataset.go)});head('home');
 $('trip').onclick=e=>{e.stopPropagation();go('map');$('triph').scrollIntoView();$('to').focus({preventScroll:true})};
 // kommandon
-async function cmd(a){const x=a==='engine_start'?{minutes:+$('emin').value}:a==='climate_old'?{level:$('olev').value,minutes:+$('omin').value,extra:!$('obare').checked}:a.startsWith('heaters')?{zones:[...document.querySelectorAll('#zones input:checked')].map(c=>c.value)}:{};
+// Varje kommando får en ruta mitt på skärmen: skickar, gick igenom eller varför inte
+function pop(title){const d=el('div',null,'pop'),i=el('i',null,'mark'),b=el('b',title),p=el('div','Skickar till bilen…','mut'),x=el('button','OK','p');d.setAttribute('role','status');d.append(i,b,p,x);x.onclick=()=>d.remove();$('pops').append(d);
+ const set=(state,text)=>{d.className='pop '+state;i.textContent={ok:'✓',bad:'✕',sent:'✓'}[state]||'';if(text)p.textContent=text;if(!d.isConnected)$('pops').append(d)};set('busy');
+ return {busy:x=>{if(d.isConnected)p.textContent=x},end:(state,text)=>{set(state,text);if(state!=='bad')setTimeout(()=>d.remove(),state==='ok'?4000:6000)}}}
+// f får rutan och returnerar [utfall, text]. ok = bekräftat av bilen, sent = Lynk tog emot men bilen svarar inte, bad = gick inte
+async function order(title,f){const p=pop(title);say('');try{p.end(...await f(p))}catch(e){p.end('bad',e.message)}jobs().catch(()=>{})}
+const TITLE={lock:'Lås bilen',unlock:'Lås upp bilen',flash:'Blinka',honk:'Tuta',find:'Tuta och blinka',charge_start:'Starta laddning',charge_stop:'Stoppa laddning',sunroof_open:'Öppna taklucka',sunroof_close:'Stäng taklucka',ventilate:'Vädra',windows_close:'Stäng rutor',heaters_on:'Värme i säten, ratt och ruta',heaters_off:'Stäng av extra värme',engine_start:'Starta motorn',engine_stop:'Stäng av motorn',climate_old:'Förvärmning med nivå och tid',climate_old_stop:'Stoppa förvärmning'};
+const cmd=a=>order(TITLE[a],async p=>{const x=a==='engine_start'?{minutes:+$('emin').value}:a==='climate_old'?{level:$('olev').value,minutes:+$('omin').value,extra:!$('obare').checked}:a.startsWith('heaters')?{zones:[...document.querySelectorAll('#zones input:checked')].map(c=>c.value)}:{};
  const lk=a==='lock'||a==='unlock';if(lk){moving={text:a==='lock'?'Låser…':'Låser upp…'};draw()}
- let r;try{r=await api('cmd','POST',{action:a,...x})}catch(e){if(lk){moving=null;draw()}throw e}if(!r.pending){const w=WATCH[a];if(w)watch(...w);return say('Skickat till bilen',4000)}await follow(a)}
+ let r;try{r=await api('cmd','POST',{action:a,...x})}catch(e){if(lk){moving=null;draw()}throw e}
+ p.busy('Lynk tog emot. Väntar på bilen…');if(r.pending)return follow(a);
+ const w=WATCH[a];if(!w)return ['sent','Lynk tog emot kommandot. Bilen svarar inte på om det är utfört.'];
+ const ok=await watch(w[0]);return ok?['ok',w[1]]:ok===null?['sent','Lynk tog emot kommandot.']:['bad','Lynk tog emot kommandot, men bilen har inte bytt läge. '+(w[2]?.()||'')]});
 // Läser av bilen några gånger efter ett kommando, så att sidan visar det nya läget av sig själv
-const charging=()=>S.charge?.batteryState?.status==='CHARGING',WATCH={charge_start:[charging],charge_stop:[()=>!charging()],climate_old:[()=>isOn(S.climate)],climate_old_stop:[()=>!isOn(S.climate)]};
+const charging=()=>S.charge?.batteryState?.status==='CHARGING',cable=()=>S.charge?.batteryState?.status==='DISCONNECTED'?'Laddkabeln är inte ansluten.':'',open_=()=>S.climate?.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Lås den och försök igen.':'';
+const WATCH={charge_start:[charging,'Bilen laddar.',cable],charge_stop:[()=>!charging(),'Bilen laddar inte.'],climate_old:[()=>isOn(S.climate),'Värmen är igång.',open_],climate_old_stop:[()=>!isOn(S.climate),'Värmen är av.']};
 let turn=0;
-async function watch(done){const mine=++turn;for(const s of [6,10,20,30,40]){await new Promise(x=>setTimeout(x,s*1000));if(mine!==turn)return;if(document.hidden)continue;try{S=await api('status');draw();fill();jobs()}catch(e){}if(done())return}}
+// true när läget stämmer, false när tiden gått ut, null när ett nyare kommando tagit över
+async function watch(done){const mine=++turn;for(const s of [4,6,8,12,20,30]){await new Promise(x=>setTimeout(x,s*1000));if(mine!==turn)return null;try{S=await api('status');draw();fill()}catch(e){continue}if(done())return true}return false}
 // Visar direkt vad som är på gång och byter läge när bilen har svarat
 let moving=null;
-async function follow(a){const mine=moving;say(mine.text+' Väntar på bilen.');
- let r={state:'waiting'};const end=Date.now()+15e4;
- while(r.state==='waiting'&&Date.now()<end){await new Promise(x=>setTimeout(x,1000));if(moving!==mine)return;try{r=await api('lock')}catch(e){}}
- moving=null;if(r.state==='confirmed'){S.vehicle={...S.vehicle,centralLock:{...S.vehicle?.centralLock,status:r.want}};S._stale=false;draw();say(a==='lock'?'Bilen är låst':'Bilen är upplåst',4000)}
- else{draw();say('Skickat, men bilen har inte bekräftat. Kontrollera bilen.',8000)}}
-document.querySelectorAll('[data-cmd]').forEach(x=>x.onclick=run(()=>{if(x.dataset.ask&&!confirm(x.dataset.ask)){say('');return}if(x.dataset.cmd==='find'&&!confirm('Tuta och blinka med bilen?'))return;return cmd(x.dataset.cmd)}));
-$('lockb').onclick=run(async()=>{const a=locked===true?'unlock':'lock';if(a==='unlock'&&!confirm('Låsa upp bilen?'))return;await cmd(a)});
+async function follow(a){const mine=moving;let r={state:'waiting'};const end=Date.now()+15e4;
+ while(r.state==='waiting'&&Date.now()<end){await new Promise(x=>setTimeout(x,1000));if(moving!==mine)return ['sent','Ett nyare kommando tog över.'];try{r=await api('lock')}catch(e){}}
+ moving=null;if(r.state==='confirmed'){S.vehicle={...S.vehicle,centralLock:{...S.vehicle?.centralLock,status:r.want}};S._stale=false;draw();return ['ok',a==='lock'?'Bilen är låst.':'Bilen är upplåst.']}
+ draw();return ['bad','Lynk tog emot kommandot, men bilen har inte bekräftat. Kontrollera bilen.']}
+document.querySelectorAll('[data-cmd]').forEach(x=>x.onclick=()=>{if(x.dataset.ask&&!confirm(x.dataset.ask))return;if(x.dataset.cmd==='find'&&!confirm('Tuta och blinka med bilen?'))return;cmd(x.dataset.cmd)});
+$('lockb').onclick=()=>{const a=locked===true?'unlock':'lock';if(a==='unlock'&&!confirm('Låsa upp bilen?'))return;cmd(a)};
 // klimat
 let temp=+(get('temp')||21);
 function setTemp(v){temp=Math.min(28,Math.max(15,v));put('temp',temp);$('t').textContent=temp+'°';$('startt').textContent='Värmer kupén till '+temp+'°'}setTemp(temp);
 $('less').onclick=()=>setTemp(temp-1);$('more').onclick=()=>setTemp(temp+1);
-$('start').onclick=run(async()=>{if(locked===false&&!confirm('Bilen är olåst och värmer då inte. Skicka ändå?')){say('');return}await api('start','POST',{temp});starting=true;$('stop').hidden=false;watch(()=>{const on=isOn(S.climate);if(on)starting=false;return on}).finally(()=>{starting=false;draw()});say('Skickat. Resultatet syns i loggen om ett par minuter.',5000)});
-$('stop').onclick=run(async()=>{await api('stop','POST',{});starting=false;turn++;watch(()=>!isOn(S.climate));$('stop').hidden=true;say('Förvärmningen stoppas',4000);await jobs()});
+$('start').onclick=()=>{const lock=locked===false;if(lock&&!confirm('Bilen är olåst och värmer då inte. Vill du låsa den och starta värmen?'))return;
+ order('Förvärmning '+temp+'°',async p=>{await api('start','POST',{temp,lock});turn++;starting=true;$('stop').hidden=false;try{let r={state:'waiting'};const end=Date.now()+42e4;
+  while(r.state==='waiting'&&starting&&Date.now()<end){await new Promise(x=>setTimeout(x,2000));r=await api('heat').catch(()=>r);if(r.state==='waiting'&&r.text)p.busy(r.text)}
+  if(!starting)return ['sent','Du stoppade värmen.'];S=await api('status').catch(()=>S);return [r.state==='ok'?'ok':'bad',r.state==='waiting'?'Bilen har inte svarat än.':r.text]}finally{starting=false;draw()}})};
+$('stop').onclick=()=>order('Stoppa förvärmning',async p=>{await api('stop','POST',{});starting=false;$('stop').hidden=true;p.busy('Lynk tog emot. Väntar på bilen…');const ok=await watch(()=>!isOn(S.climate));return ok===false?['bad','Lynk tog emot kommandot, men värmen är fortfarande på.']:['ok','Värmen är av.']});
 async function jobs(){const d=await api('jobs');
  $('jobs').replaceChildren(...d.jobs.map(j=>{const row=el('div',null,'job'),info=el('div'),k=(j.days||[]).join('');
   const name=j.date||(k==='01234'?'Vardagar':k==='56'?'Helger':k==='0123456'?'Varje dag':j.days.map(i=>D[i]).join(' '));
@@ -502,7 +518,7 @@ $('detx').onclick=()=>$('det').close();$('det').onclick=e=>{if(e.target===$('det
 // övrigt
 $('reload').onclick=run(async()=>{await status();await jobs()});
 $('lim').oninput=()=>$('limv').textContent=$('lim').value+' %';
-$('setlim').onclick=run(async()=>{$('limr').textContent='Skickar och kontrollerar, cirka 30 s…';const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %':'Inte bekräftat. Bilen visar '+(r.value??'ingen gräns')+'.';await jobs()});
+$('setlim').onclick=()=>order('Laddningsgräns '+$('lim').value+' %',async p=>{p.busy('Skickar och kontrollerar. Det tar ungefär 30 sekunder.');const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %':'Inte bekräftat. Bilen visar '+(r.value??'ingen gräns')+'.';return [r.ok?'ok':'bad',r.ok?'Bilen bekräftar '+r.value+' %.':'Lynk tog emot, men bilen visar '+(r.value!=null?r.value+' %':'ingen gräns')+'.']});
 async function photo(){const r=await fetch('api/photo',{headers:{'X-App-Key':mem}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
 $('pf').onchange=run(async()=>{const img=await createImageBitmap($('pf').files[0]),k=Math.min(1,1400/img.width),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('api/photo',{method:'POST',headers:{'X-App-Key':mem},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});

@@ -97,6 +97,37 @@ def redact(value: object, key: str = "") -> object:
     return value
 
 
+async def _reason(resp: aiohttp.ClientResponse) -> str:
+    """The API's own short explanation of an error, without the VIN or other long identifiers."""
+    try:
+        body = await resp.json(content_type=None)
+    except (aiohttp.ClientError, ValueError, TimeoutError):
+        return ""
+    found: list[str] = []
+
+    def walk(value: object, depth: int = 0) -> None:
+        if isinstance(value, dict) and depth < 4:
+            for key, item in value.items():
+                if isinstance(item, (dict, list)):
+                    walk(item, depth + 1)
+                elif isinstance(item, (str, int)) and key.lower() in REASON_KEYS and str(item) not in found:
+                    found.append(str(item))
+        elif isinstance(value, list) and depth < 4:
+            for item in value[:3]:
+                walk(item, depth + 1)
+
+    walk(body)
+    return re.sub(r"[A-Za-z0-9-]{16,}", _mask, ", ".join(found))[:160]
+
+
+def _mask(match: re.Match) -> str:
+    """Identifiers have digits, words and codes such as VEHICLE-UNLOCKED do not."""
+    return "***" if re.search(r"\d", match[0]) else match[0]
+
+
+REASON_KEYS = {"message", "error", "errormessage", "errorcode", "code", "detail", "details", "title", "reason", "description"}
+
+
 def redact_vin(vin: str) -> str:
     """Return the VIN as log messages may show it: "***" plus its last four characters.
 
@@ -256,7 +287,10 @@ class LynkCoAPI:
 
     async def _read_json(self, url: str, resp: aiohttp.ClientResponse) -> dict:
         """Return the JSON body of a successful response ({} for an empty one)."""
-        resp.raise_for_status()
+        if resp.status >= 400:
+            raise aiohttp.ClientResponseError(
+                resp.request_info, resp.history, status=resp.status, message=await _reason(resp), headers=resp.headers
+            )
         self._working_paths.add(_extract_path(url))  # a later 403 here is a takeover, see _request
         if resp.content_length == 0:
             return {}

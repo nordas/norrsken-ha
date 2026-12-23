@@ -344,7 +344,7 @@ def test_denied_command_is_explained_and_logged():
         api.start_heaters = no
         r = await c.post("/api/cmd", json={"action": "heaters_on", "zones": ["steering_wheel"]})
         assert r.status == 502 and "kod 404" in (await r.json())["error"]
-        assert "nekades" in store.load("log.json", [])[0]["text"]
+        assert "nekade (kod 404)" in store.load("log.json", [])[0]["text"]
     with_app(t)
 
 def test_names_for_what_the_2022_car_sends():
@@ -677,9 +677,40 @@ def test_target_temperature_and_last_event_reach_home_assistant():
     async def t(c, api, posts):
         api.data["climate"]["targetTemperature"] = 15.0
         assert await scheduler.preheat(c.app_car, 15, wait=0)
-        assert store.load("log.json", [])[0]["text"] == "Värmen igång, du valde 15 °C och bilen visar 15 °C"
+        assert store.load("log.json", [])[0]["text"] == "Värmen är igång på 15 °C"
         await c.get("/api/status"); await settle()
         got = {p: b for p, b in posts}
         assert got["states/sensor.min_lynk_maltemperatur"]["state"] == 15.0
         assert "15 °C" in got["states/sensor.min_lynk_handelse"]["state"]
     with_app(t)
+
+def test_denied_heat_explains_why_and_can_lock_first(monkeypatch):
+    async def t(c, api, posts):
+        async def heat(): return await (await c.get("/api/heat")).json()
+        async def no(vin, temp): raise aiohttp.ClientResponseError(None, (), status=409, message="VEHICLE_UNLOCKED")
+        api.start_conditioning = no
+        api.data["vehicle"]["centralLock"]["status"], api.data["climate"]["status"] = "UNLOCKED", "DISABLED_UNLOCKED_CAR"
+        await c.post("/api/start", json={"temp": 15}); await settle()
+        assert await heat() == {"state": "failed", "text": "Bilen är olåst, lås den och försök igen."}
+        assert any("kod 409, VEHICLE_UNLOCKED" in x["text"] for x in store.load("log.json", []))
+        assert "olåst" in notices(posts)[-1]
+        del api.start_conditioning
+        api.data["climate"]["targetTemperature"] = 15
+        await c.post("/api/start", json={"temp": 15, "lock": True}); await settle()
+        names = [x[0] for x in api.calls]
+        assert names.index("lock_door") < names.index("start_conditioning")
+        assert await heat() == {"state": "ok", "text": "Värmen är igång på 15 °C."} and "igång" in notices(posts)[-1]
+    with_app(t)
+
+def test_lynks_own_reason_is_kept_without_identifiers():
+    from aiohttp import web
+    from lynk import api as lynk
+    async def go():
+        async def handler(r):
+            return web.json_response({"errors": [{"code": "VEHICLE_UNLOCKED", "message": "Vehicle LYNKTEST000000001 is unlocked", "traceId": "hemligt"}]}, status=409)
+        app = web.Application(); app.router.add_get("/x", handler)
+        async with TestServer(app) as srv, aiohttp.ClientSession() as s:
+            with pytest.raises(aiohttp.ClientResponseError) as e:
+                await lynk.LynkCoAPI(s, "a.e30.b", "r", "d", None)._request("GET", str(srv.make_url("/x")))
+        assert e.value.status == 409 and e.value.message == "VEHICLE_UNLOCKED, Vehicle *** is unlocked"
+    asyncio.run(go())

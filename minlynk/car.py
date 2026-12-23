@@ -23,6 +23,7 @@ class Car:
     def load(self):
         t = store.load("tokens.json", None)
         self.vin, self.api, self.old = None, None, None
+        self.heat_state = {"state": "none", "text": ""}
         self.claimed, self.known_lock = None, (0, None)
         if t:
             self.device = t["device"]
@@ -234,6 +235,14 @@ class Car:
 def refused(e):
     """Lynk svarar 403 när en annan enhet har kontots session."""
     return isinstance(e, aiohttp.ClientResponseError) and e.status == 403
+
+def why(e):
+    """Kort svensk text om varför Lynk sa nej, med Lynks egen förklaring när den finns."""
+    if isinstance(e, aiohttp.ClientResponseError):
+        return f"Lynk & Co nekade (kod {e.status}{', ' + e.message if e.message else ''})"
+    if type(e).__name__ in ("NotLoggedIn", "LynkCoAuthError"):
+        return "inte inloggad hos Lynk"
+    return "Lynk & Co svarar inte"
 
 def is_active(climate):
     return str((climate or {}).get("status") or "").upper().startswith("ACTIVE")

@@ -134,7 +134,7 @@ async def main():
     async with aiohttp.ClientSession() as s:
         app = minlynk.make_app(KEY, fake_car(old=True), HA(s, "t", base)); app["pace"] = 0
         runner = web.AppRunner(app); await runner.setup()
-        await web.TCPSite(runner, "127.0.0.1", 8420).start()
+        await web.TCPSite(runner, "127.0.0.1", int(os.environ.get("PORT", 8420))).start()
         await asyncio.Event().wait()
 
 if __name__ == "__main__":

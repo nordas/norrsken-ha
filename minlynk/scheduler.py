@@ -1,7 +1,7 @@
 import asyncio, logging, time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from car import is_active, is_driving, is_unlocked
+from car import is_active, is_driving, is_unlocked, why
 import ha as hass
 import monitor, store
 
@@ -52,47 +52,80 @@ def note(text):
     log.info(text)
 
 async def preheat(car, temp, wait=None, heaters=(), notify=None):
-    """Skickar kommandot och kontrollerar att värmen faktiskt startade. Ett omförsök."""
-    wait = VERIFY_WAIT if wait is None else wait
+    """Skickar kommandot och följer bilen tills värmen är igång. Utfallet finns i car.heat_state och skickas som notis."""
+    car.heat_state = {"state": "waiting", "text": "Skickat. Väntar på att bilen ska börja värma."}
+    ok, text = False, "avbruten"
+    try:
+        ok, text = await _preheat(car, temp, VERIFY_WAIT if wait is None else wait, heaters)
+    finally:  # även när den avbryts
+        car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}
+    if notify:
+        await notify(text[0].upper() + text[1:] + "." if ok else f"Förvärmningen startade inte ({text}).")
+    return ok
+
+async def _wait_for_heat(car, wait):
+    """Läser klimatet ungefär var tionde sekund. Slutar så fort svaret är säkert."""
+    climate, steps = {}, max(1, round(wait / 10))
+    for step in range(steps):
+        await asyncio.sleep(wait / steps)
+        try:
+            climate = await car.climate()
+        except Exception:
+            if step + 1 == steps:
+                raise
+            continue
+        if is_active(climate) or is_driving(climate) or is_unlocked(climate) and step:
+            break
+    return climate
+
+async def _preheat(car, temp, wait, heaters):
+    """(om värmen är igång, förklaring). Ett omförsök."""
     reason = "värmen är inte igång"
     for attempt in (1, 2):
+        # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
+        old = attempt == 2 and car.old is not None and car.old.error is None
         try:
-            # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
-            old = attempt == 2 and car.old is not None and car.old.error is None
             if old:
                 await car.old_command("climate_start")
             else:
                 await car.start(temp)
-            await asyncio.sleep(wait)
-            climate = await car.climate()
-            if is_driving(climate):
-                note("Bilen körs redan, ingen förvärmning behövs")
-                return True
-            if is_active(climate):
-                got = climate.get("targetTemperature")
-                got = round(got) if isinstance(got, (int, float)) else None
-                note("Värmen igång" + (" via den äldre tjänsten" if old else f", du valde {temp} °C" + (f" och bilen visar {got} °C" if got is not None else ""))
-                     + (", försök 2" if attempt == 2 else ""))
-                if not old and got is not None and got != temp:
-                    note(f"Bilen tog inte emot {temp} °C. Den använder {got} °C, som är inställt i bilen")
-                if heaters:  # obekräftat på äldre 01
-                    try:
-                        await car.heat(True, heaters)
-                        note("Ratt/sätesvärme: kommandot skickat (inte bekräftat av bilen)")
-                    except Exception as e:
-                        note(f"Ratt/sätesvärme misslyckades: {type(e).__name__}")
-                return True
-            if is_unlocked(climate):
-                reason = "bilen är olåst, lås den och försök igen"
-                break
-            note(f"Försök {attempt}: kommandot skickat men värmen är inte igång")
+            climate = await _wait_for_heat(car, wait)
         except Exception as e:
-            reason = "inte inloggad hos Lynk" if type(e).__name__ in ("NotLoggedIn", "LynkCoAuthError") else "Lynk & Co svarar inte"
-            note(f"Försök {attempt} misslyckades: {type(e).__name__}")
+            reason = why(e)
+            note(f"Värmen, försök {attempt}: {reason}")
+            try:  # nekas kommandot är det ofta för att bilen är olåst
+                climate = await car.climate()
+            except Exception:
+                continue
+        if is_driving(climate):
+            note("Bilen körs redan, ingen förvärmning behövs")
+            return True, "bilen körs redan, ingen förvärmning behövs"
+        if is_active(climate):
+            got = climate.get("targetTemperature")
+            got = round(got) if isinstance(got, (int, float)) else None
+            text = "värmen är igång"
+            if old:
+                text += f" via den äldre tjänsten, som inte tar emot temperatur. Ditt val på {temp} °C gäller inte"
+            elif got is None:
+                text += f". Du valde {temp} °C, men bilen visar inte vilken temperatur den använder"
+            elif got == temp:
+                text += f" på {temp} °C"
+            else:
+                text += f", men bilen tog inte emot {temp} °C. Den använder {got} °C, som är inställt i bilen"
+            note(text[0].upper() + text[1:])
+            if heaters:  # obekräftat på äldre 01
+                try:
+                    await car.heat(True, heaters)
+                    note("Ratt/sätesvärme: kommandot skickat (inte bekräftat av bilen)")
+                except Exception as e:
+                    note(f"Ratt/sätesvärme: {why(e)}")
+            return True, text
+        if is_unlocked(climate):
+            reason = "bilen är olåst, lås den och försök igen"
+            break
+        note(f"Värmen, försök {attempt}: kommandot skickat men värmen är inte igång")
     note(f"VARNING: förvärmningen startade inte ({reason})")
-    if notify:
-        await notify(f"Förvärmningen startade inte ({reason}).")
-    return False
+    return False, reason
 
 def spawn(tasks, coro):
     t = asyncio.create_task(coro)

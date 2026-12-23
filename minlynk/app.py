@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import aiohttp
 from aiohttp import web
-from car import Car, NotLoggedIn
+from car import Car, NotLoggedIn, why
 from ha import HA, SCRIPTS, check_settings, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
@@ -41,7 +41,7 @@ async def auth(request, handler):
         return web.json_response({"error": "Inte inloggad hos Lynk längre. Logga in igen under Profil."}, status=409)
     except aiohttp.ClientResponseError as e:
         logging.warning("Lynk & Co svarade %s på %s", e.status, request.path)
-        return web.json_response({"error": f"Lynk & Co nekade {'läsningen' if request.method == 'GET' else 'kommandot'} (kod {e.status})."}, status=502)
+        return web.json_response({"error": why(e) + "."}, status=502)
     except (UserError, LegacyError) as e:
         return web.json_response({"error": str(e)}, status=400)
     except (ValueError, KeyError, TypeError) as e:
@@ -181,18 +181,17 @@ async def cmd(r):
     try:
         return await run_cmd(r, b)
     except (aiohttp.ClientResponseError, LegacyError) as e:
-        why = f"nekades av Lynk & Co (kod {e.status})" if isinstance(e, aiohttp.ClientResponseError) else str(e)
-        scheduler.note(f"{NAMES[b['action']]}: {why}")
+        scheduler.note(f"{NAMES[b['action']]}: {why(e) if isinstance(e, aiohttp.ClientResponseError) else e}")
         raise
 
 async def run_cmd(r, b):
     action, car, began = b["action"], r.app["car"], time.monotonic()
     if action not in NAMES:
         raise ValueError
-    path, why = BLOCKED.get(action, ((), ""))
+    path, blocked = BLOCKED.get(action, ((), ""))
     last = store.load("last.json", {})
     if path and monitor.dig(last, *path) is False and datetime.now().astimezone() - datetime.fromisoformat(last["_at"]) < timedelta(minutes=15):
-        raise UserError(why)
+        raise UserError(blocked)
     if action in OLD_COMMANDS:
         args = []
         if action == "engine_start":
@@ -258,7 +257,7 @@ async def to_car(r, text, name, *args):
     try:
         await r.app["car"].command(name, *args)
     except aiohttp.ClientResponseError as e:
-        scheduler.note(f"{text}: nekades av Lynk & Co (kod {e.status})")
+        scheduler.note(f"{text}: {why(e)}")
         raise
     scheduler.note(f"{text}: Lynk & Co tog emot")
 
@@ -376,8 +375,25 @@ async def start(r):
     b = await r.json()
     temp, heaters = temp_of(b), heaters_of(b)
     cancel_preheat(r.app)
-    scheduler.spawn(r.app["tasks"], scheduler.preheat(r.app["car"], temp, heaters=heaters, notify=r.app["ha"].notify))
+    car, wait = r.app["car"], b.get("lock") is True
+    if wait:
+        await run_cmd(r, {"action": "lock"})
+    car.heat_state = {"state": "waiting", "text": "Låser bilen först." if wait else "Skickar."}
+
+    async def go():
+        if wait:
+            await asyncio.wait({r.app["confirm"]["task"]})
+            if r.app["confirm"]["state"] != "confirmed":
+                car.heat_state = {"state": "failed", "text": "Bilen bekräftade inte att den är låst, så värmen startades inte."}
+                scheduler.note("Förvärmningen startade inte: bilen bekräftade inte låset")
+                return
+        await scheduler.preheat(car, temp, heaters=heaters, notify=r.app["ha"].notify)
+    scheduler.spawn(r.app["tasks"], go())
     return web.json_response({"ok": True})
+
+async def heat_state(r):
+    """Hur det går med den senaste förvärmningen."""
+    return web.json_response(r.app["car"].heat_state)
 
 async def stop(r):
     cancel_preheat(r.app)
@@ -598,7 +614,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/heat", heat_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
