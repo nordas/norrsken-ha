@@ -117,7 +117,7 @@ GROUPS = [
 UNREACHABLE = [
     ("Starta en mjukvaruuppdatering av bilen", "Lynk & Co skickar ut dem. Installationen godkänns på bilens skärm."),
     ("Skicka ett resmål till bilens navigator", "Sök i telefonen och visa kartan i bilen med Apple CarPlay eller Android Auto."),
-    ("Läsa felkoder", "Kräver en OBD-läsare i bilen eller en verkstad."),
+    ("Läsa felkoder (P-, B-, C- och U-koder)", "Lynk & Co skickar dem inte. Varningar som bilen rapporterar visas under Bil. Själva koderna kräver en OBD-läsare i bilen eller en verkstad."),
     ("Byta körläge, bromsåtervinning eller förarstöd", "Ställs in på bilens skärm."),
     ("Se kamerorna", "Ses på bilens skärm."),
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),
@@ -138,6 +138,22 @@ def leaves(v, path=""):
             yield from leaves(x, f"{path}.{i}")
     else:
         yield path, v
+
+FINE = {"OK", "NORMAL", "NO_WARNING", "NO_FAILURE", "NO_FAULT", "NO_ERROR", "GOOD", "INACTIVE", "OFF", "ON", "CLOSED"}
+
+def warnings(s):
+    """Det bilen rapporterar som avviker: servicevarningar, oljenivå, krockkuddar, lampor och Lynks egen varningslista."""
+    out = []
+    watch = [(n, p) for title, rows in GROUPS if title in ("Däck, 12 V och service", "Lampor", "Bränsle och förbrukning") for n, paths, unit in rows
+             if unit is None for p in paths.split("|") if p.startswith("old.") and not p.endswith("fuelType")]
+    for name, path in watch:
+        v = dig(s, *path.split("."))
+        if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE:
+            out.append(name if v is True else f"{name}: {text(v)}")
+    for path, v in leaves(redact(dig(s, "vehicle", "statusAndWarnings"))):
+        if v is True or isinstance(v, str) and v not in EMPTY and v.upper() not in FINE and not re.match(r"\d{4}-\d\d-", v) and v != "<redacted>":
+            out.append(f"{path}: {text(v)}" if path else text(v))
+    return out
 
 def inventory(s):
     """Grupper med värden, det bilen inte lämnar, och det som kommer från bilen utan att ha ett namn här."""

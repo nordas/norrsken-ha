@@ -96,8 +96,10 @@ async def tell(ha, texts, s):
 
 async def status(r):
     if "cached" in r.query:
-        return web.json_response(store.load("last.json", {}))
-    return web.json_response(await r.app["car"].status())
+        s = store.load("last.json", {})
+    else:
+        s = await r.app["car"].status()
+    return web.json_response({**s, "_warnings": inventory.warnings(s)} if s else s)
 
 async def trips(r):
     return web.json_response(store.load("trips.json", []))
@@ -141,6 +143,8 @@ async def get_settings(r):
 async def put_settings(r):
     store.save("settings.json", check_settings(await r.json()))
     r.app["ha"].forget()
+    if not settings()["old_trust"]:
+        store.save("pins.json", {})
     return web.json_response({"ok": True})
 
 async def test_notify(r):

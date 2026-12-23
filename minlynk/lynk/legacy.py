@@ -2,11 +2,14 @@
 
 Samma inloggning som i api.py: validate-session lämnar en egen nyckel (cccToken) till den äldre tjänsten.
 Adresser och meddelanden är hämtade från TobiasLaross/Hass-Lynk-Co och Donkie/Hass-Lynk-Co. Till skillnad från dem
-kontrolleras servrarnas certifikat här, eftersom nyckeln kan låsa upp bilen."""
-import asyncio, time, uuid
+kontrolleras servrarnas certifikat här, eftersom nyckeln kan låsa upp bilen. Går ett certifikat inte att verifiera på vanligt sätt
+kan ägaren välja att lita på just det (inställningen old_trust). Då sparas dess fingeravtryck, och bara det godtas sedan."""
+import asyncio, hashlib, ssl, time, uuid
+from urllib.parse import urlsplit
 import aiohttp
 from .api import _decode_jwt_claims
 from .const import IAM_BASE
+import store
 
 DATA = "https://vehicle-data-tls.aion.connectedcar.cloud/api/v1/vds/vehicles"
 CONTROL = "https://remote-vehicle-control-tls.aion.connectedcar.cloud/api/v1/rvc/vehicles"
@@ -20,12 +23,24 @@ ONCE = {"dayofweek": ["ONCE"], "startTimeOfDay": "00:00", "timerId": "1", "venti
 class LegacyError(Exception):
     """Felet är skrivet för att visas för användaren."""
 
+async def fingerprint(host, port=443):
+    """Certifikatets fingeravtryck. Inget skickas till servern, varken nyckel eller chassinummer."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    _, w = await asyncio.wait_for(asyncio.open_connection(host, port, ssl=ctx), 15)
+    try:
+        return hashlib.sha256(w.get_extra_info("ssl_object").getpeercert(True)).hexdigest()
+    finally:
+        w.close()
+
 def explain(e):
     if isinstance(e, LegacyError):
         return str(e)
     if isinstance(e, aiohttp.ClientConnectorCertificateError):
         why = getattr(e.certificate_error, "verify_message", "") or type(e.certificate_error).__name__
         return f"Den äldre tjänstens certifikat kunde inte verifieras ({e.host.split('.')[0]}: {why})."
+    if isinstance(e, aiohttp.ServerFingerprintMismatch):
+        return "Den äldre tjänsten har bytt certifikat. Slå av och på den under Profil om du vill lita på det nya."
     if isinstance(e, aiohttp.ClientResponseError):
         return f"Den äldre tjänsten nekade ({e.status})."
     return f"Den äldre tjänsten svarar inte ({type(e).__name__})."
@@ -36,7 +51,22 @@ class Legacy:
         self.token, self.user, self.failed, self.error = None, None, 0, None
 
     async def _call(self, method, url, headers, body=None):
-        async with self.session.request(method, url, headers=headers, json=body, timeout=TIMEOUT) as r:
+        host = urlsplit(url).netloc
+        try:
+            return await self._send(method, url, headers, body, self._trust(host))
+        except aiohttp.ClientConnectorCertificateError:
+            if not store.load("settings.json", {}).get("old_trust"):
+                raise
+        name, _, port = host.partition(":")
+        store.save("pins.json", {**store.load("pins.json", {}), host: await fingerprint(name, int(port or 443))})
+        return await self._send(method, url, headers, body, self._trust(host))
+
+    def _trust(self, host):
+        pin = store.load("pins.json", {}).get(host)
+        return aiohttp.Fingerprint(bytes.fromhex(pin)) if pin else True
+
+    async def _send(self, method, url, headers, body, trust):
+        async with self.session.request(method, url, headers=headers, json=body, timeout=TIMEOUT, ssl=trust) as r:
             r.raise_for_status()
             try:
                 return await r.json(content_type=None)

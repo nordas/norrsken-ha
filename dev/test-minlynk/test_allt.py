@@ -128,3 +128,61 @@ def test_legacy_without_key(server):
         state["token"] = None
         assert await old.read("V") is None and "nyckel" in old.error
     server(t)
+
+def tls_server(tmp_path, n):
+    """Egen server med ett certifikat som ingen utfärdare står bakom."""
+    import ssl, subprocess
+    key, crt = tmp_path / f"{n}.key", tmp_path / f"{n}.crt"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", crt, "-days", "2", "-subj", "/CN=test"],
+                   check=True, capture_output=True)
+    ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    ctx.load_cert_chain(crt, key)
+    return ctx
+
+def test_untrusted_certificate_needs_consent_and_is_pinned(tmp_path):
+    first, second = tls_server(tmp_path, 1), tls_server(tmp_path, 2)
+    store.save("settings.json", {}); store.save("pins.json", {})
+    async def main():
+        seen = []
+        async def handle(r):
+            seen.append(r.headers.get("Authorization"))
+            return web.json_response({"ok": 1})
+        app = web.Application(); app.router.add_route("*", "/{p:.*}", handle)
+        runner = web.AppRunner(app); await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=first); await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        url, key = f"https://127.0.0.1:{port}/x", {"Authorization": "hemlig"}
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(force_close=True)) as s:
+            old = legacy.Legacy(s, Api())
+            with pytest.raises(aiohttp.ClientConnectorCertificateError):
+                await old._call("GET", url, key)
+            assert seen == [] and store.load("pins.json", {}) == {}  # inget skickat utan ägarens val
+            store.save("settings.json", {"old_trust": True})
+            assert await old._call("GET", url, key) == {"ok": 1} and seen == ["hemlig"]
+            await site.stop()
+            site2 = web.TCPSite(runner, "127.0.0.1", port, ssl_context=second); await site2.start()
+            with pytest.raises(aiohttp.ServerFingerprintMismatch) as e:
+                await old._call("GET", url, key)
+            assert seen == ["hemlig"] and "bytt certifikat" in legacy.explain(e.value)
+        await runner.cleanup()
+    try:
+        asyncio.run(main())
+    finally:
+        store.save("settings.json", {}); store.save("pins.json", {})
+
+def test_turning_off_forgets_the_certificate():
+    async def t(c, api, posts):
+        store.save("pins.json", {"x": "00"})
+        assert (await c.put("/api/settings", json={"old_trust": True})).status == 200 and store.load("pins.json", {})
+        await c.put("/api/settings", json={"old_trust": False})
+        assert store.load("pins.json", {}) == {}
+        assert (await c.put("/api/settings", json={"old_trust": "ja"})).status == 400
+    with_app(t)
+
+def test_warnings():
+    import inventory
+    s = {"old": {"record": {"maintenanceStatus": {"engineOilLevelStatus": "LOW", "washerFluidLevelStatus": "NORMAL"}},
+                 "shadow": {"vms": {"bulbStatus": {"lowBeamLeft": "OK", "stopAny": "FAILURE"}}}},
+         "vehicle": {"statusAndWarnings": {"brake": "WARNING", "ok": False, "updatedAt": "2026-12-22T10:00:00Z"}}}
+    assert inventory.warnings(s) == ["Oljenivå: låg", "Bromsljus: failure", "brake: warning"]
+    assert inventory.warnings({"vehicle": {"statusAndWarnings": None}}) == [] and inventory.warnings({}) == []
