@@ -95,6 +95,11 @@ def observer(ha):
             store.save("software.json", [new, *versions])
             if versions:
                 found.append(f"Bilens mjukvara är uppdaterad från {versions[0]['version']} till {new['version']}.")
+        if now["charge"] == "CHARGING":
+            fields, known = inventory.charge_fields(s), store.load("laddfalt.json", [])
+            if set(fields) - set(known):
+                store.save("laddfalt.json", sorted({*known, *fields}))
+                scheduler.note("Bilen lämnar vid laddning: " + ", ".join(f"{k} = {v:g}" for k, v in fields.items())[:200])
         weak = volt.remember(s)
         if weak:
             found.append(weak)

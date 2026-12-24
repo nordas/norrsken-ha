@@ -148,6 +148,13 @@ def leaves(v, path=""):
 
 FINE = {"NOT_DEPLOYED", "OK", "NORMAL", "NO_WARNING", "NO_FAILURE", "NO_FAULT", "NO_ERROR", "GOOD", "INACTIVE", "OFF", "ON", "CLOSED"}
 
+METER = re.compile(r"volt|[ui]act|ampere|charg\w*(current|power)|obc", re.I)
+
+def charge_fields(s):
+    """Siffror som kan vara laddarens spänning, ström eller effekt, om bilen skulle börja lämna dem."""
+    return {p: v for p, v in leaves(redact({k: v for k, v in s.items() if k[0] != "_"}))
+            if METER.search(p.split(".")[-1]) and p != "old.record.battery.voltage" and isinstance(v, (int, float)) and not isinstance(v, bool)}
+
 def warnings(s):
     """Det bilen rapporterar som avviker: servicevarningar, oljenivå, krockkuddar, lampor och Lynks egen varningslista."""
     out = []

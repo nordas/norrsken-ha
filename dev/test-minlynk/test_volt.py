@@ -51,3 +51,8 @@ def test_live_charging_is_what_the_car_adds_to_the_phase():
     assert asyncio.run(battery.live(ha, "sensor.p1_effekt_fas_3")) is None and asyncio.run(battery.live(ha, "")) is None
     ha.now = {"sensor.p1_effekt_fas_3": 2310}
     assert asyncio.run(battery.live(ha, "sensor.p1_effekt_fas_3"))["volts"] is None
+
+def test_unknown_charger_numbers_are_found():
+    s = {"charge": {"batteryState": {"chargingSpeed": {"kW": 2}, "stateOfCharge": .5}}, "old": {"record": {"battery": {"voltage": 14.2, "powerLevel": 0}, "electricStatus": {"chargingPower": 2.1}},
+         "shadow": {"evs": {"chargerStatusData": {"chargeUAct": 231.5, "chargeIAct": None, "chargerState": "X"}, "powermodeStatus": 1}}}}
+    assert inventory.charge_fields(s) == {"old.record.electricStatus.chargingPower": 2.1, "old.shadow.evs.chargerStatusData.chargeUAct": 231.5}
