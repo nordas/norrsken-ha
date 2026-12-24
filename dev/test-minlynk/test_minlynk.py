@@ -11,6 +11,7 @@ from scheduler import TZ, UTC, due
 def data(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DATA", tmp_path)
     monkeypatch.setattr(scheduler, "VERIFY_WAIT", 0)
+    monkeypatch.setattr(scheduler, "READBACK", (0, 0))
 
 def with_app(test, old=False):
     """Kör testet mot appen med simulerad bil och simulerat HA."""

@@ -263,15 +263,62 @@ def test_trials_of_newer_models_features_keep_the_code_out_of_the_log():
         assert await (await put(id="vent", name="Vädra", ok=None)).json() == {}
     with_app(t)
 
+def shows_schedule(api):
+    """Låter bilen visa det schema som senast skickades."""
+    async def travel(vin):
+        got = [x[1] for x in api.calls if x[0] == "set_climate_schedule"]
+        return {"schedules": got[-1:]}
+    api.get_scheduled_travel = travel
+
 def test_battery_is_heated_with_the_cabin_or_alone_but_never_over_an_own_schedule():
     async def t(c, api, posts):
         sent = lambda: [x for x in api.calls if x[0] == "set_climate_schedule"]
+        shows_schedule(api)
         assert (await (await c.put("/api/standard", json={"battery": True})).json())["battery"] is True
         await c.post("/api/start", json={"temp": 21}); await settle()
         assert len(sent()) == 1 and sent()[0][1]["occurrence"] == "ONCE" and sent()[0][1]["batteryPreheating"] and not sent()[0][1]["preCondition"]
-        assert "batterivärmen" in (await (await c.get("/api/heat")).json())["text"]
+        assert "Lynk visar den i bilens schema" in (await (await c.get("/api/heat")).json())["text"]
         assert (await (await c.post("/api/heat/battery", json={})).json())["ok"] and len(sent()) == 2
         await c.post("/api/car/climate", json={"cabin": True, "battery": True, "time": "07:00", "occurrence": "DAILY"})
         r = await (await c.post("/api/heat/battery", json={})).json()
         assert not r["ok"] and "eget schema" in r["text"] and len(sent()) == 3
     with_app(t)
+
+def test_battery_heating_that_the_car_does_not_show_is_told():
+    async def t(c, api, posts):
+        async def empty(vin): return {"schedules": []}
+        async def down(vin): raise ConnectionError
+        api.get_scheduled_travel = empty
+        r = await (await c.post("/api/heat/battery", json={})).json()
+        assert not r["ok"] and r["state"] == "no" and "syns inte" in r["text"]
+        assert "EJ bekräftad" in store.load("log.json", [])[0]["text"] and "schedules" in store.load("log.json", [])[0]["text"]
+        api.get_scheduled_travel = down
+        r = await (await c.post("/api/heat/battery", json={})).json()
+        assert not r["ok"] and r["state"] == "unknown"
+        assert (await (await c.get("/api/heat/battery")).json())["state"] == "unknown"
+    with_app(t)
+
+def test_schedule_is_recognised_in_swedish_time_and_utc():
+    from datetime import datetime
+    local = datetime.now(scheduler.TZ).replace(hour=14, minute=5, second=0)
+    assert scheduler.in_schedule("14:05", '{"startTime": "14:05"}') and not scheduler.in_schedule("14:05", None)
+    assert scheduler.in_schedule("14:05", '{"at": "%s"}' % local.astimezone(scheduler.UTC).strftime("%Y-%m-%dT%H:%M:00Z"))
+
+def test_battery_heating_is_followed_for_signs():
+    class Car:
+        soc = .9
+        async def peek(self): store.save("last.json", {"charge": {"batteryState": {"stateOfCharge": self.soc}}})
+    class Ha:
+        def __init__(self, load): self.load, self.n, self.said = load, 0, []
+        async def state(self, e):
+            self.n += 1
+            return {"state": str(200 if self.n <= 3 else self.load)}
+        async def notify(self, text): self.said.append(text)
+    async def go(load, soc):
+        store.save("last.json", {"charge": {"batteryState": {"stateOfCharge": .9}}})
+        ha, car = Ha(load), Car(); car.soc = soc
+        await scheduler.follow_battery(car, ha, step=0)
+        return ha.said[0]
+    assert "1,8 kW mer" in asyncio.run(go(2000, .9))
+    assert "från 90 till 87 %" in asyncio.run(go(210, .87))
+    assert "inget tecken" in asyncio.run(go(210, .9))

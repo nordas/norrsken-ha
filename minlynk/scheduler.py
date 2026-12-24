@@ -1,8 +1,9 @@
-import asyncio, logging, time
+import asyncio, json, logging, time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
+from lynk.api import redact
 import battery, monitor, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
@@ -72,19 +73,90 @@ def car_schedule():
         return None
     return s
 
-async def heat_battery(car):
-    """Bilen värmer batteriet bara inför en avresa i sitt eget schema, så en engångstid läggs strax framåt."""
+READBACK = (4, 10, 16)  # sekunder mellan försöken att läsa tillbaka schemat
+
+def in_schedule(at, text):
+    """Om klockslaget finns i Lynks svar, i svensk tid eller i UTC."""
+    day = datetime.combine(datetime.now(TZ).date(), datetime.strptime(at, "%H:%M").time(), TZ)
+    return any(x in (text or "") for x in (at, day.astimezone(UTC).strftime("T%H:%M"), day.astimezone(UTC).strftime('"%H:%MZ')))
+
+async def _schedule_text(car):
+    """Bilens schema hos Lynk som text, utan känsliga uppgifter. None när det inte går att läsa."""
+    try:
+        return json.dumps(redact(await car.scheduled()), ensure_ascii=False)
+    except Exception as e:
+        log.info("bilens schema: %s", type(e).__name__)
+        return None
+
+_following = set()
+
+async def heat_battery(car, ha=None):
+    """(om Lynk visar att det är inlagt, förklaring). Bilen värmer batteriet bara inför en avresa i sitt eget schema,
+    så en engångstid läggs strax framåt och läses sedan tillbaka. Med ha följs den tills tiden har gått."""
+    def done(state, text):
+        store.save("batterivarme.json", {"at": time.time(), "state": state, "text": text})
+        return state == "yes", text
     if car_schedule():
         note("Batterivärme: bilen har redan ett eget schema, som inte skrivs över")
-        return False, "Batteriet värms inte nu, för bilen har redan ett eget schema"
+        return done("no", "Batteriet värms inte nu, för bilen har redan ett eget schema")
     at = (datetime.now(TZ) + timedelta(minutes=BATTERY_LEAD)).strftime("%H:%M")
     try:
         await car.command("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": at, "occurrence": "ONCE"}, TZ.key)
     except Exception as e:
         note(f"Batterivärme: {why(e)}")
-        return False, f"Batterivärmen gick inte att starta ({why(e)})"
-    note(f"Batterivärme inför {at}: Lynk & Co tog emot (inte bekräftat av bilen)")
-    return True, "Lynk tog emot batterivärmen, men bilen visar inte om den är igång"
+        return done("no", f"Batterivärmen gick inte att starta ({why(e)})")
+    after = None
+    for pause in READBACK:
+        await asyncio.sleep(pause)
+        after = await _schedule_text(car)
+        if in_schedule(at, after):
+            break
+    if ha:  # värms kupén samtidigt säger elmätaren inget om batteriet
+        for old in list(_following):
+            old.cancel()
+        spawn(_following, follow_battery(car, ha))
+    if in_schedule(at, after):
+        note(f"Batterivärme inför {at}: inlagd, Lynk visar tiden i bilens schema")
+        return done("yes", f"Batterivärmen är inlagd inför {at}. Lynk visar den i bilens schema")
+    if after is None:
+        note(f"Batterivärme inför {at}: Lynk tog emot, men schemat gick inte att läsa tillbaka")
+        return done("unknown", "Lynk tog emot batterivärmen, men bilens schema gick inte att läsa. Det är osäkert om bilen gör den")
+    note(f"Batterivärme inför {at}: EJ bekräftad, syns inte i schemat. Lynk svarar {after}"[:240])
+    return done("no", "Lynk tog emot batterivärmen, men den syns inte i bilens schema. Räkna inte med att batteriet värms")
+
+async def follow_battery(car, ha, step=60):
+    """Letar efter tecken på att batteriet verkligen värms: mer el från huset eller lägre laddnivå."""
+    sensor, watts = hass.settings()["phase"], []
+    level = lambda: monitor.pct(monitor.dig(store.load("last.json", {}), "charge", "batteryState", "stateOfCharge"))
+    async def load():
+        try:
+            return float((await ha.state(sensor))["state"])
+        except (KeyError, TypeError, ValueError):
+            return None
+    soc = level()
+    base = [x for _ in range(3) if (x := await load()) is not None]
+    for _ in range(BATTERY_LEAD + 5):
+        await asyncio.sleep(step)
+        x = await load()
+        if x is not None:
+            watts.append(x)
+    try:
+        await car.peek()
+    except Exception as e:
+        log.info("avläsning efter batterivärme: %s", type(e).__name__)
+    now = level()
+    more = sorted(watts)[-6] - min(base) if len(watts) > 10 and base else None  # minst sex minuter över nivån
+    signs = []
+    if more is not None and more >= 400:
+        signs.append(f"huset drog ungefär {more / 1000:.1f} kW mer i minst sex minuter".replace(".", ","))
+    if soc is not None and now is not None and now < soc:
+        signs.append(f"laddnivån gick från {soc} till {now} %")
+    text = ("Batterivärme: tecken på att den gick igång, " + " och ".join(signs) + ". Annat hemma kan också ha dragit el.") if signs else \
+        "Batterivärme: inget tecken på att batteriet värmdes. " + ("Varken elmätaren eller laddnivån ändrades." if more is not None else "Laddnivån ändrades inte.")
+    last = store.load("batterivarme.json", {})
+    store.save("batterivarme.json", {**last, "signs": bool(signs), "after": text.removeprefix("Batterivärme: ")})
+    note(text)
+    await ha.notify(text)
 
 async def preheat(car, temp, wait=None, heaters=(), rear=True, battery=False, notify=None):
     """Skickar kommandot och följer bilen tills värmen är igång. Utfallet finns i car.heat_state och skickas som notis."""
@@ -95,6 +167,7 @@ async def preheat(car, temp, wait=None, heaters=(), rear=True, battery=False, no
         if not ok and "olåst" not in text:
             text += ". Kontrollera att bilen är låst och att nyckeln inte ligger i den"
         if ok and battery and "körs redan" not in text:
+            car.heat_state = {"state": "waiting", "text": "Kupén värms. Lägger in batterivärmen och läser tillbaka den."}
             text += ". " + (await heat_battery(car))[1]
     finally:  # även när den avbryts
         car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}

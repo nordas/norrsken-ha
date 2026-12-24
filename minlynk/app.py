@@ -402,7 +402,7 @@ async def car_schedules(r):
     climate = sent.get("climate")
     if climate:
         try:
-            climate["confirmed"] = climate["startTime"] in json.dumps(await r.app["car"].scheduled())
+            climate["confirmed"] = scheduler.in_schedule(climate["startTime"], json.dumps(await r.app["car"].scheduled()))
         except Exception as e:
             logging.warning("bilens schema: %s", type(e).__name__)
     return web.json_response(sent)
@@ -551,8 +551,12 @@ async def start(r):
 
 async def start_battery(r):
     """Värmer bara batteriet, utan kupén."""
-    ok, text = await scheduler.heat_battery(r.app["car"])
-    return web.json_response({"ok": ok, "text": text + "."})
+    ok, text = await scheduler.heat_battery(r.app["car"], r.app["ha"])
+    return web.json_response({**store.load("batterivarme.json", {}), "ok": ok, "text": text + ".", "following": bool(scheduler._following)})
+
+async def battery_state(r):
+    """Hur den senaste batterivärmen gick."""
+    return web.json_response(store.load("batterivarme.json", {}))
 
 async def heat_state(r):
     """Hur det går med den senaste förvärmningen."""
@@ -890,7 +894,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.get("/api/12v", get_volt), web.get("/api/charge/live", charge_live), web.put("/api/charger/price", put_charger_price),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/heat/battery", battery_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.get("/api/12v", get_volt), web.get("/api/charge/live", charge_live), web.put("/api/charger/price", put_charger_price),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
