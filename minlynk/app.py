@@ -545,7 +545,7 @@ async def start(r):
                 scheduler.note("Förvärmningen startade inte: bilen bekräftade inte låset")
                 await r.app["ha"].notify(car.heat_state["text"])
                 return
-        await scheduler.preheat(car, temp, **extras, notify=r.app["ha"].notify)
+        await scheduler.warm(car, temp, r.app["ha"].notify, **extras)
     scheduler.spawn(r.app["tasks"], go())
     return web.json_response({"ok": True})
 
@@ -830,7 +830,7 @@ def buttons(app):
                     except (TypeError, ValueError):
                         raise UserError("Temperaturen ska vara mellan 15 och 28 grader.") from None
                     cancel_preheat(app)
-                    scheduler.spawn(app["tasks"], scheduler.preheat(car, temp, **scheduler.standard(), notify=app["ha"].notify))
+                    scheduler.spawn(app["tasks"], scheduler.warm(car, temp, app["ha"].notify, **scheduler.standard()))
                     return
                 elif name == "nyckel":
                     phone()

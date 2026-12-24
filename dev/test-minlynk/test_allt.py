@@ -322,3 +322,55 @@ def test_battery_heating_is_followed_for_signs():
     assert "1,8 kW mer" in asyncio.run(go(2000, .9))
     assert "från 90 till 87 %" in asyncio.run(go(210, .87))
     assert "inget tecken" in asyncio.run(go(210, .9))
+
+def follow(c, monkeypatch, temp=21, minutes=20):
+    """Följer värmen utan att vänta på riktigt. Svaren från bilen läses av fyra minuter åt gången."""
+    clock, said = [0.0], []
+    real = asyncio.sleep
+    async def quickly(s): clock[0] += s; await real(0)
+    monkeypatch.setattr(scheduler, "asyncio", type("A", (), {**{k: getattr(asyncio, k) for k in dir(asyncio) if not k.startswith("__")}, "sleep": staticmethod(quickly)}))
+    monkeypatch.setattr(scheduler, "time", type("T", (), {"time": staticmethod(lambda: clock[0]), "monotonic": staticmethod(lambda: clock[0])}))
+    async def notify(text): said.append(text)
+    return clock, said, scheduler.warm(c.app_car, temp, notify, minutes)
+
+def test_heat_that_dies_early_is_started_again(monkeypatch):
+    async def t(c, api, posts):
+        clock, said, job = follow(c, monkeypatch)
+        peek, seen = c.app_car.peek, []
+        async def look():
+            seen.append(clock[0])
+            if len(seen) == 2: api.data["climate"]["status"] = "INACTIVE"
+            return await peek()
+        c.app_car.peek = look
+        await job
+        assert [x[0] for x in api.calls].count("start_conditioning") == 2
+        assert any("i förtid" in x and "igång igen" in x for x in said)
+        assert "stängdes av i förtid" in str(store.load("log.json", []))
+        assert clock[0] <= 20 * 60 + 200  # schemaläggaren i bakgrunden flyttar också klockan
+    with_app(t)
+
+def test_heat_is_left_alone_when_done_unlocked_or_taken_over(monkeypatch):
+    def case(change, taken=False):
+        async def t(c, api, posts):
+            _, said, job = follow(c, monkeypatch)
+            peek = c.app_car.peek
+            async def look():
+                api.data["climate"].update(change)
+                return None if taken else await peek()
+            c.app_car.peek = look
+            await job
+            assert [x[0] for x in api.calls].count("start_conditioning") == 1
+            assert not any("i förtid" in x for x in said)
+        with_app(t)
+    case({"status": "INACTIVE", "interiorTemperature": 19.4})
+    case({"status": "DISABLED_UNLOCKED_CAR"})
+    case({"status": "INACTIVE", "updatedAt": "1969-12-22T20:00:00+00:00"})  # gammalt värde
+    case({}, taken=True)
+
+def test_stop_ends_the_following():
+    async def t(c, api, posts):
+        await c.post("/api/start", json={"temp": 21})
+        await c.post("/api/stop", json={})
+        await asyncio.sleep(.05)
+        assert not c.app["tasks"]
+    with_app(t)

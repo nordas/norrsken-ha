@@ -1,5 +1,5 @@
 import asyncio, json, logging, time
-from datetime import datetime, timedelta
+from datetime import date, datetime, time as clock, timedelta
 from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
@@ -175,6 +175,65 @@ async def preheat(car, temp, wait=None, heaters=(), rear=True, battery=False, no
         await notify(text[0].upper() + text[1:] + "." if ok else f"Förvärmningen startade inte ({text}).")
     return ok
 
+FOLLOW = 25  # minuter som värmen följs när ingen avresetid är vald
+LOOK_EVERY = 240  # sekunder mellan titt på värmen medan den är igång
+WARM_ENOUGH = 3  # grader under den valda temperaturen som räknas som varmt
+
+async def warm(car, temp, notify, minutes=FOLLOW, **extras):
+    """Startar värmen och ser till att den håller i sig tills bilen ska åka."""
+    end = time.monotonic() + minutes * 60
+    if await preheat(car, temp, **extras, notify=notify):
+        await follow_heat(car, temp, notify, end, extras)
+
+async def follow_heat(car, temp, notify, end, extras):
+    """Bilen kan stänga av värmen i förtid. Då startas den en gång till, och utfallet skickas som notis.
+    Avbryts av Stoppa. Slutar tyst om Lynks egen app tar över, om bilen låses upp eller börjar köra."""
+    began, again = time.time(), False
+    while (left := end - time.monotonic()) > 0:
+        await asyncio.sleep(min(LOOK_EVERY, left))
+        try:
+            s = await car.peek()
+        except Exception as e:
+            log.info("titt på värmen: %s", type(e).__name__)
+            continue
+        if s is None:
+            return
+        climate = s.get("climate") or {}
+        if is_driving(climate) or monitor.driving(s) or is_unlocked(climate):
+            return
+        if is_active(climate) or not climate.get("status") or not _newer(climate.get("updatedAt"), began):
+            continue
+        inside = climate.get("interiorTemperature")
+        cabin = f" Kupén är {round(inside)} °C." if isinstance(inside, (int, float)) else ""
+        if cabin and inside >= temp - WARM_ENOUGH:
+            note("Värmen är klar." + cabin)
+            return
+        left = end - time.monotonic()
+        if left < LATEST.total_seconds():
+            return
+        after = max(1, round((time.time() - began) / 60))
+        note(f"Värmen stängdes av i förtid, inom {after} min.{cabin}")
+        if again:
+            await notify(f"Bilen stängde av värmen i förtid två gånger.{cabin}")
+            return
+        again, began = True, time.time()
+        car.heat_state = {"state": "waiting", "text": "Bilen stängde av värmen i förtid. Startar den igen."}
+        ok, text = False, "avbruten"
+        try:
+            ok, text = await _preheat(car, temp, VERIFY_WAIT, extras.get("heaters", ()), extras.get("rear", True))
+        finally:
+            car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}
+        await notify(f"Bilen stängde av värmen i förtid.{cabin} " + ("Den är igång igen." if ok else f"Den gick inte att starta igen ({text})."))
+        if not ok:
+            return
+
+def _newer(at, since):
+    """Om bilen mätte efter starten. En sovande bil upprepar gamla värden."""
+    try:
+        return datetime.fromisoformat(at).timestamp() >= since - 60 if isinstance(at, str) else True
+    except ValueError:
+        return True
+
 async def _wait_for_heat(car, wait):
     """Läser klimatet ungefär var tionde sekund. Slutar så fort svaret är säkert."""
     climate, steps = {}, max(1, round(wait / 10))
@@ -272,7 +331,9 @@ async def run_jobs(car, ha, tasks):
             store.save("jobs.json", jobs)
             if job["lead"] == "auto":
                 note(f"Automatisk start inför {job['time']}" + (f" ({outdoor:g} °C ute)" if outdoor is not None else ""))
-            spawn(tasks, preheat(car, job["temp"], **extras(job), notify=ha.notify))
+            h, m = map(int, job["time"].split(":"))
+            depart = datetime.combine(date.fromisoformat(day), clock(h, m), TZ)
+            spawn(tasks, warm(car, job["temp"], ha.notify, (depart - now).total_seconds() / 60, **extras(job)))
 
 async def read(car, ha, gentle=False):
     """En bakgrundsavläsning. on_status sköter journal, larm och entiteter. gentle=True lämnar Lynks egen app inloggad."""
