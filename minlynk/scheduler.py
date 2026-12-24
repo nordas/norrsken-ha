@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
 from lynk.api import redact
-import battery, monitor, store, vakt
+import battery, monitor, outlet, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
 UTC = ZoneInfo("UTC")
@@ -202,8 +202,13 @@ WARM_ENOUGH = 3  # grader under den valda temperaturen som räknas som varmt
 async def warm(car, temp, notify, minutes=FOLLOW, **extras):
     """Startar värmen och ser till att den håller i sig tills bilen ska åka."""
     end = time.monotonic() + minutes * 60
-    if await preheat(car, temp, **extras, notify=notify):
-        await follow_heat(car, temp, notify, end, extras)
+    car.warming = me = object()  # ett smart uttag ska vara på så länge värmen går
+    try:
+        if await preheat(car, temp, **extras, notify=notify):
+            await follow_heat(car, temp, notify, end, extras)
+    finally:
+        if car.warming is me:
+            car.warming = False
 
 async def follow_heat(car, temp, notify, end, extras):
     """Bilen kan stänga av värmen i förtid. Då startas den en gång till, och utfallet skickas som notis.
@@ -385,6 +390,8 @@ async def plug_reminder(car, ha, now):
     want = hass.settings()["plug_time"]
     local = now.astimezone(TZ)
     day = local.date().isoformat()
+    if outlet.chosen() and outlet.load()["off"]:  # utan ström ser bilen ut att vara urkopplad
+        return
     if not want or store.load("plug.json", {}).get("day") == day:
         return
     h, m = map(int, want.split(":"))
@@ -401,7 +408,7 @@ async def plug_reminder(car, ha, now):
 async def run(car, ha, tasks):
     background = set()
     polled, published, looked = time.monotonic(), float("-inf"), float("-inf")
-    guard = set()
+    guard, power = set(), set()
     while True:
         try:
             await run_jobs(car, ha, tasks)
@@ -413,6 +420,8 @@ async def run(car, ha, tasks):
             if vakt.load()["on"] and time.monotonic() - looked >= vakt.EVERY - 5 and not guard:
                 looked = time.monotonic()
                 spawn(guard, vakt.look(car, ha, note))
+            if outlet.chosen() and not power:
+                spawn(power, outlet.tick(car, ha, note))
             if time.time() - store.load("battery.json", {}).get("at", 0) >= battery.EVERY:
                 await battery.check(ha, wish["phase"])
             if time.monotonic() - published >= REPUBLISH:  # entiteterna försvinner när HA startas om

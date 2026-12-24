@@ -8,7 +8,7 @@ from car import Car, NotLoggedIn, why
 from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import battery, inventory, monitor, prices, route, scheduler, store, vakt, volt
+import battery, inventory, monitor, outlet, prices, route, scheduler, store, vakt, volt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -241,6 +241,8 @@ async def run_cmd(r, b, quiet=False):
     action, car, began = b["action"], r.app["car"], time.monotonic()
     if action not in NAMES:
         raise ValueError
+    if action in ("charge_start", "charge_stop") and outlet.chosen():
+        return await by_outlet(r, action, quiet)
     path, blocked = BLOCKED.get(action, ((), ""))
     last = store.load("last.json", {})
     if path and monitor.dig(last, *path) is False and datetime.now().astimezone() - datetime.fromisoformat(last["_at"]) < timedelta(minutes=15):
@@ -294,6 +296,39 @@ async def run_cmd(r, b, quiet=False):
     elif action not in ("lock", "unlock", "flash", "honk", "find") and not quiet:  # blinka och tuta märks ändå
         tell_result(r.app, f"{NAMES[action]}: Lynk tog emot. Bilen svarar inte på om det är utfört.")
     return web.json_response(result)
+
+async def by_outlet(r, action, quiet=False):
+    """Laddningen styrs med det smarta uttaget. Bilen behöver inte svara."""
+    if (old := r.app["charging"].get("task")):
+        old.cancel()
+    job = r.app["charging"] = {"state": "waiting", "text": "Bryter strömmen och tittar på elmätaren." if action == "charge_stop" else "Slår på uttaget."}
+
+    async def go():
+        ok, text = await outlet.by_hand(r.app["ha"], action == "charge_start")
+        job.update(state="ok" if ok else "failed", text=text)
+        scheduler.note(f"{NAMES[action]}: {text}")
+        if not quiet:
+            tell_result(r.app, f"{NAMES[action]}: {text}")
+    job["task"] = scheduler.spawn(r.app["ha"].tasks, go())
+    return web.json_response({"ok": True, "confirmed": False, "pending": True})
+
+async def get_outlet(r):
+    mem, ha = outlet.load(), r.app["ha"]
+    return web.json_response({"entity": outlet.chosen(), "choices": await outlet.choices(ha), "state": await outlet.state(ha) if outlet.chosen() else None,
+                              **{k: mem[k] for k in ("off", "limit", "window")}})
+
+async def put_outlet(r):
+    entity, ha = (await r.json())["entity"], r.app["ha"]
+    new = check_settings({"outlet": entity})
+    if entity != outlet.chosen():
+        if entity and entity not in [k for k, _ in await outlet.choices(ha)]:
+            raise UserError("Uttaget finns inte i Home Assistant.")
+        if outlet.chosen() and outlet.load()["off"]:  # lämna inte det gamla uttaget avslaget
+            await outlet.switch(ha, True)
+        store.save("settings.json", new)
+        outlet.save(off=None, odo=None, away=None, back=None, skip=False)
+        scheduler.note("Smart uttag: " + ("valt" if entity else "används inte"))
+    return await get_outlet(r)
 
 def tell_result(app, text):
     """Notis om hur ett kommando gick, så att det syns även när telefonen är låst."""
@@ -435,6 +470,13 @@ async def car_climate(r):
 
 async def car_charge(r):
     b, sent = await r.json(), store.load("bilschema.json", {})
+    if outlet.chosen():
+        if b.get("on") is not False and (not all(re.fullmatch(TIME, b[k]) for k in ("start", "end")) or b["start"] == b["end"]):
+            raise UserError("Ange när laddningen ska börja och sluta.")
+        window = None if b.get("on") is False else {"start": b["start"], "end": b["end"]}
+        outlet.save(window=window, skip=False)
+        scheduler.note("Smart uttag: " + (f"laddar varje dag {b['start']}–{b['end']}" if window else "laddtiden är borttagen"))
+        return web.json_response({"ok": True, "outlet": True})
     if b.get("on") is False:
         await to_car(r, "Laddschemat i bilen, borttaget", "stop_charge_schedule", (sent.get("charge") or {}).get("cycle", True))
         sent.pop("charge", None)
@@ -713,6 +755,10 @@ async def limit(r):
     percent = int((await r.json())["percent"])
     if not 50 <= percent <= 100:
         raise ValueError
+    if outlet.chosen():
+        outlet.save(limit=percent, away=None, told=None)
+        scheduler.note(f"Laddgräns {percent} % via det smarta uttaget")
+        return web.json_response({"ok": True, "value": percent, "outlet": True})
     got = await r.app["car"].set_limit(percent)
     ok = got == percent
     scheduler.note(f"Laddgräns {percent} %: " + ("bekräftad av bilen" if ok else f"EJ bekräftad (bilen visar {got})"))
@@ -893,7 +939,7 @@ def make_app(key, car=None, ha=None):
         app["ha"] = ha
     app.cleanup_ctx.append(lifecycle)
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
-                    web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
+                    web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/outlet", get_outlet), web.put("/api/outlet", put_outlet), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
                     web.post("/api/route", plan), web.get("/api/route/fuel", plan_fuel), web.get("/api/route/along", along), web.get("/api/search", search), web.post("/api/car/route", car_route), web.post("/api/car/name", car_name), web.get("/api/car/schedules", car_schedules),
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),
