@@ -8,7 +8,7 @@ BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt", "outlet": ""}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
 POLLS = (0, 15, 30, 60, 120)
 
 def connection(env=os.environ):
@@ -24,14 +24,13 @@ def settings():
 
 def check_settings(b):
     s = {k: b.get(k, v) for k, v in settings().items()}
-    ok = (all(isinstance(s[k], str) for k in ("notify", "plug_time", "outdoor", "meter", "phase", "price", "outlet"))
+    ok = (all(isinstance(s[k], str) for k in ("notify", "plug_time", "outdoor", "meter", "phase", "price"))
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
           and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
-          and re.fullmatch(r"(switch\.[a-z0-9_]+)?", s["outlet"])
           and all(re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s[k]) for k in ("meter", "phase", "price")))
     if not ok:
         raise ValueError("inställningar")
