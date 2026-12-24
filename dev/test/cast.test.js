@@ -35,7 +35,7 @@ async function firstPiece() {
 before(async () => {
   front = http.createServer((q, r) => {
     if (q.url.startsWith('/player_api.php')) { const e = r.end.bind(r); r.end = (b) => e(b ? String(b).replace('"max_connections":"2"', '"max_connections":"1"') : b); }
-    if (/^\/(movie|series|live)\/[^/]+\/[^/]+\/(\d+)/.test(q.url)) { const me = q.url + Math.random(); open.add(me); setTimeout(() => { most = Math.max(most, open.size); }, 100); r.on('close', () => open.delete(me)); }
+    if (/^\/(movie|series|live)\/[^/]+\/[^/]+\/(\d+)/.test(q.url)) { const me = q.url + Math.random(); open.add(me); /* ffmpeg opens the next place in a file just before it closes the last: two that both stay are two */ const with_ = [...open]; setTimeout(() => { most = Math.max(most, with_.filter(x => open.has(x)).length); }, 600); r.on('close', () => open.delete(me)); }
     mock.server.emit('request', q, r);
   });
   ha = http.createServer(async (q, r) => {
@@ -93,7 +93,8 @@ test('a film: H.264 at most 720p, stereo AAC, MPEG-TS, one connection, no provid
   assert.equal(v.codec_name, 'h264'); assert.ok(v.height <= 720); assert.equal(v.pix_fmt, 'yuv420p');
   assert.equal(a.codec_name, 'aac'); assert.equal(a.channels, 2);
   assert.match(text, /#EXT-X-PLAYLIST-TYPE:EVENT/);
-  assert.equal(most, 1);
+  await sleep(700);
+  assert.ok(most <= 1, most + ' connections that stayed');
 });
 
 test('a live channel: a sliding list, live, without a beginning', async () => {
@@ -139,6 +140,18 @@ test('where the film is gets saved; stopping it on the screen frees the connecti
   await app._castTick(); assert.equal(app._casting(), null);
   assert.equal(ff._sessions.size, 0);
   assert.ok(!calls.some(c => c.s === 'turn_off'), 'whatever it shows now is left alone');
+});
+
+test('the hub gets 1024 × 576, a Chromecast 1080p; what is already small enough is copied', () => {
+  const args = (h, info) => ff._hubArgs(info, { height: h }, 'http://x/f.mkv', 0, 0, 'ua', '/tmp').join(' ');
+  const full = { video: 'hevc', pix: 'yuv420p', height: 1080, width: 1920, audio: [] };
+  assert.equal(cast._parse('["media_player.a","off","Google Nest Hub","A"]')[0].height, 576);
+  assert.equal(cast._parse('["media_player.a","off","Chromecast Ultra","A"]')[0].height, 1080);
+  assert.match(args(576, full), /min\(1024,iw\)':'min\(576,ih\)/);
+  assert.match(args(1080, full), /min\(1920,iw\)':'min\(1080,ih\)/);
+  assert.match(args(576, { ...full, video: 'h264', height: 720, width: 1280 }), /-c:v copy/);
+  // every other device's plan has nothing to do with it: the picture is left alone
+  assert.equal(ff.plan(full, { hevc: true }).videoCopy, true);
 });
 
 test('another app on the hub is not mistaken for ours', () => {

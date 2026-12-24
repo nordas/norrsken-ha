@@ -289,7 +289,8 @@ function hubArgs(info, hub, url, ss, a, ua, dir) {
   if (ss > 0 && !hub.live) args.push('-ss', String(ss));
   args.push('-i', url, '-map', '0:v:0', '-map', '0:a:' + (a | 0) + '?');
   const seg = hub.live ? 2 : 4;
-  const fits = !hub.live && info && info.video === 'h264' && info.pix === 'yuv420p' && info.height > 0 && info.height <= H && info.width <= W && (!info.sar || info.sar === '1:1');
+  // (H.264 up to 720p plays on every cast screen as it is: copied, no work at all)
+  const fits = !hub.live && info && info.video === 'h264' && info.pix === 'yuv420p' && info.height > 0 && info.height <= Math.max(H, 720) && info.width <= Math.max(W, 1280) && (!info.sar || info.sar === '1:1');
   if (fits) args.push('-c:v', 'copy');
   else {
     const vf = ['yadif=deint=interlaced', "scale='trunc(iw*sar/2)*2':ih", 'setsar=1', "scale='min(" + W + ",iw)':'min(" + H + ",ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"];
@@ -297,7 +298,7 @@ function hubArgs(info, hub, url, ss, a, ua, dir) {
     if (info && info.hdr && hasFilter('zscale') && hasFilter('tonemap')) vf.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
     vf.push('format=yuv420p');
     args.push('-vf', vf.join(','), '-c:v', 'libx264', '-preset', hub.live || (info && info.height > 1100) ? 'superfast' : 'veryfast', '-profile:v', 'high', '-level', H > 720 ? '4.2' : '4.1',
-      '-crf', '22', '-maxrate', H > 720 ? '8M' : '4M', '-bufsize', H > 720 ? '12M' : '6M', '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*' + seg + ')');
+      '-crf', '22', '-maxrate', H > 720 ? '8M' : '3M', '-bufsize', H > 720 ? '12M' : '5M', '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*' + seg + ')');
   }
   args.push('-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-ar', '48000', '-sn', '-dn', '-max_muxing_queue_size', '2048', '-f', 'hls', '-hls_time', String(seg), '-hls_segment_type', 'mpegts');
   // live: a sliding list of the newest pieces; a film: every piece, so the screen's own bar can jump in what is made

@@ -19,7 +19,7 @@ async function api(method, path, body, ms = 15000, plain = false) {
   try { return JSON.parse(t); } catch (_) { return t; }
 }
 
-// one line per cast device: speakers have no screen, a Nest Hub shows 720p at most
+// one line per cast device: speakers have no screen, a Nest Hub's panel is 1024 × 600 (it takes 720p at most)
 const TPL = "{% for e in integration_entities('cast') if e.startswith('media_player.') %}{{ [e, states(e), device_attr(e,'model') or '', state_attr(e,'friendly_name') or e] | tojson }}\n{% endfor %}";
 const SPEAKER = /mini|audio|group|speaker|google home$|nest wifi/i;
 let list = [], listAt = 0;
@@ -29,7 +29,7 @@ function parse(text) {
     let x; try { x = JSON.parse(line); } catch (_) { continue; }
     if (!Array.isArray(x) || !/^media_player\.\w+$/.test(x[0]) || x[1] === 'unavailable' || SPEAKER.test(x[2])) continue;
     const hub = /nest hub|home hub/i.test(x[2]);
-    out.push({ id: x[0], name: /^NestHub/i.test(x[3]) ? 'Nest Hub' : String(x[3]), height: hub ? 720 : 1080 });
+    out.push({ id: x[0], name: /^NestHub/i.test(x[3]) ? 'Nest Hub' : String(x[3]), height: hub ? 576 : 1080 });
   }
   return out;
 }

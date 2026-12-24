@@ -2,7 +2,7 @@
 
 ## Nytt i 1.24.0: spela på Nest Hub (Google Cast via Home Assistant)
 - Knapp i spelaren (alla webbläsare) → `public/js/cast.js` → `/api/cast/play` → `lib/cast.js` → Home Assistants `media_player.play_media`. Kräver `homeassistant_api: true` (Supervisor-token).
-- Skärmen hämtar `/hubb/<slumpnamn>/index.m3u8`: H.264 högst 720p (Nest Hub) eller 1080p, AAC stereo, MPEG-TS-bitar (`ff.hubArgs`). HDR görs om till vanliga färger, sammanflätad bild rätas ut.
+- Skärmen hämtar `/hubb/<slumpnamn>/index.m3u8`: H.264 1024 × 576 (Nest Hub, skärmen är 1024 × 600) eller 1080p (Chromecast), AAC stereo, MPEG-TS-bitar (`ff.hubArgs`). HDR görs om till vanliga färger, sammanflätad bild rätas ut.
 - Vanlig ström i övrigt: samma spärrar som `/api/stream`, `takeConnection`, och `ff.stopAll` avslutar den. `castTick` (5 s) sparar var man är, startar nästa avsnitt, startar om en tappad kanal (högst fem gånger) och släpper skärmen när något annat tar strömmen.
 - Kanal vars match spelas in: hubben får inspelningen (ingen andra anslutning). Nedladdat spelas från disken.
 - Går inte: undertexter och tidigare program på hubben.
