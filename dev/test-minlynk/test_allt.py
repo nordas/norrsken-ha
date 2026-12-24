@@ -374,3 +374,32 @@ def test_stop_ends_the_following():
         await asyncio.sleep(.05)
         assert not c.app["tasks"]
     with_app(t)
+
+def test_schedule_takes_the_other_path_when_it_is_not_shown():
+    async def t(c, api, posts):
+        async def travel(vin):
+            return {"schedules": [x[1] for x in api.calls if x[0] == "set_climate_schedule_direct"]}
+        api.get_scheduled_travel = travel
+        r = await (await c.post("/api/heat/battery", json={})).json()
+        assert r["ok"] and [x[0] for x in api.calls] == ["set_climate_schedule", "set_climate_schedule_direct"]
+        assert "andra vägen" in str(store.load("log.json", []))
+        await c.post("/api/car/climate", json={"cabin": True, "battery": True, "time": "07:00", "occurrence": "DAILY"})
+        assert "Lynk visar tiden" in store.load("log.json", [])[0]["text"]
+    with_app(t)
+
+def test_chosen_seats_use_the_old_service_when_it_answers():
+    async def t(c, api, posts):
+        api.heats_old = True
+        assert await scheduler.preheat(c.app_car, 21, wait=0, heaters=["front_left_seat"])
+        assert api.calls[0] == ("old_climate_start", "MEDIUM", 30, True)
+        assert ("start_heaters", ["FRONT_LEFT_SEAT"]) in api.calls
+        assert "all extra värme" in str(store.load("log.json", []))
+    with_app(t, old=True)
+
+def test_battery_heating_without_cable_says_so():
+    async def t(c, api, posts):
+        async def empty(vin): return {"schedules": []}
+        api.get_scheduled_travel = empty
+        store.save("last.json", {"charge": {"batteryState": {"status": "DISCONNECTED"}}})
+        assert "Laddkabeln sitter inte i" in (await (await c.post("/api/heat/battery", json={})).json())["text"]
+    with_app(t)

@@ -576,7 +576,7 @@ def test_send_to_car():
         for bad in ({"time": "24:00"}, {"occurrence": "X"}, {"battery": False}):
             assert await post("climate", **{**plan, **bad}) == 400
         assert await post("climate", **plan) == 200
-        assert api.calls[-1] == ("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": "07:30", "occurrence": "WEEKDAYS"}, "Europe/Stockholm")
+        assert [x for x in api.calls if x[0] == "set_climate_schedule"][-1] == ("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": "07:30", "occurrence": "WEEKDAYS"}, "Europe/Stockholm")
         s = await (await c.get("/api/car/schedules")).json()
         assert s["climate"]["confirmed"] is False
         async def travel(vin): return {"schedules": [{"startTime": "07:30"}]}

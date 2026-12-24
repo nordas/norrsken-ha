@@ -540,6 +540,12 @@ class LynkCoAPI:
     async def set_climate_schedule(self, vin: str, body: dict, zone: str) -> dict:
         return await self._schedule(vin, "set_climate_schedule", json=body, extra={"X-Time-Zone": zone})
 
+    async def set_climate_schedule_direct(self, vin: str, body: dict, zone: str) -> dict:
+        """The other path named in the same thread. The gateway can accept a schedule without storing it."""
+        return await self._request(
+            "POST", f"{LOVE_BASE}/vehicle/{vin}/set_climate_schedule", json=body, extra={"X-Time-Zone": zone}
+        )
+
     async def stop_climate_schedule(self, vin: str) -> dict:
         return await self._schedule(vin, "stop_climate_schedule")
 

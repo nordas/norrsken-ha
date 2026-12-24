@@ -420,7 +420,15 @@ async def car_climate(r):
             raise UserError("Välj kupén, batteriet eller båda.")
         body = {"preCondition": cabin, "batteryPreheating": battery, "startTime": b["time"], "occurrence": when}
         what = " och ".join(x for x, on in (("kupé", cabin), ("batteri", battery)) if on)
-        await to_car(r, f"Schema i bilen, {what} {b['time']} {OCCURRENCE[when]}", "set_climate_schedule", body, "Europe/Stockholm")
+        what = f"Schema i bilen, {what} {b['time']} {OCCURRENCE[when]}"
+        try:
+            shown, _ = await scheduler.put_schedule(r.app["car"], body)
+        except Exception as e:
+            scheduler.note(f"{what}: {why(e)}")
+            raise
+        text = f"{what}: " + ("Lynk visar tiden." if shown else "Lynk tog emot, men visar inte tiden. Räkna inte med att bilen följer den.")
+        scheduler.note(text)
+        tell_result(r.app, text)
         sent["climate"] = {**body, "at": time.time()}
     store.save("bilschema.json", sent)
     return web.json_response({"ok": True})

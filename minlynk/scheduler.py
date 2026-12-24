@@ -73,7 +73,7 @@ def car_schedule():
         return None
     return s
 
-READBACK = (4, 10, 16)  # sekunder mellan försöken att läsa tillbaka schemat
+READBACK = (4, 8, 12)  # sekunder mellan försöken att läsa tillbaka schemat
 
 def in_schedule(at, text):
     """Om klockslaget finns i Lynks svar, i svensk tid eller i UTC."""
@@ -88,6 +88,32 @@ async def _schedule_text(car):
         log.info("bilens schema: %s", type(e).__name__)
         return None
 
+async def put_schedule(car, body):
+    """Lägger schemat i bilen och läser tillbaka det. Syns det inte provas den andra vägen in.
+    Returnerar (om Lynk visar tiden, Lynks svar). Kastar bara om första vägen nekas."""
+    after = None
+    for path in ("set_climate_schedule", "set_climate_schedule_direct"):
+        try:
+            await car.command(path, body, TZ.key)
+        except Exception as e:
+            if path == "set_climate_schedule":
+                raise
+            note(f"Schema i bilen, andra vägen: {why(e)}")
+            break
+        for pause in READBACK:
+            await asyncio.sleep(pause)
+            after = await _schedule_text(car)
+            if in_schedule(body["startTime"], after):
+                note(f"Schema i bilen: Lynk visar {body['startTime']}" + (" efter den andra vägen" if path.endswith("direct") else ""))
+                return True, after
+        if after is None:
+            break
+    return False, after
+
+def unplugged():
+    """Om laddkabeln inte satt i vid senaste avläsningen. Med kabeln i drar värmen el från huset."""
+    return monitor.dig(store.load("last.json", {}), "charge", "batteryState", "status") == "DISCONNECTED"
+
 _following = set()
 
 async def heat_battery(car, ha=None):
@@ -101,28 +127,22 @@ async def heat_battery(car, ha=None):
         return done("no", "Batteriet värms inte nu, för bilen har redan ett eget schema")
     at = (datetime.now(TZ) + timedelta(minutes=BATTERY_LEAD)).strftime("%H:%M")
     try:
-        await car.command("set_climate_schedule", {"preCondition": False, "batteryPreheating": True, "startTime": at, "occurrence": "ONCE"}, TZ.key)
+        shown, after = await put_schedule(car, {"preCondition": False, "batteryPreheating": True, "startTime": at, "occurrence": "ONCE"})
     except Exception as e:
         note(f"Batterivärme: {why(e)}")
         return done("no", f"Batterivärmen gick inte att starta ({why(e)})")
-    after = None
-    for pause in READBACK:
-        await asyncio.sleep(pause)
-        after = await _schedule_text(car)
-        if in_schedule(at, after):
-            break
     if ha:  # värms kupén samtidigt säger elmätaren inget om batteriet
         for old in list(_following):
             old.cancel()
         spawn(_following, follow_battery(car, ha))
-    if in_schedule(at, after):
+    if shown:
         note(f"Batterivärme inför {at}: inlagd, Lynk visar tiden i bilens schema")
         return done("yes", f"Batterivärmen är inlagd inför {at}. Lynk visar den i bilens schema")
     if after is None:
         note(f"Batterivärme inför {at}: Lynk tog emot, men schemat gick inte att läsa tillbaka")
         return done("unknown", "Lynk tog emot batterivärmen, men bilens schema gick inte att läsa. Det är osäkert om bilen gör den")
     note(f"Batterivärme inför {at}: EJ bekräftad, syns inte i schemat. Lynk svarar {after}"[:240])
-    return done("no", "Lynk tog emot batterivärmen, men den syns inte i bilens schema. Räkna inte med att batteriet värms")
+    return done("no", "Lynk tog emot batterivärmen, men den syns inte i bilens schema. Räkna inte med att batteriet värms" + (". Laddkabeln sitter inte i, så prova en gång till med den i" if unplugged() else ""))
 
 async def follow_battery(car, ha, step=60):
     """Letar efter tecken på att batteriet verkligen värms: mer el från huset eller lägre laddnivå."""
@@ -205,6 +225,7 @@ async def follow_heat(car, temp, notify, end, extras):
             continue
         inside = climate.get("interiorTemperature")
         cabin = f" Kupén är {round(inside)} °C." if isinstance(inside, (int, float)) else ""
+        cable = " Laddkabeln satt inte i. Med den i drar värmen el från huset." if monitor.dig(s, "charge", "batteryState", "status") == "DISCONNECTED" else ""
         if cabin and inside >= temp - WARM_ENOUGH:
             note("Värmen är klar." + cabin)
             return
@@ -214,7 +235,7 @@ async def follow_heat(car, temp, notify, end, extras):
         after = max(1, round((time.time() - began) / 60))
         note(f"Värmen stängdes av i förtid, inom {after} min.{cabin}")
         if again:
-            await notify(f"Bilen stängde av värmen i förtid två gånger.{cabin}")
+            await notify(f"Bilen stängde av värmen i förtid två gånger.{cabin}{cable}")
             return
         again, began = True, time.time()
         car.heat_state = {"state": "waiting", "text": "Bilen stängde av värmen i förtid. Startar den igen."}
@@ -223,7 +244,7 @@ async def follow_heat(car, temp, notify, end, extras):
             ok, text = await _preheat(car, temp, VERIFY_WAIT, extras.get("heaters", ()), extras.get("rear", True))
         finally:
             car.heat_state = {"state": "ok" if ok else "failed", "text": text[0].upper() + text[1:] + "."}
-        await notify(f"Bilen stängde av värmen i förtid.{cabin} " + ("Den är igång igen." if ok else f"Den gick inte att starta igen ({text})."))
+        await notify(f"Bilen stängde av värmen i förtid.{cabin} " + ("Den är igång igen." if ok else f"Den gick inte att starta igen ({text}).") + cable)
         if not ok:
             return
 
@@ -255,14 +276,16 @@ async def _preheat(car, temp, wait, heaters, rear):
     works = car.old is not None and car.old.error is None
     # Bara den äldre tjänsten kan ta emot att bakrutan inte ska värmas. Går det inte är en varm bil viktigare
     bare = not rear and works
+    # Säten och ratt: den äldre tjänsten kan slå på all extra värme i samma kommando som kupén
+    full = rear and works and bool(heaters)
     for attempt in (1, 2, 3):
         if attempt > 1:
             car.heat_state = {"state": "waiting", "text": f"Värmen startade inte. Försök {attempt} av 3."}
         # 2022 års bil kan ta emot kommandot utan att värmen startar: ta då den äldre vägen om den svarar
-        old = attempt == 1 if bare else attempt == 2 and works
+        old = attempt == 1 if bare or full else attempt == 2 and works
         try:
             if old:
-                await (car.old_command("climate_start", level_of(temp)[0], 30, False) if bare else car.old_command("climate_start"))
+                await (car.old_command("climate_start", level_of(temp)[0], 30, full) if bare or full else car.old_command("climate_start"))
             else:
                 await car.start(temp)
             climate = await _wait_for_heat(car, wait)
@@ -285,6 +308,8 @@ async def _preheat(car, temp, wait, heaters, rear):
             text = "värmen är igång"
             if old and bare:
                 text += f" på nivå {level_of(temp)[1]} utan bakruta. Bilen bekräftar inte att bakrutan är av"
+            elif old and full:
+                text += f" på nivå {level_of(temp)[1]} med all extra värme. Bilen bekräftar inte säten och ratt"
             elif old:
                 text += f" via den äldre tjänsten, som inte tar emot temperatur. Ditt val på {temp} °C gäller inte"
             elif got is None:
