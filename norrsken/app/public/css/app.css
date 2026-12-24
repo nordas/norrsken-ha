@@ -955,3 +955,18 @@ body.intro-on .profiles .plist, body.intro-on .profiles h1 { animation: none; }
 #intro:not(.wait) .in-tap { display: none; }
 @keyframes in-tap { from { opacity: .25; } to { opacity: .9; } }
 
+
+/* Play on a Nest Hub or Chromecast (cast.js): the button in the player and the row at the bottom while it plays there */
+.player.mouse .tcast { right: 11.5rem; }
+.player.mouse.hasair .tcast { right: 20rem; }
+.player.mouse.hascast:not(.nofs) .osd > .clock { right: 20.5rem !important; }
+.player.mouse.hascast.hasair:not(.nofs) .osd > .clock { right: 29rem !important; }
+.castbar { position: fixed; z-index: 110; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; box-sizing: border-box; width: max-content; max-width: calc(100vw - 24px); padding: 8px 10px 8px 16px; border-radius: 16px; background: #22242b; color: #fff; border: 1px solid rgba(255,255,255,.14); box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.castbar .ci { font-size: 22px; color: #5fd0ff; display: grid; margin-right: 6px; }
+.castbar .ct { min-width: 0; flex: 1 1 auto; margin-right: 10px; }
+.castbar .ct b, .castbar .ct span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.castbar .ct b { font-size: 15px; font-weight: 700; }
+.castbar .ct span { font-size: 13px; color: rgba(255,255,255,.72); }
+.castbar .cb { flex: none; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: #fff; font-size: 21px; display: grid; place-items: center; cursor: pointer; }
+.castbar .cb:hover, .castbar .cb.main { background: rgba(255,255,255,.14); }
+.castbar .cb:focus-visible { outline: 2px solid #5fd0ff; }

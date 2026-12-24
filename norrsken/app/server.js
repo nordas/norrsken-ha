@@ -27,6 +27,7 @@ const tcfile = require('./lib/tcfile');
 const airtest = require('./lib/airtest');
 const airlog = require('./lib/airlog');
 const crests = require('./lib/crests');
+const cast = require('./lib/cast');
 const { Services, serviceInfo } = require('./lib/services');
 const { redact, fetchText, pool } = require('./lib/util');
 const pkg = require('./package.json');
@@ -425,6 +426,7 @@ function status() {
     pauseStage: tsbuf.stageInfo(),
     storage: storage.info(),
     downloads: ff.has(),
+    cast: cast.enabled() && ff.has(),
     parentPin: (store.config.profiles || []).some(p => !p.kids && p.pin),
     profiles: publicProfiles(),
     pinRequired: !!setupPin(),
@@ -898,11 +900,12 @@ route('POST', '/api/state/:profile/mylist', async (req, res, q, p) => {
   ok(res, { on: !!b.on });
 });
 
-route('POST', '/api/state/:profile/progress', async (req, res, q, p) => {
-  const b = await readBody(req);
-  const st = store.profileState(store.profile(p.profile).id);
+/** Where someone is in a film or an episode. Returns { done, next } (next: the episode after a finished one), or null. */
+async function saveProgress(profileId, b) {
+  const st = store.profileState(profileId);
   const item = snapshot(b.item);
-  if (!item || item.t === 'live') return bad(res, 'item');
+  if (!item || item.t === 'live') return null;
+  let next = null;
   const pos = Math.max(0, +b.pos || 0);
   const dur = Math.max(0, +b.dur || 0);
   // one entry per series in "Fortsätt titta"
@@ -917,7 +920,8 @@ route('POST', '/api/state/:profile/progress', async (req, res, q, p) => {
         const all = (s && s.seasons ? s.seasons : []).flatMap(x => x.eps);
         const i = all.findIndex(e => e.id === item.id);
         const nx = i >= 0 ? all[i + 1] : null;
-        if (nx) st.progress[nx.k] = { item: snapshot({ ...nx, sn: s.n, bd: s.bd, img: nx.img || s.img }), pos: 0, dur: nx.dur || 0, ts: Date.now(), upnext: true };
+        if (nx) next = snapshot({ ...nx, sn: s.n, bd: s.bd, img: nx.img || s.img });
+        if (nx) st.progress[nx.k] = { item: next, pos: 0, dur: nx.dur || 0, ts: Date.now(), upnext: true };
       } catch (_) { /* no next */ }
     }
   } else {
@@ -927,7 +931,13 @@ route('POST', '/api/state/:profile/progress', async (req, res, q, p) => {
   const keys = Object.keys(st.progress);
   if (keys.length > 400) keys.sort((a, b) => st.progress[a].ts - st.progress[b].ts).slice(0, keys.length - 400).forEach(k => delete st.progress[k]);
   store.saveState();
-  ok(res, { done });
+  return { done, next };
+}
+route('POST', '/api/state/:profile/progress', async (req, res, q, p) => {
+  const b = await readBody(req);
+  const r = await saveProgress(store.profile(p.profile).id, b);
+  if (!r) return bad(res, 'item');
+  ok(res, { done: r.done });
 });
 
 route('POST', '/api/state/:profile/forget', async (req, res, q, p) => {
@@ -2309,6 +2319,190 @@ route('GET', '/rx/play.m3u8', async (req, res, q) => {
   } catch (e) { bad(res, redactAcct(e.message), 502); }
 });
 
+/* ------------------------------------------------------------------ play on a cast screen (Nest Hub, Chromecast) */
+/*
+ * One thing at a time: { id, dev, item, prof, ss, a, live, s: the conversion, at, seen, off, pos, state, local }.
+ * It is an ordinary stream in every other way: the same checks as /api/stream before it starts, and whatever takes the
+ * provider's one connection ends its conversion (ff.stopAll) – castTick then lets the screen go.
+ */
+let casting = null;
+const castLan = () => (process.env.PUBLIC_URL ? process.env.PUBLIC_URL.replace(/\/$/, '') : (lanUrls()[0] || ''));
+const castView = () => (casting ? { id: casting.dev.id, name: casting.dev.name, item: casting.item, live: casting.live, state: casting.state, pos: Math.round(casting.pos || 0), dur: casting.item.dur || 0, vol: casting.vol } : null);
+/** Forget what the screen plays; tell: also ask the screen to stop. */
+function castEnd(why, tell = true) {
+  const c = casting;
+  if (!c) return;
+  casting = null;
+  if (c.s) ff.stopSession(c.s);
+  console.log('[hubb]', c.item.n || '', '– slut:', why);
+  if (tell) cast.service('turn_off', { entity_id: c.dev.id }).catch(e => console.error('[hubb] kunde inte stoppa skärmen:', e.message));
+}
+let castN = 0;
+/** Start (or restart at another spot). Throws { status, message }. */
+async function castPlay({ dev, item, prof, ss = 0, a, force = false }) {
+  const no = (status, m) => Object.assign(new Error(m), { status });
+  const type = item.t, id = String(item.vid || item.id), live = type === 'live', n = ++castN;
+  if (force && tsbuf.matchSession()) stopAllMatchRecs();
+  const busy = matchRecBusy(type, id, false);
+  if (busy) throw no(409, busy);
+  if (live) matchTakeover(id);
+  let url = '', local = false;
+  const self = 'http://127.0.0.1:' + (server.address() || {}).port;
+  const rec = live ? sameChannelRec(id, '') : null; // the match is being recorded: from the recording, no second connection
+  const dl = live ? null : downloads.doneFor(type, id);
+  if (rec) { url = self + rec.url.replace('index.m3u8', 'live.m3u8'); local = true; }
+  else if (dl) { url = self + '/dl/' + dl.file + '?ft=' + fileToken(dl.id); local = true; }
+  else {
+    const src = catalog.streamUrl(type, id, item.ext);
+    if (!src || !src.primary) throw no(404, 'Kunde inte hitta strömmen');
+    takeConnection('hubben');
+    url = src.primary;
+  }
+  lastStreamAt = lastPlayAt = Date.now();
+  if (casting) { const o = casting; casting = null; if (o.s) ff.stopSession(o.s); }
+  const c = casting = { id: require('crypto').randomBytes(12).toString('hex'), dev, item, prof: prof.id, ss, a, live, local, s: null, at: Date.now(), off: 0, pos: ss, state: 'startar', saved: 0 };
+  const mine = () => casting === c && n === castN;
+  try {
+    let track = a | 0;
+    if (!live && a === undefined) { // the file's default sound track, which isn't always the first
+      try { track = Math.max(0, (await ff.probe(url, catalog.ua())).audio.findIndex(x => x.def)); } catch (_) { /* the first */ }
+      if (!mine()) throw no(409, 'Något annat började spela');
+    }
+    c.a = track;
+    for (const t0 = Date.now(); ; await new Promise(r => setTimeout(r, 1000))) { // a recording that only just began has no list yet
+      c.s = await ff.hlsSession(url, { group: 'hubb:' + c.id, ss, a: track, ua: catalog.ua(), hub: { live, height: dev.height, local } });
+      if (!mine()) throw no(409, 'Något annat började spela');
+      try { await ff.hlsPlaylist(c.s, '/rx'); break; } catch (e) { if (!rec || Date.now() - t0 > 25e3 || !mine()) throw e; ff.stopSession(c.s); }
+    }
+    if (!mine()) throw no(409, 'Något annat började spela');
+    const img = String(item.img || item.bd || '');
+    const pic = /^https:\/\//.test(img) ? img : img.startsWith('/') || /^img\?/.test(img) ? castLan() + '/' + img.replace(/^\//, '') : '';
+    const title = type === 'episode' ? (item.sn || item.n) : item.n;
+    await cast.service('play_media', {
+      entity_id: dev.id, media_content_type: 'application/vnd.apple.mpegurl', media_content_id: castLan() + '/hubb/' + c.id + '/index.m3u8',
+      extra: { title: title || 'Norrsken', ...(pic ? { thumb: pic } : {}), stream_type: live ? 'LIVE' : 'BUFFERED' },
+    });
+    if (!mine()) return castView();
+    c.at = Date.now();
+    c.state = 'startar';
+    console.log('[hubb]', item.n || id, '→', dev.name);
+    return castView();
+  } catch (e) {
+    if (mine()) { casting = null; }
+    if (c.s) ff.stopSession(c.s);
+    throw e;
+  }
+}
+const castItem = (type, id) => { const it = catalog.get(type, id); return it ? { ...snapshot(it), t: type, id: String(id) } : null; };
+let castBusy = false;
+async function castTick() {
+  const c = casting;
+  if (!c || castBusy || c.state === 'byter') return;
+  castBusy = true;
+  try {
+    if (!c.s) return; // on its way
+    lastStreamAt = lastPlayAt = Date.now(); // someone watches: downloads and warm-ups wait
+    if (c.s.dead) {
+      // its connection was taken. A match that began on this very channel: over to the recording of it
+      if (c.live && !c.local && sameChannelRec(c.item.id, '')) { c.state = 'byter'; await castPlay({ dev: c.dev, item: c.item, prof: { id: c.prof } }); return; }
+      return castEnd('något annat tog strömmen');
+    }
+    const st = await cast.state(c.dev.id);
+    if (casting !== c) return;
+    // the provider dropped the channel: asked for again, a few times (counted afresh once it has held for two minutes)
+    if (c.live && c.s.done && cast.onAir(st, c.id) && st.state !== 'paused') {
+      const drops = Date.now() - c.at > 120e3 ? 1 : (c.drops || 0) + 1;
+      if (drops > 5) return castEnd('leverantören tappar kanalen gång på gång');
+      console.log('[hubb]', c.item.n || '', 'tappades – startar om');
+      c.state = 'byter';
+      await castPlay({ dev: c.dev, item: c.item, prof: { id: c.prof } });
+      if (casting) casting.drops = drops;
+      return;
+    }
+    const on = cast.onAir(st, c.id);
+    if (on) {
+      c.off = 0; c.seen = true; c.state = st.state; c.vol = st.attributes.volume_level;
+      const p = c.live ? null : cast.position(st);
+      if (p !== null) c.pos = c.ss + p;
+      if (st.state === 'paused') { // a pause may last half an hour; the conversion waits for it
+        c.pausedAt = c.pausedAt || Date.now();
+        if (Date.now() - c.pausedAt > 30 * 60e3) return castEnd('pausad länge');
+        c.s.last = Date.now();
+      } else c.pausedAt = 0;
+      if (!c.live && c.pos > 30 && Date.now() - c.saved > 20e3) { c.saved = Date.now(); await saveProgress(c.prof, { item: c.item, pos: c.pos, dur: c.item.dur || 0 }); }
+      return;
+    }
+    // over, or someone chose something else on the screen (Home Assistant's answer can lag: twice in a row)
+    if (!c.seen && Date.now() - c.at < 30e3) return;
+    if (++c.off < 2) return;
+    let next = null;
+    if (!c.live && c.seen) {
+      const r = await saveProgress(c.prof, { item: c.item, pos: c.pos, dur: c.item.dur || 0 });
+      // the next episode only when this one ran to its end on the screen, not when someone stopped it in the credits
+      if (r && r.done && r.next && st.state === 'idle') next = r.next;
+    }
+    if (casting !== c) return;
+    if (next) {
+      const prof = store.profile(c.prof);
+      if (!prof.kids || catalog.allowed('episode', next.id, prof)) { console.log('[hubb] nästa avsnitt'); c.state = 'byter'; await castPlay({ dev: c.dev, item: next, prof }); return; }
+    }
+    castEnd(c.seen ? 'klar eller stoppad på skärmen' : 'skärmen började aldrig spela', false);
+  } catch (e) {
+    if (casting === c && c.state === 'byter') castEnd(redactAcct(e.message));
+    else console.error('[hubb]', redactAcct(e.message));
+  } finally { castBusy = false; }
+}
+setInterval(castTick, +process.env.NSK_CAST_TICK || 5000).unref();
+
+
+route('GET', '/api/cast', async (req, res, q) => {
+  if (!cast.enabled() || !ff.has()) return ok(res, { enabled: false, devices: [], now: null });
+  if (q.get('now')) return ok(res, { enabled: true, now: castView() });
+  try { ok(res, { enabled: true, devices: (await cast.devices(q.get('fresh') === '1')).map(({ id, name }) => ({ id, name })), now: castView() }); } catch (e) { bad(res, 'Home Assistant svarar inte: ' + e.message, 502); }
+});
+route('POST', '/api/cast/play', async (req, res, q) => {
+  const b = await readBody(req);
+  if (!cast.enabled()) return bad(res, 'Norrsken når inte Home Assistant', 501);
+  if (!ff.has()) return bad(res, 'ffmpeg saknas på servern', 501);
+  if (!catalog.ready()) return bad(res, 'inte redo', 503);
+  const type = String(b.type || ''), id = String(b.id || '');
+  if (!['live', 'movie', 'episode'].includes(type) || !id) return bad(res, 'item');
+  const prof = profileOf(q);
+  if (prof.kids && !catalog.allowed(type, id, prof)) return bad(res, 'Det här finns inte i barnprofilen', 403);
+  if (!pinOk(q, prof)) return bad(res, 'Profilen är låst – välj den igen och ange PIN-koden', 401);
+  try {
+    const dev = (await cast.devices(true)).find(d => d.id === b.device);
+    if (!dev) return bad(res, 'Skärmen hittas inte på nätverket', 404);
+    const snap = snapshot(b.item && b.item.t === type ? b.item : castItem(type, id)) || { t: type };
+    const item = { ...snap, t: type, id: String(snap.id || id), vid: id, ...(b.ext ? { ext: String(b.ext) } : {}) };
+    // (the version played – 4K or not – can be another file than the title's own entry in "Fortsätt titta")
+    ok(res, { ok: true, now: await castPlay({ dev, item, prof, ss: type === 'live' ? 0 : Math.max(0, +b.ss || 0), a: Number.isInteger(b.a) && b.a >= 0 ? b.a : undefined, force: !!b.force }) });
+  } catch (e) { bad(res, redactAcct(e.message), e.status || 502); }
+});
+route('POST', '/api/cast/cmd', async (req, res) => {
+  const b = await readBody(req);
+  const c = casting;
+  if (!c) return bad(res, 'Inget spelas på skärmen', 404);
+  try {
+    if (b.cmd === 'stop') { if (!c.live && c.pos > 30) await saveProgress(c.prof, { item: c.item, pos: c.pos, dur: c.item.dur || 0 }); castEnd('stoppad'); return ok(res, { ok: true, now: null }); }
+    if (b.cmd === 'pause' || b.cmd === 'play') { await cast.service('media_' + b.cmd, { entity_id: c.dev.id }); c.state = b.cmd === 'pause' ? 'paused' : 'playing'; } else if (b.cmd === 'volume') {
+      const v = Math.max(0, Math.min(1, +b.v || 0));
+      await cast.service('volume_set', { entity_id: c.dev.id, volume_level: v }); c.vol = v;
+    } else if (b.cmd === 'seek' && !c.live) {
+      const max = c.item.dur ? c.item.dur - 10 : Infinity;
+      return ok(res, { ok: true, now: await castPlay({ dev: c.dev, item: c.item, prof: { id: c.prof }, ss: Math.max(0, Math.min(max, +b.pos || 0)), a: c.a }) });
+    } else return bad(res, 'cmd');
+    ok(res, { ok: true, now: castView() });
+  } catch (e) { bad(res, redactAcct(e.message), e.status || 502); }
+});
+// what the screen fetches (the pieces are /rx/…): the address holds a random name, never the provider's
+route('GET', '/hubb/:id/index.m3u8', async (req, res, q, p) => {
+  const c = casting;
+  if (!c || c.id !== p.id || !c.s || c.s.dead) return bad(res, 'slut', 404);
+  c.s.last = Date.now();
+  try { send(res, 200, await ff.hlsPlaylist(c.s, '/rx'), 'application/vnd.apple.mpegurl', { 'Cache-Control': 'no-store' }); } catch (e) { bad(res, redactAcct(e.message), 502); }
+});
+
 route('POST', '/rx/stop', (req, res, q) => { ff.stopGroup(q.get('t') || ''); ok(res, { ok: true }); });
 route('GET', '/rx/stat', (req, res, q) => ok(res, ff.sessionStat(q.get('t') || '') || { speed: 0, out: 0, none: true }));
 
@@ -2318,7 +2512,7 @@ route('GET', '/rx/:id/:name', (req, res, q, p) => {
   fs.stat(f, (err, st) => {
     // 410: it was there, the player starts the conversion again from where it wants to be
     if (err) return ff.wasFreed(p.id, p.name) ? bad(res, 'borttagen', 410) : bad(res, 'saknas', 404);
-    res.writeHead(200, { 'Content-Type': p.name.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment', 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+    res.writeHead(200, { 'Content-Type': p.name.endsWith('.ts') ? 'video/mp2t' : p.name.endsWith('.mp4') ? 'video/mp4' : 'video/iso.segment', 'Content-Length': st.size, 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
     const rs = fs.createReadStream(f);
     rs.on('error', () => res.destroy()); // removed between the two
     rs.pipe(res);
@@ -2652,6 +2846,7 @@ const server = http.createServer(async (req, res) => {
   // what a TV fetches over AirPlay (its receiver is hls.js in a web engine): every answer readable by it, errors too –
   // an error it may not read counts as a CORS failure and it gives up instead of trying again (TV log 12 Nov)
   if (/^\/(pause|mrec)\//.test(pathname)) { res.setHeader('Access-Control-Allow-Origin', '*'); airlog.watch(req, res, pathname); }
+  if (/^\/(hubb|rx)\//.test(pathname)) res.setHeader('Access-Control-Allow-Origin', '*'); // (a cast screen is a web page elsewhere)
   try {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Range, Content-Type, X-Pin', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' });
@@ -2722,4 +2917,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { store.flush(); 
 
 if (require.main === module) start();
 
-module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); pvOn.clear(); playing.clear(); cancelPrep(); ff.stopAll(); } };
+module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _castTick: castTick, _casting: () => casting, _streamIdle: () => { casting = null; lastStreamAt = lastPlayAt = 0; directOn.clear(); pvOn.clear(); playing.clear(); cancelPrep(); ff.stopAll(); } };

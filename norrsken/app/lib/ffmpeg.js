@@ -265,6 +265,47 @@ function argsFor(info, p, url, ss, a, ua, dir) {
   }
   return args;
 }
+/** Filters this ffmpeg has (HDR to ordinary colours needs zscale). */
+let filters = null;
+function hasFilter(name) {
+  if (filters === null) {
+    let out = '';
+    try { out = String(spawnSync(FF, ['-hide_banner', '-filters'], { timeout: 5000 }).stdout || ''); } catch (_) { /* below */ }
+    if (!out) return false;
+    filters = new Set(out.split(/\s+/));
+  }
+  return filters.has(name);
+}
+/**
+ * For a cast screen (Nest Hub: H.264 up to 720p at 60 pictures a second, stereo): always MPEG-TS pieces, which Google's
+ * player expects. hub: { live, height, local }. local: read from this server (a match being recorded, a download).
+ */
+function hubArgs(info, hub, url, ss, a, ua, dir) {
+  const H = hub.height, W = Math.round(H * 16 / 9);
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
+  if (!hub.local) args.push('-user_agent', ua || DEFAULT_UA);
+  if (!hub.local && !/\.m3u8?(\?|$)/i.test(url)) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
+  args.push('-probesize', hub.live ? '3M' : '8M', '-analyzeduration', hub.live ? '2M' : '3M', '-fflags', '+genpts+discardcorrupt');
+  if (ss > 0 && !hub.live) args.push('-ss', String(ss));
+  args.push('-i', url, '-map', '0:v:0', '-map', '0:a:' + (a | 0) + '?');
+  const seg = hub.live ? 2 : 4;
+  const fits = !hub.live && info && info.video === 'h264' && info.pix === 'yuv420p' && info.height > 0 && info.height <= H && info.width <= W && (!info.sar || info.sar === '1:1');
+  if (fits) args.push('-c:v', 'copy');
+  else {
+    const vf = ['yadif=deint=interlaced', "scale='trunc(iw*sar/2)*2':ih", 'setsar=1', "scale='min(" + W + ",iw)':'min(" + H + ",ih)':force_original_aspect_ratio=decrease:force_divisible_by=2"];
+    // HDR shown as it is looks grey on an ordinary screen (after scaling down: far fewer pixels to work on)
+    if (info && info.hdr && hasFilter('zscale') && hasFilter('tonemap')) vf.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv');
+    vf.push('format=yuv420p');
+    args.push('-vf', vf.join(','), '-c:v', 'libx264', '-preset', hub.live || (info && info.height > 1100) ? 'superfast' : 'veryfast', '-profile:v', 'high', '-level', H > 720 ? '4.2' : '4.1',
+      '-crf', '22', '-maxrate', H > 720 ? '8M' : '4M', '-bufsize', H > 720 ? '12M' : '6M', '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*' + seg + ')');
+  }
+  args.push('-c:a', 'aac', '-b:a', '160k', '-ac', '2', '-ar', '48000', '-sn', '-dn', '-max_muxing_queue_size', '2048', '-f', 'hls', '-hls_time', String(seg), '-hls_segment_type', 'mpegts');
+  // live: a sliding list of the newest pieces; a film: every piece, so the screen's own bar can jump in what is made
+  if (hub.live) args.push('-hls_list_size', '8', '-hls_delete_threshold', '4', '-hls_flags', 'independent_segments+temp_file+delete_segments');
+  else args.push('-hls_list_size', '0', '-hls_playlist_type', 'event', '-hls_flags', 'independent_segments+temp_file');
+  args.push('-hls_segment_filename', path.join(dir, 's%05d.ts'), path.join(dir, 'index.m3u8'));
+  return args;
+}
 const BITMAP_SUBS = /^(hdmv_pgs_subtitle|pgssub|dvd_subtitle|dvdsub|dvb_subtitle|dvbsub|xsub)$/;
 function textSubs(info) { return ((info && info.subs) || []).filter(sb => sb.text && !BITMAP_SUBS.test(sb.codec || '')); }
 
@@ -292,7 +333,9 @@ setInterval(() => {
   for (const s of sessions.values()) if (now - s.last > (s.warm ? 60e3 : 90e3)) stopSession(s);
 }, 15e3).unref();
 
-const segFile = (s, n) => path.join(s.dir, 's' + String(n).padStart(5, '0') + '.m4s');
+const segFile = (s, n) => path.join(s.dir, 's' + String(n).padStart(5, '0') + (s.hub ? '.ts' : '.m4s'));
+/** Has this conversion given anything yet? (the start file, or for a cast screen the first piece) */
+const begun = (s) => fs.existsSync(s.hub ? path.join(s.dir, 'index.m3u8') : path.join(s.dir, 'init.mp4'));
 function hold(s) {
   if (s.held || s.done || s.dead || !s.proc) return;
   s.held = Date.now();
@@ -307,7 +350,7 @@ function release(s) {
 /** Keep one conversion inside its share of memory: remove what the viewer has passed, hold ffmpeg when far ahead. */
 function balance(s, { max = rxMax(), free = freeBytes(HLS_ROOT) } = {}) {
   let segs;
-  try { segs = fs.readdirSync(s.dir).map(f => /^s(\d{5})\.m4s$/.exec(f)).filter(Boolean).map(m => +m[1]).sort((x, y) => x - y); } catch (_) { return; }
+  try { segs = fs.readdirSync(s.dir).map(f => /^s(\d{5})\.(?:m4s|ts)$/.exec(f)).filter(Boolean).map(m => +m[1]).sort((x, y) => x - y); } catch (_) { return; }
   const at = s.at === undefined ? -1 : s.at; // the piece the viewer asked for last
   s.size = s.size || new Map();
   const size = (n) => { let z = s.size.get(n); if (z === undefined) { try { z = fs.statSync(segFile(s, n)).size; } catch (_) { z = 0; } s.size.set(n, z); } return z; };
@@ -333,7 +376,7 @@ function keptFrom(s) {
 }
 /** Was this piece there, but removed behind the viewer? */
 function wasFreed(id, name) {
-  const n = /^s(\d{5})\.m4s$/.exec(name);
+  const n = /^s(\d{5})\.(?:m4s|ts)$/.exec(name);
   if (n) for (const s of sessions.values()) if (s.id === id) return +n[1] < (s.freed || 0);
   return false;
 }
@@ -343,8 +386,8 @@ function wasFreed(id, name) {
  * group identifies the film: starting a new position stops the old one, so the provider only sees one connection.
  */
 function hlsSession(url, opts) {
-  const { group, ss = 0, a = 0, safe = false, caps = {} } = opts;
-  const key = group + '|' + Math.floor(ss) + '|' + a + '|' + (safe ? 's' : Object.keys(caps).sort().join(','));
+  const { group, ss = 0, a = 0, safe = false, caps = {}, hub = null } = opts;
+  const key = (hub ? 'hub' + hub.height + '|' : '') + group + '|' + Math.floor(ss) + '|' + a + '|' + (safe ? 's' : Object.keys(caps).sort().join(','));
   const s = sessions.get(key);
   if (s && !s.dead && s.warm && s.done && !fs.existsSync(path.join(s.dir, 'init.mp4'))) stopSession(s); // made ready in vain (the provider said no then): a new try
   if (s && !s.dead) { s.last = Date.now(); if (!opts.warm) s.warm = false; return Promise.resolve(s); }
@@ -358,7 +401,7 @@ function hlsSession(url, opts) {
 }
 
 async function startSession(url, key, opts, st) {
-  const { group, ss = 0, a = 0, ua, audioMode = 'auto', maxRes = 'orig', caps = {}, safe = false } = opts;
+  const { group, ss = 0, a = 0, ua, audioMode = 'auto', maxRes = 'orig', caps = {}, safe = false, hub = null } = opts;
   let s;
   // the memory first: a film that can't start doesn't stop the one that plays (whose memory it takes over)
   if (!HLS_ROOT) throw new Error('Inget minnesutrymme för att konvertera filmen (/dev/shm saknas)');
@@ -368,7 +411,8 @@ async function startSession(url, key, opts, st) {
   for (const o of sessions.values()) stopSession(o);
   for (const x of starting.values()) if (x !== st) x.dead = true;
   let info = null;
-  try { info = await probe(url, ua, { warm: st.warm }); } catch (_) { /* go blind */ }
+  // (a live channel for a cast screen is always converted: reading it first would be a second connection)
+  if (!(hub && hub.live)) try { info = await probe(url, ua, { warm: st.warm }); } catch (_) { /* go blind */ }
   if (st.dead) throw new Error('Något annat började spela'); // it took the connection while the file was read
   const p = plan(info, safe ? {} : caps, { a, audioMode, maxRes: safe ? '1080' : maxRes });
   if (safe && !p.videoCopy) p.scale = true;
@@ -376,10 +420,11 @@ async function startSession(url, key, opts, st) {
   const id = Math.random().toString(36).slice(2, 10);
   const dir = path.join(HLS_ROOT, id);
   fs.mkdirSync(dir, { recursive: true });
-  console.log('[remux]', info ? info.video + ' ' + (info.width ? info.width + 'x' : '') + info.height + 'p ' + (info.pix || '') + (info.sar && info.sar !== '1:1' ? ' sar ' + info.sar : '') + (info.hdr ? ' ' + info.hdr : '') + ' ' + (info.audio[a] || {}).codec : 'okänd fil', '→ bild', p.videoCopy ? 'orörd' : 'H.264' + (p.scale ? ' 1080p' : ''), '· ljud', p.audio.copy ? 'orört' : p.audio.codec + ' ' + p.audio.ch + 'ch', '· från', Math.floor(ss) + 's', '(HLS)');
-  s = { key, group, id, dir, proc: null, last: Date.now(), dead: false, err: '', done: false, warm: st.warm, tries: 0, ss: Math.max(0, +ss || 0), subs: textSubs(info).map(sb => sb.i) };
+  if (hub) console.log('[hubb]', info ? info.video + ' ' + info.height + 'p' : hub.live ? 'kanal' : 'okänd fil', '→ H.264', 'högst', hub.height + 'p · AAC stereo · från', Math.floor(ss) + 's');
+  else console.log('[remux]', info ? info.video + ' ' + (info.width ? info.width + 'x' : '') + info.height + 'p ' + (info.pix || '') + (info.sar && info.sar !== '1:1' ? ' sar ' + info.sar : '') + (info.hdr ? ' ' + info.hdr : '') + ' ' + (info.audio[a] || {}).codec : 'okänd fil', '→ bild', p.videoCopy ? 'orörd' : 'H.264' + (p.scale ? ' 1080p' : ''), '· ljud', p.audio.copy ? 'orört' : p.audio.codec + ' ' + p.audio.ch + 'ch', '· från', Math.floor(ss) + 's', '(HLS)');
+  s = { key, group, id, dir, proc: null, last: Date.now(), dead: false, err: '', done: false, warm: st.warm, tries: 0, ss: Math.max(0, +ss || 0), hub, subs: hub ? [] : textSubs(info).map(sb => sb.i) };
   const start = () => {
-    const proc = s.proc = spawn(FF, argsFor(info, p, url, ss, a, ua, dir));
+    const proc = s.proc = spawn(FF, hub ? hubArgs(info, hub, url, ss, a, ua, dir) : argsFor(info, p, url, ss, a, ua, dir));
     proc.stderr.on('data', d => { if (s.err.length < 3000) s.err += d; });
     // speed log: how fast the film arrives from the provider compared with playing it (under 1.0× = it will buffer)
     const t0 = Date.now();
@@ -390,7 +435,7 @@ async function startSession(url, key, opts, st) {
       const kv = {};
       for (const l of lines) { const i = l.indexOf('='); if (i > 0) kv[l.slice(0, i)] = l.slice(i + 1).trim(); }
       const outS = (+kv.out_time_us || +kv.out_time_ms || 0) / 1e6;
-      if (!firstSeen && fs.existsSync(path.join(dir, 's00000.m4s'))) {
+      if (!firstSeen && fs.existsSync(segFile(s, 0))) {
         firstSeen = true;
         console.log('[remux] första bilden klar efter', ((Date.now() - t0) / 1000).toFixed(1), 's');
       }
@@ -408,7 +453,7 @@ async function startSession(url, key, opts, st) {
       if (s.dead) return;
       // the provider answered with an error page (often: the previous stream's connection hadn't closed yet): a few more times,
       // a little longer apart each time
-      const nothing = !fs.existsSync(path.join(dir, 'init.mp4'));
+      const nothing = !begun(s);
       if (code && code !== 255 && nothing && s.tries < 4) {
         s.tries++;
         console.log('[remux] leverantören svarade inte med video – försöker igen');
@@ -432,10 +477,10 @@ async function hlsPlaylist(s, prefix) {
   for (;;) {
     let text = '';
     try { text = fs.readFileSync(f, 'utf8'); } catch (_) { /* not yet */ }
-    if (/#EXTINF/.test(text)) {
+    if (/#EXTINF/.test(text) && (!s.hub || s.done || (text.match(/#EXTINF/g) || []).length > 1)) {
       // the playlist grows while converting: tell players to start at the beginning, not at the "live" end
       // (Safari/iPhone otherwise jump forward and keep buffering)
-      if (text.indexOf('#EXT-X-START') < 0) text = text.replace('#EXTM3U', '#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES');
+      if (!(s.hub && s.hub.live) && text.indexOf('#EXT-X-START') < 0) text = text.replace('#EXTM3U', '#EXTM3U\n#EXT-X-START:TIME-OFFSET=0,PRECISE=YES');
       return text.split('\n').map((l) => {
         if (l.startsWith('#EXT-X-MAP:URI="')) return l.replace(/URI="([^"]+)"/, (m, u) => 'URI="' + prefix + '/' + s.id + '/' + path.basename(u) + '"');
         if (l && l[0] !== '#') return prefix + '/' + s.id + '/' + path.basename(l.trim());
@@ -452,7 +497,7 @@ function hlsFile(id, name) {
   for (const s of sessions.values()) {
     if (s.id === id) {
       s.last = Date.now();
-      if (!/^(init\.mp4|s\d{5}\.m4s)$/.test(name)) return null;
+      if (!/^(init\.mp4|s\d{5}\.(m4s|ts))$/.test(name)) return null;
       const n = /^s(\d{5})/.exec(name);
       if (n) s.at = +n[1]; // where the viewer is (also after a jump back)
       return path.join(s.dir, name);
@@ -488,4 +533,4 @@ function sessionStat(group) {
   return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, stopProbe, probed, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { _hubArgs: hubArgs, stopSession, _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, stopProbe, probed, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };

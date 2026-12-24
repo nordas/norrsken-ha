@@ -795,3 +795,12 @@ html.m .profiles .pe::before { content: ''; position: absolute; inset: -8px; } /
   .m-ch-logo { width: 64px; height: 44px; }
   html.m .m-chmore { width: 20px; }
 }
+
+/* Play on the hub: left of full screen and AirPlay */
+.player.touch .tcast { right: 58px; top: calc(10px + env(safe-area-inset-top)); font-size: 22px; }
+.player.touch.nofs .tcast { right: 10px; }
+.player.touch.hasair .tcast { right: 106px; }
+.player.touch.nofs.hasair .tcast { right: 58px; }
+.player.touch.hascast.hasair:not(.nofs) .osd .ttl { right: 158px; }
+html.m .castbar { bottom: calc(76px + env(safe-area-inset-bottom)); width: calc(100vw - 24px); }
+@media (max-width: 500px) { html.m .castbar .cb { width: 40px; } html.m .castbar .vol { display: none; } }

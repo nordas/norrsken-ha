@@ -84,6 +84,7 @@
     x: '<path d="M6 6l12 12M18 6L6 18"/>',
     fs: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     up: '<path d="M6 14.5l6-6 6 6"/>',
+    cast: '<path d="M3 8V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5"/><path d="M3 12a8 8 0 0 1 8 8M3 16a4 4 0 0 1 4 4M3 19.8v.2"/>',
     airplay: '<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="M12 15l5 6H7z"/>',
     thumb: '<path d="M7 11v9H4v-9z"/><path d="M7 11l4-8a2 2 0 0 1 2 2v4h5.5a2 2 0 0 1 2 2.3l-1.2 7A2 2 0 0 1 17.3 20H7"/>',
     thumbdown: '<path d="M7 13V4H4v9z"/><path d="M7 13l4 8a2 2 0 0 0 2-2v-4h5.5a2 2 0 0 0 2-2.3l-1.2-7A2 2 0 0 0 17.3 4H7"/>',
@@ -179,7 +180,7 @@
   };
   NS.api = {
     get: function (p, t) { return req('GET', q(p), null, t); },
-    post: function (p, b) { return req('POST', p, b); },
+    post: function (p, b, t) { return req('POST', p, b, t); },
     status: function () { return req('GET', 'api/status'); },
     page: function (p) { return NS.api.get('api/page/' + p); },
     list: function (type, cat, offset, limit) { return NS.api.get('api/list?type=' + type + '&cat=' + encodeURIComponent(cat) + '&offset=' + (offset || 0) + '&limit=' + (limit || 40)); },
