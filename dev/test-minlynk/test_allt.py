@@ -322,3 +322,84 @@ def test_battery_heating_is_followed_for_signs():
     assert "1,8 kW mer" in asyncio.run(go(2000, .9))
     assert "från 90 till 87 %" in asyncio.run(go(210, .87))
     assert "inget tecken" in asyncio.run(go(210, .9))
+
+def follow(c, monkeypatch, temp=21, minutes=20):
+    """Följer värmen utan att vänta på riktigt. Svaren från bilen läses av fyra minuter åt gången."""
+    clock, said = [0.0], []
+    real = asyncio.sleep
+    async def quickly(s): clock[0] += s; await real(0)
+    monkeypatch.setattr(scheduler, "asyncio", type("A", (), {**{k: getattr(asyncio, k) for k in dir(asyncio) if not k.startswith("__")}, "sleep": staticmethod(quickly)}))
+    monkeypatch.setattr(scheduler, "time", type("T", (), {"time": staticmethod(lambda: clock[0]), "monotonic": staticmethod(lambda: clock[0])}))
+    async def notify(text): said.append(text)
+    return clock, said, scheduler.warm(c.app_car, temp, notify, minutes)
+
+def test_heat_that_dies_early_is_started_again(monkeypatch):
+    async def t(c, api, posts):
+        clock, said, job = follow(c, monkeypatch)
+        peek, seen = c.app_car.peek, []
+        async def look():
+            seen.append(clock[0])
+            if len(seen) == 2: api.data["climate"]["status"] = "INACTIVE"
+            return await peek()
+        c.app_car.peek = look
+        await job
+        assert [x[0] for x in api.calls].count("start_conditioning") == 2
+        assert any("i förtid" in x and "igång igen" in x for x in said)
+        assert "stängdes av i förtid" in str(store.load("log.json", []))
+        assert clock[0] <= 20 * 60 + 200  # schemaläggaren i bakgrunden flyttar också klockan
+    with_app(t)
+
+def test_heat_is_left_alone_when_done_unlocked_or_taken_over(monkeypatch):
+    def case(change, taken=False):
+        async def t(c, api, posts):
+            _, said, job = follow(c, monkeypatch)
+            peek = c.app_car.peek
+            async def look():
+                api.data["climate"].update(change)
+                return None if taken else await peek()
+            c.app_car.peek = look
+            await job
+            assert [x[0] for x in api.calls].count("start_conditioning") == 1
+            assert not any("i förtid" in x for x in said)
+        with_app(t)
+    case({"status": "INACTIVE", "interiorTemperature": 19.4})
+    case({"status": "DISABLED_UNLOCKED_CAR"})
+    case({"status": "INACTIVE", "updatedAt": "1969-12-22T20:00:00+00:00"})  # gammalt värde
+    case({}, taken=True)
+
+def test_stop_ends_the_following():
+    async def t(c, api, posts):
+        await c.post("/api/start", json={"temp": 21})
+        await c.post("/api/stop", json={})
+        await asyncio.sleep(.05)
+        assert not c.app["tasks"]
+    with_app(t)
+
+def test_schedule_takes_the_other_path_when_it_is_not_shown():
+    async def t(c, api, posts):
+        async def travel(vin):
+            return {"schedules": [x[1] for x in api.calls if x[0] == "set_climate_schedule_direct"]}
+        api.get_scheduled_travel = travel
+        r = await (await c.post("/api/heat/battery", json={})).json()
+        assert r["ok"] and [x[0] for x in api.calls] == ["set_climate_schedule", "set_climate_schedule_direct"]
+        assert "andra vägen" in str(store.load("log.json", []))
+        await c.post("/api/car/climate", json={"cabin": True, "battery": True, "time": "07:00", "occurrence": "DAILY"})
+        assert "Lynk visar tiden" in store.load("log.json", [])[0]["text"]
+    with_app(t)
+
+def test_chosen_seats_use_the_old_service_when_it_answers():
+    async def t(c, api, posts):
+        api.heats_old = True
+        assert await scheduler.preheat(c.app_car, 21, wait=0, heaters=["front_left_seat"])
+        assert api.calls[0] == ("old_climate_start", "MEDIUM", 30, True)
+        assert ("start_heaters", ["FRONT_LEFT_SEAT"]) in api.calls
+        assert "all extra värme" in str(store.load("log.json", []))
+    with_app(t, old=True)
+
+def test_battery_heating_without_cable_says_so():
+    async def t(c, api, posts):
+        async def empty(vin): return {"schedules": []}
+        api.get_scheduled_travel = empty
+        store.save("last.json", {"charge": {"batteryState": {"status": "DISCONNECTED"}}})
+        assert "Laddkabeln sitter inte i" in (await (await c.post("/api/heat/battery", json={})).json())["text"]
+    with_app(t)
