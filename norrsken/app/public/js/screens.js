@@ -1018,7 +1018,7 @@
     this.paintBtns();
     if (z === 'rows') this.rows.layout();
     clearTimeout(this._trT);
-    if (z === 'btns') this._trT = setTimeout(function () { if (self.zone === 'btns' && NS.router.top() === self) NS.trailer.resume(self.item, self.pvHost); }, 700); // up again: the trailer goes on
+    if (z === 'btns') this._trT = setTimeout(function () { if (self.zone !== 'btns' || NS.router.top() !== self) return; NS.trailer.resume(self.item, self.pvHost); if (!self.pvItem && self.info) self.preview(); }, 700); // up again: the trailer goes on
   };
 
   Detail.prototype.rowFocus = function (it, row) {

@@ -75,6 +75,7 @@
     // the page closes or reloads: say so, or the server counts this device as watching for a while yet
     window.addEventListener('pagehide', function () {
       var P = NS.router.top(), ts = P && P.tshift;
+      if (P && P.sn && !P.downloaded && navigator.sendBeacon) { try { navigator.sendBeacon('api/watching', JSON.stringify({ end: true, n: P.sn, dev: NS.dev })); } catch (e) { /* ignore */ } }
       if (!ts || !ts.id || ts.match || !navigator.sendBeacon) return;
       ts.lost = true; // (Safari may bring the page back as it was: then the channel starts again)
       try { navigator.sendBeacon('api/pause/' + ts.id + '/stop'); } catch (e) { /* ignore */ }

@@ -48,8 +48,8 @@ function probe(url, ua, { warm = false } = {}) {
   const c = probes.get(url);
   if (c) return Promise.resolve(c);
   const on = probing.get(url);
-  if (on) { if (!warm) { on.warm = false; on.n++; } return on.pr; }
-  const e = { warm, n: warm ? 0 : 1, kill: null, pr: null }; // n: how many wait for it
+  if (on) { if (!warm) on.warm = false; return on.pr; }
+  const e = { warm, kill: null, pr: null };
   e.pr = probeOnce(url, ua, (kill) => { e.kill = kill; }).finally(() => { if (probing.get(url) === e) probing.delete(url); });
   probing.set(url, e);
   return e.pr;
@@ -58,11 +58,12 @@ function probe(url, ua, { warm = false } = {}) {
 function stopWarmProbe(keepUrl) {
   for (const [u, e] of [...probing]) if (e.warm && u !== keepUrl) { probing.delete(u); if (e.kill) e.kill(); }
 }
-/** Someone stopped waiting for the reading of this file. Nobody left: it ends, and the connection is free. */
-function leaveProbe(url) {
+/** End the reading of this file, whoever waits: the file itself is about to play on the same connection. */
+function stopProbe(url) {
   const e = probing.get(url);
-  if (e && --e.n <= 0) { probing.delete(url); if (e.kill) e.kill(); }
+  if (e) { probing.delete(url); if (e.kill) e.kill(); }
 }
+function probed(url) { return !!probes.get(url); }
 function warmProbing() { for (const e of probing.values()) if (e.warm) return true; return false; }
 
 /** HDR kind of a video stream from ffprobe: 'Dolby Vision', 'HDR10', 'HLG' or ''. */
@@ -487,4 +488,4 @@ function sessionStat(group) {
   return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, leaveProbe, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, stopProbe, probed, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };

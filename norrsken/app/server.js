@@ -1268,13 +1268,18 @@ route('POST', '/api/watching', async (req, res) => {
   if (b.pv !== undefined) return ok(res, { ok: true, stop: previewSays(devOf(b.dev), !!b.pv) }); // a preview goes on, or ended
   if (b.end) { // the player closed: its connection is free now, not in three minutes (never just after something new began)
     const d = devOf(b.dev);
-    if (d) { setDirect(d, ''); if (d === lastPlayDev && Date.now() - lastStreamAt > 2000) lastPlayAt = 0; }
+    const x = playing.get(d);
+    if (d && x && x.n === (+b.n || 0)) { // (not the old player's goodbye after the next episode has been asked for)
+      setDirect(d, '');
+      playing.delete(d);
+      lastPlayAt = Math.max(0, ...[...playing.values()].map(o => o.at));
+    }
     return ok(res, { ok: true });
   }
   lastStreamAt = Date.now();
   if (!b.dl) lastPlayAt = lastStreamAt; // (a downloaded film uses no connection)
   // a device playing straight from the provider (the server can't see that connection): a download gives way to it
-  if (!b.dl) { dlYield('en enhet spelar'); lastPlayDev = devOf(b.dev); }
+  if (!b.dl) { dlYield('en enhet spelar'); lastPlayDev = devOf(b.dev); nowPlaying(lastPlayDev); }
   // another device wants this channel too: play it through the server instead of holding the connection
   const dev = devOf(b.dev);
   setDirect(dev, b.direct ? b.ch : '');
@@ -1300,14 +1305,23 @@ route('POST', '/api/watching', async (req, res) => {
  * that screen, begins the conversion. It holds the provider's one connection, so it counts as a stream from its first
  * byte: never started when anything else may be using the connection, and ended by everything that does (dlYield).
  */
+let unread = ''; // a film that plays as it is, though the server could not read it in time
 let prep = null; // { dev, tok, url } while the file is read
 const pvOn = new Map(); // device → { at }: its preview goes on (it says so every 3 s)
 const PV_MS = 10e3;
 function otherPreview(dev) { for (const [d, x] of pvOn) if (d !== dev && Date.now() - x.at < PV_MS) return true; return false; }
+const playing = new Map(); // device ('' = one without a name) → { n: which of its streams, at: it last said that it plays }
+const PLAY_MS = 3 * 60e3;
+function nowPlaying(dev, n) {
+  const now = Date.now(), x = playing.get(dev);
+  for (const [d, o] of playing) if (now - o.at > PLAY_MS) playing.delete(d);
+  if (x || playing.size < 100) playing.set(dev, { n: n !== undefined ? n : x ? x.n : 0, at: now });
+}
 /** Another device plays something real straight from the provider, or did so in the last minutes without saying that it ended. */
 function otherPlays(dev) {
   for (const [d, x] of directOn) if (d !== dev && Date.now() - x.at < DIRECT_MS) return true;
-  return Date.now() - lastPlayAt < 3 * 60e3 && !(dev && dev === lastPlayDev);
+  for (const [d, x] of playing) if ((d !== dev || !dev) && Date.now() - x.at < PLAY_MS) return true;
+  return false;
 }
 /** A device tells about its preview. True: it has to end, something real wants the one connection. */
 function previewSays(dev, on) {
@@ -1316,7 +1330,7 @@ function previewSays(dev, on) {
   if (!dev) return false;
   pvOn.delete(dev);
   if (!on) return false;
-  if (oneConn() && (otherPlays(dev) || tsbuf.matchSession())) return true;
+  if (oneConn() && (otherPlays(dev) || tsbuf.matchSession() || speedBusy)) return true;
   if (pvOn.size < 100) pvOn.set(dev, { at: now });
   return false;
 }
@@ -1330,7 +1344,7 @@ function cancelPrep(keep) {
 /** Is something using the provider's connection, or did it a moment ago? dev: the device that asks (its own film just ended). */
 function providerBusy(dev, alone) {
   const now = Date.now();
-  return now - lastStreamAt < (alone && dev && dev === lastPlayDev ? 2000 : 20000) || (now - lastPlayAt < 3 * 60e3 && !(alone && dev && dev === lastPlayDev))
+  return now - lastStreamAt < (alone && dev && dev === lastPlayDev ? 2000 : 20000) || otherPlays(alone ? dev : '')
     || downloads.active() > 0 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || tsbuf.pauseActive() > 0 || proxy.activeCount() > 0 || !!tsbuf.matchSession() || !!dueAny() || directLive() || speedBusy || otherPreview(dev);
 }
 route('POST', '/api/prepare/:type/:id', (req, res, q, p) => {
@@ -1400,6 +1414,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   const air = !!q.get('air'); // AirPlay preparation: just the addresses, it must not end what plays or open a connection
   if (q.get('pv') && (tsbuf.pauseActive() > 0 || ff.activeSessions() > 0 || proxy.activeCount() > 0 || downloads.active() > 0
     || (oneConn() && (otherPlays(devOf(q.get('dev'))) || otherPreview(devOf(q.get('dev'))) || tsbuf.matchSession() || speedBusy)))) return bad(res, 'Något annat spelas just nu', 409);
+  if (q.get('pv')) previewSays(devOf(q.get('dev')), true); // from now on, not from its first word: two that ask at once do not both get one
   // another device watches this very channel: nothing ends, this one joins it (the player then asks /api/pause/start)
   const dev = devOf(q.get('dev'));
   const share = type === 'live' && !air && !q.get('pv') && !q.get('start') && sharedWith(id, dev);
@@ -1407,7 +1422,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   if (type === 'live' && dev && !air) tsbuf.renew(id);
   const warm = type === 'live' || q.get('pv') ? '' : warmToken(type, id, q.get('ext'));
   if (!air && !share) takeConnection('ny ström', warm); // and a film being converted (the newest stream wins, as when a film starts)
-  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) { lastPlayAt = lastStreamAt; lastPlayDev = dev; } else if (dev !== lastPlayDev) lastPlayDev = ''; } // another device's preview: the connection is not that device's any more
+  if (!air) { lastStreamAt = Date.now(); if (!q.get('pv')) { lastPlayAt = lastStreamAt; lastPlayDev = dev; nowPlaying(dev, +q.get('n') || 0); } else if (dev !== lastPlayDev) lastPlayDev = ''; } // another device's preview: the connection is not that device's any more
   let src = catalog.streamUrl(type, id, q.get('ext'));
   if (type === 'live' && q.get('start')) src = catalog.timeshiftUrl(id, +q.get('start'), +q.get('dur') || 60) || src;
   if (!src || !src.primary) return bad(res, 'Kunde inte hitta strömmen', 404);
@@ -1453,6 +1468,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
   // Look inside the file: if its sound (DTS, TrueHD…) or picture can't be played on this screen as it is,
   // start with the converter instead of letting the screen play silent video or fail.
   let order = sources;
+  if (!air) unread = '';
   let info = null;
   if (ff.has() && !air) {
     const caps = parseCaps(q.get('caps'));
@@ -1462,7 +1478,7 @@ route('GET', '/api/stream/:type/:id', async (req, res, q, p) => {
     const a0 = info ? Math.max(0, info.audio.findIndex(x => x.def)) : 0;
     if (info && !ff.playsAsIs(info, caps, { a: a0, audioMode: o.audioMode, maxRes: o.maxRes })) order = [remux, ...sources.filter(x => x !== remux)];
   }
-  if (!info && order[0].kind !== 'remux') ff.leaveProbe(src.primary); // it took too long: not read on beside the film
+  if (!info && !air && ff.has() && order[0].kind !== 'remux' && oneConn()) { ff.stopProbe(src.primary); unread = src.primary; } // it took too long: not read on beside the film
   if (!air && order[0].kind !== 'remux') cancelPrep(); // the file itself plays first: nothing may be converted beside it
   ok(res, { live: false, sources: order, t: ff.has() ? t : '', ext, media: info ? { h: info.height, w: info.width || 0, hdr: info.hdr || '', sar: info.sar || '', dar: info.dar || '', v: info.video, a: (info.audio.find(x => x.def) || info.audio[0] || {}).codec, ch: (info.audio.find(x => x.def) || info.audio[0] || {}).ch, na: info.audio.length } : null });
 });
@@ -2030,7 +2046,7 @@ route('GET', '/pause/:id/:name', async (req, res, q, p) => {
 
 /* ------------------------------------------------------------------ downloads (to the storage disk) */
 downloads.configure({
-  busy: () => !!prep || otherPreview('') || directLive() || Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
+  busy: () => !!prep || (oneConn() && (otherPreview('') || directLive())) || Date.now() - lastPlayAt < 3 * 60e3 || Date.now() - lastStreamAt < 20000 || ff.activeSessions() > 0 || tsbuf.recording() > 0 || proxy.activeCount() > 0 || !catalog.ready(),
   maxConn: () => (catalog.data && catalog.data.maxConn) || 1,
   probe: (u, ua) => ff.probe(u, ua),
   url: (type, id, ext) => catalog.streamUrl(type, id, ext),
@@ -2271,6 +2287,7 @@ route('GET', '/api/probe', async (req, res, q) => {
   const url = proxy.untoken(q.get('t'));
   if (!proxy.isAllowed(url)) return bad(res, 'forbidden', 403);
   if (downloads.active() > 0 && (((catalog.data && catalog.data.maxConn) || 1) <= 2)) return bad(res, 'En nedladdning pågår', 409);
+  if (url === unread && !ff.probed(url)) return bad(res, 'Filen läses inte medan den spelas', 409); // one connection: the film itself has it
   try { ok(res, await ff.probe(url, catalog.ua())); } catch (e) { bad(res, e.message, 502); }
 });
 
@@ -2651,6 +2668,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' || req.method === 'HEAD') return serveStatic(req, res, pathname);
     bad(res, 'metod', 405);
   } catch (e) {
+    if (e instanceof URIError && !res.headersSent) return bad(res, 'Ogiltig adress', 400);
     console.error('[http]', req.method, pathname, e && e.message);
     if (!res.headersSent) bad(res, redactAcct((e && e.message) || 'fel'), 500);
     else res.end();
@@ -2704,4 +2722,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { store.flush(); 
 
 if (require.main === module) start();
 
-module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); pvOn.clear(); cancelPrep(); ff.stopAll(); } };
+module.exports = { server, store, catalog, proxy, start, _pool: pool, _maskUrl: (u) => maskUrl(u), _unmaskUrl: (a, b) => unmaskUrl(a, b), _linkSecrets: (u) => linkSecrets(u), _matchRecTick: matchRecTick, _logUncaught: (e) => logUncaught(e), _matchReset: () => { matchStopped.clear(); matchFailAt.clear(); for (const r of matchRecs.values()) { const x = tsbuf.get(r.sessId); if (x) tsbuf.stop(x, 'test'); } matchRecs.clear(); }, _imageAllowed: (u) => imageAllowed(new URL(u)), _privateHost: privateHost, _streamIdle: () => { lastStreamAt = lastPlayAt = 0; directOn.clear(); pvOn.clear(); playing.clear(); cancelPrep(); ff.stopAll(); } };

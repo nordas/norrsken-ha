@@ -365,7 +365,7 @@
     this.saveProgress(true);
     // let the server stop converting right away (frees the provider connection for the next title)
     if (this.tok) { try { var u = 'rx/stop?t=' + encodeURIComponent(this.tok); if (navigator.sendBeacon) navigator.sendBeacon(u); else NS.api.post(u, {}); } catch (e) { /* ignore */ } }
-    if (!this.downloaded && NS.dev) NS.api.post('api/watching', { end: true, dev: NS.dev }).catch(function () {}); // the connection is free for the others
+    if (this.sn && !this.downloaded) NS.api.post('api/watching', { end: true, n: this.sn, dev: NS.dev }).catch(function () {}); // the connection is free for the others
     this.timers.forEach(clearInterval);
     clearInterval(this.clk);
     clearTimeout(this.osdT); clearTimeout(this.scrubT); clearTimeout(this.numT); clearInterval(this.nextT); clearTimeout(this.zapT); clearTimeout(this.airT); clearTimeout(this.tvT);
@@ -448,8 +448,10 @@
       if (v && v.id !== item.id) { item.vid = v.id; item.ext = v.ext || item.ext; }
     }).catch(function () {}) : Promise.resolve();
     NS.preview.settle().then(function () { return pick; }).then(function () {
-      if (cu) return NS.api.get('api/stream/live/' + encodeURIComponent(item.id) + '?caps=' + NS.caps + '&start=' + (cu.start + self.cuOff) + '&dur=' + Math.max(1, Math.ceil(cu.dur - self.cuOff / 60)), 20000);
-      return NS.api.stream(item.t, item.vid || item.id, item.ext);
+      if (req !== self.reqId) return null; // closed or changed meanwhile: nothing is asked for
+      self.sn = ++NS.streamN; // which of this device's streams this player has: its goodbye frees only that one
+      if (cu) return NS.api.get('api/stream/live/' + encodeURIComponent(item.id) + '?caps=' + NS.caps + '&n=' + self.sn + '&start=' + (cu.start + self.cuOff) + '&dur=' + Math.max(1, Math.ceil(cu.dur - self.cuOff / 60)), 20000);
+      return NS.api.stream(item.t, item.vid || item.id, item.ext, false, self.sn);
     }).then(function (res) {
       if (req !== self.reqId) return;
       self.downloaded = !!res.downloaded;

@@ -108,6 +108,7 @@
     if (++job.i < job.keys.length) { load(job, job.keys[job.i]); paintBtn(job); return; }
     var none = job.none;
     NS.trailer.stop();
+    left = null;
     if (none) none();
   }
   function dropTv(job) {
@@ -125,12 +126,12 @@
       left = null;
       if (mode() === 'off' || !host || (it.t !== 'movie' && it.t !== 'series')) return;
       if (NS.profile && NS.profile.kids) { if (none) none(); return; }
-      var job = cur = { k: it.k, host: host, none: none, i: 0 };
+      var job = cur = { k: it.k, host: host, none: none, i: from ? from.i : 0, at: from ? from.at : 0 };
       keysOf(it).then(function (keys) {
         if (cur !== job) return;
         if (!keys.length) { cur = null; if (none) none(); return; }
         job.keys = keys;
-        if (from) { job.i = Math.min(from.i, keys.length - 1); job.at = from.at; }
+        if (from) { job.i = Math.min(from.i, keys.length - 1); }
         job.btn = h('button', { class: 'tr-snd', type: 'button', onclick: function (e) { e.stopPropagation(); job.user = true; choose(job); } });
         job.box = h('div', { class: 'tr-box' });
         paintBtn(job);
@@ -145,13 +146,13 @@
       var job = cur;
       if (!job || (host && job.host !== host)) return;
       cur = null;
-      left = job.on ? { k: job.k, i: job.i, at: job.at || 0 } : null;
+      left = { k: job.k, i: job.i, at: job.at || 0, none: job.none }; // (also when it had not begun yet)
       clearTimeout(job.guard); clearTimeout(job.askT);
       if (job.tvb) dropTv(job);
       if (job.box) { job.box.remove(); job.btn.remove(); job.host.classList.remove('tron'); if (TV && job.on) { job.on = false; document.dispatchEvent(new Event('nsk-trailer')); } }
     },
     /** The picture is in sight again: the trailer goes on where it was, unless it was seen to its end. */
-    resume: function (it, host) { if (!cur && left && it && left.k === it.k) this.start(it, host, null, left); },
+    resume: function (it, host) { if (!cur && left && it && left.k === it.k) this.start(it, host, left.none, left); },
     tv: TV,
     /** The TV has no pointer: the sound button stands last among the title's own buttons while the trailer plays. */
     tvButton: function () {

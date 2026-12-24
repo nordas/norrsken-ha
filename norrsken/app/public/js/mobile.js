@@ -575,7 +575,7 @@
       if (NS.router.top() !== self) return;
       self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160);
       if ((window.scrollY || 0) > self.art.clientHeight) NS.trailer.stop(self.art); // out of sight: not heard either
-      else if ((window.scrollY || 0) < self.art.clientHeight / 2) NS.trailer.resume(self.item, self.art);
+      else if ((window.scrollY || 0) < self.art.clientHeight / 2) { NS.trailer.resume(self.item, self.art); if (self._pvLater) self.preview(); }
     };
     window.addEventListener('scroll', this._onScroll, { passive: true });
     this.render();
@@ -599,7 +599,8 @@
 
   MDetail.prototype.preview = function () {
     if (NS.router.top() !== this) return;
-    if ((window.scrollY || 0) > this.art.clientHeight) return; // back from an episode, further down: the picture is out of sight
+    if ((window.scrollY || 0) > this.art.clientHeight) { this._pvLater = true; return; } // back from an episode, further down: the picture is out of sight (it starts when it is seen again)
+    this._pvLater = false;
     var d = this.data();
     var t = d.t === 'series' ? this.target() : null;
     if (d.t === 'series' && !t) return;

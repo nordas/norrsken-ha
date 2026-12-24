@@ -234,3 +234,42 @@ test('odd input gets an answer, not a server error', async () => {
   try { await post('/api/diag', { d: 'tv\n[match] FALSK', m: 'x' }); } finally { console.log = log; }
   assert.ok(lines.some(l => /FALSK/.test(l)) && !lines.some(l => /\n/.test(l)));
 });
+
+test('a live player closed right after it said that it plays: the connection is free at once', async () => {
+  await get('/api/stream/live/100?profile=p1&' + A);
+  await sleep(2100);
+  await watching({ ch: '100', dev: 'aaaaaaaa', direct: true, quick: true });
+  await sleep(300);
+  await watching({ end: true, dev: 'aaaaaaaa' });
+  assert.equal((await pv(101, B)).status, 200);
+});
+
+test('the old player\'s goodbye after the next episode has begun, or while another device plays, frees nothing', async () => {
+  const C = 'dev=cccccccc';
+  await get('/api/stream/movie/1001?n=1&profile=p1&' + CAPS + '&' + A);
+  await get('/api/stream/movie/1002?n=2&profile=p1&' + CAPS + '&' + A);
+  await watching({ end: true, n: 1, dev: 'aaaaaaaa' });
+  assert.equal((await pv(101, C)).status, 409);
+  await get('/api/stream/movie/1002?profile=p1&' + CAPS + '&' + B);
+  await watching({ dev: 'aaaaaaaa' });
+  await watching({ end: true, n: 2, dev: 'aaaaaaaa' });
+  assert.equal((await pv(101, C)).status, 409, 'B still plays');
+});
+
+test('a film the server could not read in time: the player\'s own question about it opens nothing either', async () => {
+  slow[1010] = 14000;
+  const r = (await get('/api/stream/movie/1010?profile=p1&' + CAPS + '&' + A)).json;
+  assert.equal((await get('/api/probe?t=' + r.t)).status, 409);
+  await sleep(300); // (the ended reading's connection closes)
+  assert.equal(films().length, 0);
+  assert.equal(seen.filter(x => x === '1010').length, 1, 'opened once, by the first reading');
+});
+
+test('two devices ask for a preview at the same time: one gets it', async () => {
+  const r = await Promise.all([pv(100, A), pv(101, B)]);
+  assert.deepEqual(r.map(x => x.status).sort(), [200, 409]);
+});
+
+test('broken addresses: 400', async () => {
+  for (const p of ['/api/stream/movie/%E0?profile=p1', '/api/info/movie/%E0?profile=p1']) assert.equal((await get(p)).status, 400, p);
+});
