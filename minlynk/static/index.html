@@ -44,7 +44,7 @@ h2{font-size:13px;text-transform:uppercase;margin:22px 0 9px;font-weight:700}
 .sw[aria-checked=true]{background:var(--acc)}.sw[aria-checked=true]::after{transform:translateX(18px)}
 .add{display:block;width:100%;border:0;background:none;color:var(--el);font-weight:700;font-size:15px;padding:13px 0 0}
 #start{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:14px 16px;border:0;border-radius:11px;background:#1c3a3b;color:#fff;min-height:70px}:root #start,:root[data-theme=dark] #start{background:var(--tb);color:#fff}
-#start b{font-size:15px}#start small{font-size:13px;opacity:.75}.fan{width:40px;height:40px;border-radius:50%;background:#fff;color:#14181F;display:grid;place-items:center}
+#start b{font-size:15px}#start small{font-size:13px;opacity:.75}.fan{flex:none;width:40px;height:40px;border-radius:50%;background:#fff;color:#14181F;display:grid;place-items:center}
 .wide{width:100%;margin-top:10px}
 /* Bilen kör in från vänster: bakre delen tonas ut, ljuset ligger under den */
 .side{position:relative;height:232px;margin:0 -12px 10px;overflow:hidden}:root:not([data-theme=dark]) .side{margin:12px 0 14px;border-radius:14px;background:#111317}.side:before{content:"";position:absolute;inset:0;background:radial-gradient(70% 60% at 62% 58%,#23608c55,transparent 72%)}
@@ -317,6 +317,8 @@ function openings(d){if(!d)return null;const n={doorFrontLeftStatus:'dörr väns
 function card(i,title,text,ok,more){const s=el(more?'button':'section',null,'card'+(more?' tap':'')),d=el('div'),t=el('span',null,'mut');s.insertAdjacentHTML('afterbegin',icon(i));if(ok)t.append(el('i',null,'dot'));t.append(text);d.append(el('b',title),t);s.append(d);if(more){s.append(el('em','›'));s.onclick=()=>detail(more)}return s}
 const chargeCard=(text,ok)=>{const c=card('chargeplug','Laddning',text,ok,'charge');c.onclick=()=>go('charge');return c};
 const isOn=c=>String(c?.status||'').startsWith('ACTIVE');
+// En sovande bil mäter inte: visa när värdet är från om det är äldre än en timme
+const aged=iso=>iso&&Date.now()-Date.parse(iso)>36e5?' ('+when(iso)+')':'';
 function when(iso){if(!iso)return null;const d=new Date(iso),m=(Date.now()-d)/6e4;if(m<2)return 'just nu';if(m<60)return Math.round(m)+' min sedan';
  const t=d.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString('sv-SE',{day:'numeric',month:'short'})+' '+t}
 function fresh(){const w=when(S._at);$('upd').textContent=w||'–';$('conn').textContent=!w?'Ingen avläsning än':(S._stale?'Senast avläst ':'Ansluten • Avläst ')+w+(S.old&&S._old_at&&Date.parse(S._at)-Date.parse(S._old_at)>6e4?' • 12 V, däck och service '+when(S._old_at):'')}
@@ -344,7 +346,7 @@ function draw(){
   card('door','Dörrar & Fönster',[doors||'–',sv(lock)||'–'].join(' • '),doors==='Alla stängda'&&lock==='LOCKED','door'),
   card('fuel','Räckvidd & Tank',fuel+' • '+(soc??'–')+'% el ('+(b.remainingRange??'–')+' km)',false,'fuel'),
   chargeCard([sv(b.status)||'–',charging&&kw?kw.toLocaleString('sv-SE')+' kW':null,charging&&left>0?Math.floor(left/60)+' h '+left%60+' min kvar':null,b.updatedAt?'bilen rapporterade '+when(b.updatedAt):null].filter(Boolean).join(' • '),charging),
-  card('fan','Klimat',[sv(cl.status)||'–',cl.interiorTemperature!=null?'kupén '+Math.round(cl.interiorTemperature)+'°':null].filter(Boolean).join(' • '),isOn(cl),'climate'),
+  card('fan','Klimat',[sv(cl.status)||'–',cl.interiorTemperature!=null?'kupén '+Math.round(cl.interiorTemperature)+'°'+aged(cl.updatedAt):null].filter(Boolean).join(' • '),isOn(cl),'climate'),
   warn(),...old(),
   card('route','Mätarställning',(odo!=null?odo.toLocaleString('sv-SE'):'–')+' km totalt',false,'odo'));
  fresh();head(cur);drawCar();drawCharge();quick();tips();rows()}
@@ -582,7 +584,7 @@ function setTemp(v){temp=Math.min(28,Math.max(15,v));put('temp',temp);$('t').tex
 function warmth(){const c=S.climate||{},in_=c.interiorTemperature,cool=c.status==='ACTIVE_COOLING'||c.status!=='ACTIVE_HEATING'&&in_!=null&&in_>temp+1;$('heat').classList.toggle('cool',cool);$('heat').classList.toggle('heating',isOn(c)||starting);$('startt').textContent=(cool?'Kyler':'Värmer')+' kupén till '+temp+'°';$('startb').textContent=cool?'Kyl kupén nu':'Starta förvärmning nu'}
 // Värm direkt från Hem
 let plan_='';
-function quick(){warmth();const on=isOn(S.climate),c=S.climate?.interiorTemperature;$('qt').textContent=starting?'Startar värmen…':on?'Stoppa värmen':'Värm bilen till '+temp+'°';$('qs').textContent=[c!=null?'Kupén '+Math.round(c)+'°':'',on||starting?'':plan_].filter(Boolean).join(' • ')||'Tryck för att starta';$('ql').hidden=$('qm').hidden=on||starting}
+function quick(){warmth();const on=isOn(S.climate),c=S.climate?.interiorTemperature;$('qt').textContent=starting?'Startar värmen…':on?'Stoppa värmen':'Värm bilen till '+temp+'°';$('qs').textContent=[c!=null?'Kupén '+Math.round(c)+'°'+aged(S.climate.updatedAt):'',on||starting?'':plan_].filter(Boolean).join(' • ')||'Tryck för att starta';$('ql').hidden=$('qm').hidden=on||starting}
 $('quick').onclick=()=>$(isOn(S.climate)||starting?'stop':'start').click();$('ql').onclick=()=>setTemp(temp-1);$('qm').onclick=()=>setTemp(temp+1);setTemp(temp);
 // Det som behöver göras, en sak i taget
 function tips(){const b=S.charge?.batteryState||{},s=pct(b.stateOfCharge),o=openings(S.doors),w=S._warnings||[],a=[];if(S._at){
@@ -771,7 +773,7 @@ function curve(rows){const a=rows[0][0],b=rows.at(-1)[0],lo=Math.min(11.5,...row
 function volts(v){const l=V12.list,r=V12.rest,n=(t,s,hit)=>{const k=kv(t,s);if(hit)k.classList.add('hit');return k};
  return [...(l.length>1?[el('h4','Senaste 30 dagarna'),curve(l),kv('Lägst',volt(V12.low)),kv('Högst',volt(V12.high))]:[]),
   kv('I vila senast',r?volt(r[1])+' • '+day(r[0])+' '+clock(r[0]):'Inte uppmätt än'),...(l.length?[kv('Avläst',day(l.at(-1)[0])+' '+clock(l.at(-1)[0]))]:[]),
-  el('div',r?'Vilovärdet visar bäst hur batteriet mår.':'Alla avläsningar hittills är gjorda medan batteriet laddades. Hur det mår syns först när bilen läses av i vila.','mut note'),
+  el('div',r?'Vilovärdet visar bäst hur batteriet mår.':'Bilen har bara skickat värden medan batteriet laddades. När den sover mäter den inte, så ett vilovärde kan dröja eller utebli.','mut note'),
   ...(v>0?[el('h4','Vad spänningen betyder'),n('Över 13 V','Laddas',v>=13),n('12,6 till 13 V','Fulladdat i vila',v>=12.6&&v<13),n('12,2 till 12,6 V','Delvis laddat',v>=12.2&&v<12.6),n('Under 12,2 V','Svagt, ladda eller kör',v<12.2),el('div',(H.alerts?'Du får en notis om batteriet sjunker under 12,2 V.':'Slå på larm under Profil för en notis om batteriet sjunker under 12,2 V.')+' Bilen lämnar inte hälsa eller laddnivå för 12 V-batteriet.','mut note')]:[])]}
 const DET={
  door:['Dörrar & Fönster',()=>{return [...doorsView(),fold('Visa allt om dörrar och lås',[...sec('Lås',[['Centrallås','Hela bilen'],['Lås förardörr','Förardörr'],['Lås passagerardörr','Passagerardörr'],['Lås bakdörr förarsidan','Bakdörr förarsidan'],['Lås bakdörr passagerarsidan','Bakdörr passagerarsidan'],'Larm']),

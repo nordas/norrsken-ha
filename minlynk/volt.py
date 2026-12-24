@@ -8,12 +8,22 @@ CHARGING = 13.0  # däröver laddas batteriet, och spänningen säger inget om h
 WEAK = 12.2      # däunder är ett vilande batteri ungefär halvt eller mindre
 KEEP = 600
 
+def when(x):
+    """Sekunder ur en tid som text eller tal, annars None."""
+    try:
+        if isinstance(x, (int, float)) and not isinstance(x, bool):
+            return round(x / 1000 if x > 1e11 else x)
+        return round(datetime.fromisoformat(x.replace("Z", "+00:00")).timestamp())
+    except (AttributeError, ValueError):
+        return None
+
 def reading(s):
-    """(tid i sekunder, volt) för den avläsning som finns i s, annars None."""
-    v, at = dig(s, "old", "record", "battery", "voltage"), s.get("_old_at") or s.get("_at")
+    """(tid i sekunder, volt) när bilen mätte. En sovande bil mäter inte, och då svarar Lynk med det gamla värdet."""
+    b = dig(s, "old", "record", "battery") or {}
+    v, at = b.get("voltage"), when(b.get("vehicleUpdatedAt") or b.get("updatedAt")) or when(s.get("_old_at") or s.get("_at"))
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 5 < v < 20 or not at:
         return None
-    return round(datetime.fromisoformat(at.replace("Z", "+00:00")).timestamp()), round(v, 2)
+    return at, round(v, 2)
 
 def remember(s):
     """Sparar avläsningen. Ger en text att larma om när ett vilande batteri just har blivit svagt."""

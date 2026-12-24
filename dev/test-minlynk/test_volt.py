@@ -56,3 +56,11 @@ def test_unknown_charger_numbers_are_found():
     s = {"charge": {"batteryState": {"chargingSpeed": {"kW": 2}, "stateOfCharge": .5}}, "old": {"record": {"battery": {"voltage": 14.2, "powerLevel": 0}, "electricStatus": {"chargingPower": 2.1}},
          "shadow": {"evs": {"chargerStatusData": {"chargeUAct": 231.5, "chargeIAct": None, "chargerState": "X"}, "powermodeStatus": 1}}}}
     assert inventory.charge_fields(s) == {"old.record.electricStatus.chargingPower": 2.1, "old.shadow.evs.chargerStatusData.chargeUAct": 231.5}
+
+def test_a_sleeping_car_gives_no_new_reading():
+    store.save("volt.json", {})
+    for h in (9, 5, 1):
+        s = shot(14.2, h)
+        s["old"]["record"]["battery"]["vehicleUpdatedAt"] = "2026-12-23T17:46:48Z"
+        volt.remember(s)
+    assert len(store.load("volt.json", {})["list"]) == 1
