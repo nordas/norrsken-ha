@@ -8,7 +8,7 @@ from car import Car, NotLoggedIn, why
 from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import battery, inventory, monitor, prices, route, scheduler, store, vakt, volt
+import battery, charge, inventory, monitor, prices, route, scheduler, store, vakt, volt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -121,7 +121,7 @@ async def status(r):
         s = store.load("last.json", {})
     else:
         s = await r.app["car"].status(quick=True)
-    return web.json_response({**s, "_warnings": inventory.warnings(s)} if s else s)
+    return web.json_response({**s, "_warnings": inventory.warnings(s), "_limit": charge.load()["limit"]} if s else s)
 
 async def trips(r):
     return web.json_response(store.load("trips.json", []))
@@ -275,6 +275,11 @@ async def run_cmd(r, b, quiet=False):
         await car.command("start_conditioning", temp_of(b), b["level"])
     else:
         for name in ("flash_lights", "honk_horn") if action == "find" else (COMMANDS[action],):
+            if name == "start_charging":
+                try:
+                    await charge.release(car)
+                except Exception as e:
+                    scheduler.note(f"Laddspärren gick inte att ta bort: {type(e).__name__}")
             await car.command(name)
     result = {"ok": True, "confirmed": False}
     if action in ("lock", "unlock"):
@@ -305,6 +310,8 @@ TRIES = 3
 async def obeyed(app, action, job, quiet=False):
     """Följer laddningen efter ett kommando. Startar den inte skickas starten igen, högst tre gånger."""
     start, status, car = action == "charge_start", None, app["car"]
+    if start:
+        charge.save(skip=True)  # en egen start går före gränsen tills kabeln dras ur
 
     def end(state, text):
         job.update(state=state, text=text)
@@ -312,7 +319,13 @@ async def obeyed(app, action, job, quiet=False):
         if not quiet:
             tell_result(app, f"{NAMES[action]}: {text}")
 
-    for attempt in range(1, TRIES + 1 if start else 2):
+    if not start:
+        try:
+            ok, text = await charge.stop(car, app["ha"], scheduler.note, app["pace"], lambda text: job.update(text=text), sent=True)
+        except Exception as e:
+            ok, text = False, why(e)
+        return end("ok" if ok else "failed", text)
+    for attempt in range(1, TRIES + 1):
         if attempt > 1:
             job["text"] = f"Laddningen startade inte. Försök {attempt} av {TRIES}."
             try:
@@ -327,15 +340,15 @@ async def obeyed(app, action, job, quiet=False):
             except Exception as e:
                 logging.warning("laddningens läge: %s", type(e).__name__)
                 continue
-            if status and (status == "CHARGING") == start:
-                return end("ok", "Bilen laddar." if start else "Bilen laddar inte.")
-        if start and status == "DISCONNECTED":
+            if status == "CHARGING":
+                return end("ok", "Bilen laddar.")
+        if status == "DISCONNECTED":
             return end("failed", "Laddkabeln är inte ansluten.")
-        if start and status == "FULLY_CHARGED":
+        if status == "FULLY_CHARGED":
             return end("failed", "Batteriet är redan fulladdat.")
     if not status:
         return end("failed", "Kommandot är skickat, men bilens läge gick inte att läsa.")
-    end("failed", f"Bilen laddar inte efter {TRIES} försök." if start else "Bilen laddar fortfarande, så den lydde inte.")
+    end("failed", f"Bilen laddar inte efter {TRIES} försök.")
 
 async def charge_result(r):
     """Hur det går med det senaste laddkommandot."""
@@ -444,6 +457,7 @@ async def car_charge(r):
         body = {"cycleStartTime": b["start"], "cycleEndTime": b["end"], "useBatteryLimit": b["limit"] is True, "cycle": b["cycle"] is True}
         await to_car(r, f"Laddschema i bilen {b['start']}–{b['end']}", "set_charge_schedule", body)
         sent["charge"] = body
+        charge.save(hold=None)  # den egna tiden ersätter spärren
     store.save("bilschema.json", sent)
     return web.json_response({"ok": True})
 
@@ -713,10 +727,16 @@ async def limit(r):
     percent = int((await r.json())["percent"])
     if not 50 <= percent <= 100:
         raise ValueError
-    got = await r.app["car"].set_limit(percent)
+    try:
+        got = await r.app["car"].set_limit(percent)
+    except aiohttp.ClientResponseError as e:
+        got = None
+        scheduler.note(f"Laddgräns {percent} %: {why(e)}")
     ok = got == percent
+    # Visar bilen inte gränsen vaktar appen den själv
+    charge.save(limit=100 if ok else percent, failed=False, last=0)
     scheduler.note(f"Laddgräns {percent} %: " + ("bekräftad av bilen" if ok else f"EJ bekräftad (bilen visar {got})"))
-    return web.json_response({"ok": ok, "value": got})
+    return web.json_response({"ok": ok, "value": got, "guard": not ok and percent < 100, "reads": bool(settings()["poll"] or settings()["gentle"])})
 
 LOGIN_VALID = 3600  # sekunder en hämtad länk går att använda
 

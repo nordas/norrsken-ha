@@ -211,7 +211,7 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <section class="box"><div id="batt"></div><details class="help"><summary>Så fungerar det</summary>Lynk lämnar ingen batterihälsa. Appen räknar i stället ut den när du laddar hemma: hur mycket el bilen drog ur uttaget, jämfört med hur många procent batteriet fick. En ny 01 rymmer ungefär 14,1 kWh, och appen räknar med att 88 % av elen hamnar i batteriet. Kyla och andra apparater på samma fas påverkar värdet.</details></section>
 </main>
 <main class="tab" id="p_lim">
-<section class="box"><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Obekräftat på 2022 års modell.</div></section>
+<section class="box"><div class="row"><input type="range" id="lim" min="50" max="100" step="5" value="80" style="flex:1;padding:0;border:0"><span id="limv">80 %</span><button class="p" id="setlim">Spara</button></div><div id="limr" class="mut">Appen vaktar gränsen och stoppar laddningen. Inte provat på din bil än.</div></section>
 </main>
 <main class="tab" id="p_plan">
 <section class="box"><div class="row"><label for="cht" style="flex:1">Börja</label><input type="time" id="cht" value="22:00"></div><div class="row"><label for="che" style="flex:1">Sluta</label><input type="time" id="che" value="06:00"></div><div class="row"><label><input type="checkbox" id="chl" checked> Stanna vid laddningsgränsen</label></div><div class="row"><label><input type="checkbox" id="chc" checked> Varje dag</label></div><div class="ctl"><button id="chss">Spara i bilen</button><button id="chx">Ta bort</button></div><div class="mut" id="chi" style="margin-top:10px"></div></section>
@@ -345,7 +345,7 @@ function draw(){
  // Bilens egna varningar gäller bara när de är nya
  const now=Date.now()-Date.parse(cl.updatedAt||S._at)<18e5;
  $('cable').hidden=S.charge?.batteryState?.status!=='DISCONNECTED';$('engine').textContent=[lock==='UNLOCKED'||cl.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Den värmer bara när den är låst.':'',now&&cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':now&&cl.engineStartingForLowBattery===true&&!(soc>=20)?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',now&&cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
- const lim=b.chargeLimit?.value;if(lim!=null){$('lim').value=lim;$('limv').textContent=lim+' %'}
+ const lim=b.chargeLimit?.value;const lm=lim??(S._limit<100?S._limit:null);if(lm!=null&&document.activeElement!==$('lim')){$('lim').value=lm;$('limv').textContent=lm+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
  const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+'%')+` bensin (${f.remainingRange??'–'} km)`;
  $('cards').replaceChildren(
@@ -359,7 +359,7 @@ function draw(){
 // Det korta läget på varje rad i listorna
 function rows(){const b=S.charge?.batteryState||{},s=pct(b.stateOfCharge),o=openings(S.doors),w=S._warnings||[],set=(id,x)=>$('s_'+id).textContent=x||'',on=x=>x?'På':'Av';
  set('status',[w.length?w.length+(w.length===1?' varning':' varningar'):'',o,sv(S.vehicle?.centralLock?.status)].filter(Boolean).join(' • '));$('r_status').classList.toggle('alarm',!!w.length||!!o?.startsWith('Öppet'));
- set('charge',[s!=null?s+' %':'',sv(b.status)].filter(Boolean).join(' • '));set('lim',b.chargeLimit?.value!=null?b.chargeLimit.value+' %':'Bilen visar ingen gräns');
+ set('charge',[s!=null?s+' %':'',sv(b.status)].filter(Boolean).join(' • '));set('lim',b.chargeLimit?.value!=null?b.chargeLimit.value+' %':S._limit<100?S._limit+' %, vaktas av appen':'Ingen gräns');
  set('about',S.meta?.vehicle?.softwareVersion?'Mjukvara '+S.meta.vehicle.softwareVersion:'Mjukvara, namn och alla värden');
  set('notes',H.notify?phone(H.notify):'Ingen telefon vald');$('r_notes').classList.toggle('alarm',!!H.ha&&!H.notify);
  set('alarm',on(H.alerts));set('read',H.poll?'Var '+H.poll+':e minut':H.gentle?'Varsamt, var 15:e minut':'När appen öppnas');
@@ -680,7 +680,7 @@ const GST={off:'Av',waiting:'Väntar på att bilen står låst och stilla',guard
 function guardUi(g){$('s_guard').textContent=g.on?GST[g.state]:'Av';$('s_key').textContent=g.key?'På':'Av';$('gsw').setAttribute('aria-checked',g.on);$('ksw').setAttribute('aria-checked',g.key);$('gst').textContent=g.on?GST[g.state]+(g.at?', avläst '+g.at:'')+'.':'Av.';$('glast').textContent=g.last?'Senaste larmet '+g.last.at+': '+g.last.text+'.':''}
 const guard=async()=>{if(H.ha)guardUi(await api('guard'))},flip=(id,path)=>{$(id).onclick=run(async()=>guardUi(await api(path,'PUT',{on:$(id).getAttribute('aria-checked')!=='true'})))};flip('gsw','guard');flip('ksw','key');
 setInterval(()=>{if((cur==='info'||cur==='p_guard')&&!document.hidden)guard().catch(()=>{})},30000);
-async function trials(got){tried=got||await api('tests');const dead=[['charge_stop','Stoppa laddning'],['charge_start','Starta laddning'],['limit','Laddningsgräns']].filter(x=>tried[x[0]]?.ok===false).map(x=>x[1]);$('noeff').hidden=!dead.length;$('noeff').textContent='Hade ingen effekt när du provade: '+dead.join(' och ')+'.';if(tried.limit?.ok===false)$('limr').textContent='Hade ingen effekt när du provade.';const sent=trials.sent??=new Set;
+async function trials(got){tried=got||await api('tests');const dead=[['charge_stop','Stoppa laddning'],['charge_start','Starta laddning']].filter(x=>tried[x[0]]?.ok===false).map(x=>x[1]);$('noeff').hidden=!dead.length;$('noeff').textContent='Hade ingen effekt när du provade: '+dead.join(' och ')+'.'+(tried.charge_stop?.ok===false?' Appen provar nu en andra väg, bilens eget laddschema.':'');const sent=trials.sent??=new Set;
  $('trials').replaceChildren(...TRIALS.map(([title,list],i)=>{const b=el('button'),s=el('span'),n=list.filter(x=>tried[x[0]]).length;s.append(el('b',title),el('span',list.length+' saker'+(n?', '+n+' provade':''),'mut'));b.append(s,el('em','›'));b.onclick=()=>go('p_t'+i);return b}));
  TRIALS.forEach(([title,list],i)=>$('t'+i).replaceChildren(...list.map(([id,name,look,f,ask])=>{const d=el('div',null,'trial'),row=el('div',null,'row'),text=el('div'),r=tried[id],save=ok=>run(async()=>{sent.delete(id);await trials(await api('tests','PUT',{id,name:name.replace(' *',''),ok}))})();
   text.append(el('b',name),el('div',look,'mut'));if(r)text.append(el('div',(r.ok?'✓ Fungerade ':'✕ Hände inget ')+r.at,r.ok?'good':'warn'));
@@ -836,7 +836,7 @@ $('detx').onclick=()=>$('det').close();$('det').onclick=e=>{if(e.target===$('det
 // övrigt
 $('reload').onclick=run(async()=>{await status();await jobs()});
 $('lim').oninput=()=>$('limv').textContent=$('lim').value+' %';
-$('setlim').onclick=()=>order('Laddningsgräns '+$('lim').value+' %',async p=>{p.busy('Skickar och kontrollerar. Det tar ungefär 30 sekunder.');const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %':'Inte bekräftat. Bilen visar '+(r.value??'ingen gräns')+'.';return [r.ok?'ok':'bad',r.ok?'Bilen bekräftar '+r.value+' %.':'Lynk tog emot, men bilen visar '+(r.value!=null?r.value+' %':'ingen gräns')+'.']});
+$('setlim').onclick=()=>order('Laddningsgräns '+$('lim').value+' %',async p=>{p.busy('Skickar och kontrollerar. Det tar ungefär 30 sekunder.');const r=await api('limit','POST',{percent:+$('lim').value});$('limr').textContent=r.ok?'Bilen bekräftar '+r.value+' %.':r.guard?'Sparat. Appen stoppar laddningen vid '+$('lim').value+' %.'+(r.reads?'':' Slå på Avläsning under Profil, annars vet appen inte hur långt laddningen har kommit.'):'Ingen gräns. Bilen laddar fullt.';S._limit=r.ok?100:+$('lim').value;rows();return ['ok',$('limr').textContent]});
 async function photo(){const r=await fetch('api/photo',{headers:{'X-App-Key':mem}});if(r.status!==200)return;$('photo').src=URL.createObjectURL(await r.blob())}
 $('pf').onchange=run(async()=>{const img=await createImageBitmap($('pf').files[0]),k=Math.min(1,1400/img.width),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));const r=await fetch('api/photo',{method:'POST',headers:{'X-App-Key':mem},body:blob});if(!r.ok)throw new Error('Kunde inte spara bilden');await photo()});

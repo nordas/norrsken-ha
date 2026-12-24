@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
 from lynk.api import redact
-import battery, monitor, store, vakt
+import battery, charge, monitor, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
 UTC = ZoneInfo("UTC")
@@ -401,7 +401,7 @@ async def plug_reminder(car, ha, now):
 async def run(car, ha, tasks):
     background = set()
     polled, published, looked = time.monotonic(), float("-inf"), float("-inf")
-    guard = set()
+    guard, charging = set(), set()
     while True:
         try:
             await run_jobs(car, ha, tasks)
@@ -413,6 +413,8 @@ async def run(car, ha, tasks):
             if vakt.load()["on"] and time.monotonic() - looked >= vakt.EVERY - 5 and not guard:
                 looked = time.monotonic()
                 spawn(guard, vakt.look(car, ha, note))
+            if not charging:
+                spawn(charging, charge.tick(car, ha, note))
             if time.time() - store.load("battery.json", {}).get("at", 0) >= battery.EVERY:
                 await battery.check(ha, wish["phase"])
             if time.monotonic() - published >= REPUBLISH:  # entiteterna försvinner när HA startas om

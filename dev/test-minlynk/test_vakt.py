@@ -99,7 +99,7 @@ def test_charge_start_is_retried_and_the_outcome_is_notified():
         assert await run(["CONNECTED"], "charge_start") == ("failed", "Bilen laddar inte efter 3 försök.", 3)
         assert await run(["CONNECTED"] * 6 + ["CHARGING"], "charge_start") == ("ok", "Bilen laddar.", 2)
         assert await run(["DISCONNECTED"], "charge_start") == ("failed", "Laddkabeln är inte ansluten.", 1)
-        assert await run(["CHARGING"], "charge_stop") == ("failed", "Bilen laddar fortfarande, så den lydde inte.", 0)
+        assert await run(["CHARGING"], "charge_stop") == ("failed", "Bilen laddar fortfarande. Den lydde varken stoppet eller laddschemat.", 0)
         assert await run(["CHARGING", "CONNECTED"], "charge_stop") == ("ok", "Bilen laddar inte.", 0)
     with_app(t)
 
