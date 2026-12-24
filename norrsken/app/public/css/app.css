@@ -254,8 +254,8 @@ svg.i.fill { fill: currentColor; stroke: none; }
 .profiles .p.focus { color: var(--white); }
 .profiles .p.focus .av { transform: scale(1.05); }
 .profiles .p.focus .av::after { opacity: 1; }
-.profiles .p .kid { display: block; font-size: 2rem; color: var(--dim); font-weight: 500; margin-top: .4rem; }
-.profiles .foot { position: absolute; bottom: 6rem; color: var(--dim); font-size: 2.2rem; }
+.profiles .p .kid { display: block; font-size: 2rem; color: #9a9a9a; font-weight: 500; margin-top: .4rem; }
+.profiles .foot { position: absolute; bottom: 6rem; color: #9a9a9a; font-size: 2.2rem; }
 
 /* ------------------------------------------------------------ welcome */
 .welcome { display: flex; align-items: center; gap: 10rem; padding: 0 16rem; }
@@ -916,6 +916,7 @@ html.m .profiles .foot { display: none; }
 .profiles .p.pen .av::after { opacity: 0; }
 .set-back { display: none; width: 6.4rem; height: 6.4rem; padding: 0; border: 0; border-radius: 50%; background: rgba(255,255,255,.12); color: #fff; font-size: 3.4rem; place-items: center; cursor: pointer; flex: none; }
 @media (hover: hover) { .set-back { display: grid; } .set-back:hover { background: rgba(255,255,255,.24); } }
+.set-back.kf { background: #fff; color: #111; }
 html.m .set-back { display: grid; }
 .avp { background: var(--bg); }
 .avp-scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }

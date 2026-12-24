@@ -399,7 +399,7 @@
     this.ambient.follow(d);
     var info = this.infoEl;
     info.innerHTML = '';
-    info.appendChild(h('div', { class: 'kind' }, [NS.icon('aurora'), d.mt === 'tv' ? 'Serie' : 'Film']));
+    info.appendChild(h('div', { class: 'kind' }, [NS.nMark(), d.mt === 'tv' ? 'Serie' : 'Film']));
     info.appendChild(h('h1', { class: d.n.length > 22 ? 'long' : null, text: d.n }));
     var m = h('div', { class: 'meta' });
     var add = function (t) { if (t) m.appendChild(h('span', { text: String(t) })); };

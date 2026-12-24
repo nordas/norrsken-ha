@@ -200,6 +200,7 @@
       var y = self.main.scrollTop;
       self.header.classList.toggle('scrolled', y > 24);
       if (y > 400 && self.heroTr && !self.modalItem) NS.trailer.stop(self.heroTr.bg);
+      else if (y < 200 && self.heroTr && !self.modalItem) NS.trailer.resume(self.heroTr.it, self.heroTr.bg);
       // the phone's chips go away while scrolling down and come back on the way up
       if (Math.abs(y - lastY) > 6) { self.chips.classList.toggle('away', y > 60 && y > lastY); lastY = y; }
     }, { passive: true });
@@ -216,7 +217,7 @@
     this.modalBg.appendChild(this.modal);
     this.modalBg.addEventListener('click', function (e) { if (e.target === self.modalBg) self.closeModal(); });
     // scrolled down to the episodes: the trailer is out of sight, so it ends (and is not heard)
-    this.modal.addEventListener('scroll', function () { if (self.artEl && self.modal.scrollTop > self.artEl.clientHeight) NS.trailer.stop(self.artEl); }, { passive: true });
+    this.modal.addEventListener('scroll', function () { if (self.artEl && self.modal.scrollTop > self.artEl.clientHeight) NS.trailer.stop(self.artEl); else if (self.artEl && self.modalItem && self.modal.scrollTop < self.artEl.clientHeight / 2) NS.trailer.resume(self.modalItem, self.artEl); }, { passive: true });
 
     this.el.appendChild(this.side);
     this.el.appendChild(this.main);

@@ -365,6 +365,7 @@
     this.saveProgress(true);
     // let the server stop converting right away (frees the provider connection for the next title)
     if (this.tok) { try { var u = 'rx/stop?t=' + encodeURIComponent(this.tok); if (navigator.sendBeacon) navigator.sendBeacon(u); else NS.api.post(u, {}); } catch (e) { /* ignore */ } }
+    if (!this.downloaded && NS.dev) NS.api.post('api/watching', { end: true, dev: NS.dev }).catch(function () {}); // the connection is free for the others
     this.timers.forEach(clearInterval);
     clearInterval(this.clk);
     clearTimeout(this.osdT); clearTimeout(this.scrubT); clearTimeout(this.numT); clearInterval(this.nextT); clearTimeout(this.zapT); clearTimeout(this.airT); clearTimeout(this.tvT);

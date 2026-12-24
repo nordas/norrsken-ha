@@ -16,7 +16,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: var(--natt); color: var(--is); font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased; padding: 0 16px 0; }
 main { max-width: 640px; margin: 0 auto; }
-header { display: flex; align-items: center; gap: 12px; padding: 28px 0 8px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 28px 0 8px; }
 header svg { width: 34px; height: 34px; flex: none; }
 header h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; flex: 1; }
 .chip { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--skymning); color: var(--frost); white-space: nowrap; }
@@ -107,13 +107,19 @@ summary { cursor: pointer; font-weight: 650; color: #c9d3df; padding: 10px 0; }
 .hidden { display: none !important; }
 .pin { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 10; }
 .pin .box { width: 100%; max-width: 360px; background: var(--skymning); border-radius: 18px; padding: 24px; }
+@media (max-width: 359px) {
+  .prof { gap: 5px; }
+  .prof .av { width: 40px; height: 40px; }
+  .prof .lock, .prof .rm { width: 32px; height: 32px; }
+  .seg button { min-width: 0; font-size: 13px; padding: 0 4px; }
+}
 </style>
 </head>
 <body>
 <main>
   <a class="home" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Tillbaka till Norrsken</a>
   <header>
-    <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round"><path d="M3 17c3-8 6-11 9-11s6 3 9 11" stroke="#4ff0b4" stroke-width="2.4"/><path d="M6 19c2-5 4-7 6-7s4 2 6 7" stroke="#8f7bff" stroke-width="1.6"/></svg>
+    <svg viewBox="4 2 92 116"><defs><linearGradient id="nGs" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4ff0b4"/><stop offset=".55" stop-color="#5fd0ff"/><stop offset="1" stop-color="#8f7bff"/></linearGradient></defs><path d="M16 106V14L84 106V14" fill="none" stroke="url(#nGs)" stroke-width="19" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <h1 id="appTitle">Norrsken</h1>
     <span class="chip" id="chip">Ansluter…</span>
   </header>

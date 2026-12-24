@@ -9,7 +9,7 @@ const http = require('http');
 
 const mock = require('./mock-provider').create({ mediaDir: path.join(__dirname, 'media') });
 const ff = require('../lib/ffmpeg');
-let app, base, front, slow = {}, open = new Set(), most = 0, seen = [];
+let refuse = false, app, base, front, slow = {}, open = new Set(), most = 0, seen = [];
 const sleep = (ms) => new Promise(ok => setTimeout(ok, ms));
 const until = async (fn, ms = 8000) => { const t0 = Date.now(); for (;;) { const v = await fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout: ' + fn); await sleep(40); } };
 const get = async (p) => { const r = await fetch(base + p); return { status: r.status, json: await r.json().catch(() => null) }; };
@@ -24,6 +24,7 @@ before(async () => {
     if (q.url.startsWith('/player_api.php')) { const e = r.end.bind(r); r.end = (b) => e(b ? String(b).replace('"max_connections":"2"', '"max_connections":"1"') : b); }
     const m = /^\/(movie|series|live)\/[^/]+\/[^/]+\/(\d+)\./.exec(q.url);
     if (!m) return mock.server.emit('request', q, r);
+    if (refuse) { r.writeHead(403); return r.end('max connections'); }
     const me = q.url.replace(/^\/(\w+)\/[^/]+\/[^/]+/, '/$1') + '#' + Math.random();
     open.add(me); seen.push(m[2]);
     // ffmpeg opens the next place in a file a few ms before it closes the last: two that stay are two
@@ -44,7 +45,7 @@ before(async () => {
   app.store.config.options.matchRec = false; // the mock's team always plays now
 });
 after(() => { app._streamIdle(); app.server.close(); app.server.closeAllConnections(); front.close(); front.closeAllConnections(); mock.close && mock.close(); setTimeout(() => process.exit(), 300).unref(); });
-beforeEach(async () => { slow = {}; app._streamIdle(); await until(() => !open.size); await sleep(60); most = 0; seen = []; });
+beforeEach(async () => { refuse = false; slow = {}; app._streamIdle(); await until(() => !open.size); await sleep(60); most = 0; seen = []; });
 
 test('one connection: reading the file and converting it follow each other', async () => {
   assert.equal((await warm(1001)).json.skipped, false);
@@ -156,7 +157,9 @@ test('the same device goes on to another title: that one is made ready instead, 
 
 test('another device previews: the one that played last does not count the connection as its own', async () => {
   await get('/api/stream/movie/1002?profile=p1&' + CAPS + '&' + A);
-  await get('/api/stream/live/100?pv=1&profile=p1&' + B);
+  await sleep(2100);
+  await watching({ end: true, dev: 'aaaaaaaa' });
+  assert.equal((await pv(100, B)).status, 200);
   await sleep(2100);
   assert.equal((await warm(1001, A)).json.skipped, true);
 });
@@ -167,4 +170,67 @@ test('another device\'s preview goes on for long: nothing is made ready until it
   await post('/api/watching', { pv: false, dev: 'bbbbbbbb' });
   await post('/api/watching', { pv: true, dev: 'aaaaaaaa' });
   assert.equal((await warm(1001, A)).json.skipped, false, 'its own is over when the title opens');
+});
+
+/* one connection: who plays, previews, downloads or makes ready – each against each */
+const watching = (b) => post('/api/watching', b);
+const pv = (id, dev) => get('/api/stream/live/' + id + '?pv=1&profile=p1&' + dev);
+
+test('no preview while another device plays straight from the provider, or previews', async () => {
+  await get('/api/stream/live/100?profile=p1&' + A);
+  await watching({ ch: '100', dev: 'aaaaaaaa', direct: true, quick: true });
+  assert.equal((await pv(101, B)).status, 409, 'a channel');
+  assert.equal((await get('/api/stream/movie/1001?pv=1&profile=p1&' + B)).status, 409, 'a film');
+  assert.ok(!seen.includes('1001'), 'the server did not read the film either');
+  app._streamIdle();
+  await watching({ pv: true, dev: 'bbbbbbbb' });
+  assert.equal((await pv(101, A)).status, 409, 'another preview');
+  assert.equal((await pv(101, B)).status, 200, 'its own is no hindrance');
+});
+
+test('a preview ends when another device plays something real, and may come back when that ends', async () => {
+  assert.equal((await watching({ pv: true, dev: 'bbbbbbbb' })).json.stop, false);
+  await get('/api/stream/live/100?profile=p1&' + A);
+  assert.equal((await watching({ pv: true, dev: 'bbbbbbbb' })).json.stop, true);
+  await watching({ end: true, dev: 'bbbbbbbb' });
+  assert.equal((await pv(101, B)).status, 409, 'only the device that plays can say that it ended');
+  await sleep(2100);
+  await watching({ end: true, dev: 'aaaaaaaa' });
+  assert.equal((await pv(101, B)).status, 200);
+});
+
+test('a preparation the provider refused does not spoil Play afterwards', async () => {
+  const iv = setInterval(() => { if (ff._sessions.size) { refuse = true; clearInterval(iv); } }, 2);
+  assert.equal((await warm(1001, A)).json.skipped, false);
+  await until(() => [...ff._sessions.values()].some(s => s.done), 25000);
+  clearInterval(iv); refuse = false;
+  const st = (await get('/api/stream/movie/1001?profile=p1&' + CAPS + '&' + A)).json;
+  const r = await fetch(base + st.sources.find(x => x.kind === 'remux').url + '&ss=0&a=0&' + CAPS);
+  assert.equal(r.status, 200, await r.text());
+});
+
+test('a film the server could not read in time is not read on beside the one that plays', async () => {
+  slow[1002] = 14000;
+  const r = (await get('/api/stream/movie/1002?profile=p1&' + CAPS + '&' + A)).json;
+  assert.notEqual(r.sources[0].kind, 'remux');
+  await sleep(300);
+  assert.equal(films().length, 0);
+});
+
+test('devices that vanished do not use up the list of previews; a download waits for a preview', async () => {
+  for (let i = 0; i < 100; i++) await watching({ pv: true, dev: 'dead' + (1000 + i) });
+  await sleep(10200);
+  await watching({ pv: true, dev: 'bbbbbbbb' });
+  assert.equal((await warm(1001, A)).json.skipped, true);
+  await post('/api/downloads?profile=p1&' + A, { type: 'movie', id: '1002' });
+  await sleep(1500);
+  assert.ok(!seen.includes('1002'), 'the download has not begun');
+});
+
+test('odd input gets an answer, not a server error', async () => {
+  assert.equal((await fetch(base + '/api/watching', { method: 'POST', body: 'null' })).status, 200);
+  assert.equal((await get('/api/trailer/x/%E0%A4%A')).status, 400);
+  const lines = []; const log = console.log; console.log = (...x) => lines.push(x.join(' '));
+  try { await post('/api/diag', { d: 'tv\n[match] FALSK', m: 'x' }); } finally { console.log = log; }
+  assert.ok(lines.some(l => /FALSK/.test(l)) && !lines.some(l => /\n/.test(l)));
 });

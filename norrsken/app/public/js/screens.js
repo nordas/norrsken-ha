@@ -218,7 +218,7 @@
     this.errEl = h('div', { class: 'err' });
     this.titleEl = h('h1', { text: 'Välkommen till din nya tv-app' });
     this.textEl = h('p', { text: 'Skanna koden med mobilen, eller öppna adressen nedan, för att lägga in uppgifterna från din IPTV-leverantör. Tv:n startar av sig själv när allt är klart.' });
-    this.el.appendChild(h('div', { class: 'txt' }, [h('div', { class: 'mark' }, NS.icon('aurora')), this.titleEl, this.textEl,
+    this.el.appendChild(h('div', { class: 'txt' }, [h('div', { class: 'mark' }, NS.nMark()), this.titleEl, this.textEl,
       h('div', { class: 'url' }, h('span', { text: url.replace(/^https?:\/\//, '') })), this.statusEl, this.errEl]));
     this.el.appendChild(h('div', { class: 'qr' }, NS.img('api/qr.svg?text=' + encodeURIComponent(url))));
     if (this.firstErr) this.errEl.textContent = this.firstErr;
@@ -467,7 +467,7 @@
         h('div', { class: 'av' }, NS.icon('settings')), 'Inställningar']));
     }
     this.el.appendChild(h('div', { class: 'plist' }, this.els));
-    this.el.appendChild(h('div', { class: 'foot', text: 'Pil ned: välj bild. Profiler ändrar du i mobilen: ' + NS.lanUrl().replace(/^https?:\/\//, '') + '/setup' }));
+    this.el.appendChild(h('div', { class: 'foot', text: (NS.trailer.tv ? 'Pil ned: välj bild. ' : '') + 'Profiler ändrar du i mobilen: ' + NS.lanUrl().replace(/^https?:\/\//, '') + '/setup' }));
     this.paint();
   }
   Profiles.prototype.paint = function () { var i = this.i, ed = this.edit = this.edit && !!this.els[i].querySelector('.pe'); this.els.forEach(function (e, j) { e.classList.toggle('focus', i === j); e.classList.toggle('pen', i === j && !!ed); }); };
@@ -924,7 +924,7 @@
     this.ambient.follow(d);
     var info = this.infoEl;
     info.innerHTML = '';
-    info.appendChild(h('div', { class: 'kind' }, [NS.icon('aurora'), NS.kindLabel(d)]));
+    info.appendChild(h('div', { class: 'kind' }, [NS.nMark(), NS.kindLabel(d)]));
     info.appendChild(h('h1', { class: d.n.length > 22 ? 'long' : null, text: d.n }));
     info.appendChild(NS.metaEl(d));
     if (this.svcWhere) info.appendChild(h('div', { class: 'svc-line' }, [h('span', { text: 'Finns även på' }), NS.svcChips(this.svcWhere)]));
@@ -1008,6 +1008,7 @@
   };
 
   Detail.prototype.setZone = function (z) {
+    var self = this;
     if (z === 'rows' && !this.rows.rows.length) return;
     this.zone = z;
     if (z === 'btns') { this.el.classList.remove('deep'); this.el.classList.remove('eps-focus'); this.rows.el.style.transform = ''; }
@@ -1016,6 +1017,8 @@
     this.el.classList.toggle('eps-focus', z === 'rows' && !!cr && cr.def.id === 'eps');
     this.paintBtns();
     if (z === 'rows') this.rows.layout();
+    clearTimeout(this._trT);
+    if (z === 'btns') this._trT = setTimeout(function () { if (self.zone === 'btns' && NS.router.top() === self) NS.trailer.resume(self.item, self.pvHost); }, 700); // up again: the trailer goes on
   };
 
   Detail.prototype.rowFocus = function (it, row) {
@@ -1183,7 +1186,7 @@
     this.queryEl.appendChild(NS.icon('search'));
     if (this.q) this.queryEl.appendChild(h('span', { text: this.q }));
     if (this.zone === 'kb') this.queryEl.appendChild(h('span', { class: 'caret' }));
-    if (!this.q) this.queryEl.appendChild(h('span', { class: 'ph', text: 'Titel, kanal eller skådespelare' }));
+    if (!this.q) this.queryEl.appendChild(h('span', { class: 'ph', text: 'Titel, kanal eller namn' }));
   };
   Search.prototype.setZone = function (z) {
     if (z === 'rows' && !this.rows.rows.length) return;
@@ -1297,7 +1300,7 @@
     var touch = NS.touch, on = !!NS.profile; // (opened from "Vem tittar?" before a profile is chosen: nothing of a profile's own)
     this.el = h('div', { class: 'screen settings' });
     this.el.appendChild(h('div', { class: 'set-top' }, [
-      h('button', { class: 'set-back', type: 'button', 'aria-label': 'Tillbaka', onclick: function () { NS.router.pop(); } }, NS.icon('back')),
+      this.backEl = h('button', { class: 'set-back', type: 'button', 'aria-label': 'Tillbaka', onclick: function () { NS.router.pop(); } }, NS.icon('back')),
       h('h1', { text: 'Inställningar' })]));
     this.items = [
       on && { id: 'profile', icon: 'user', label: 'Byt profil' },
@@ -1320,7 +1323,7 @@
   }
   Settings.prototype.paint = function () {
     var self = this;
-    this.els.forEach(function (e, i) { e.classList.toggle('focus', i === self.i); });
+    this.els.forEach(function (e, i) { e.classList.toggle('focus', i === self.i && !self.onBack); });
     var it = this.items[this.i];
     var p = this.panel;
     p.innerHTML = '';
@@ -1409,9 +1412,14 @@
   Settings.prototype.destroy = function () { clearTimeout(this._t); };
   Settings.prototype.onKey = function (a) {
     if (a === 'back') { NS.router.pop(); return; }
-    if (a === 'up' && this.i > 0) this.i--;
+    if (this.onBack) { // the arrow at the top
+      if (a === 'ok') { NS.router.pop(); return; }
+      if (a === 'down') this.onBack = false;
+    } else if (a === 'up' && this.i > 0) this.i--;
+    else if (a === 'up' && this.i === 0) this.onBack = !!this.backEl.offsetParent; // (hidden where there is no pointer)
     else if (a === 'down' && this.i < this.items.length - 1) this.i++;
     else if (a === 'ok') { this.press(); return; }
+    this.backEl.classList.toggle('kf', !!this.onBack);
     this.paint();
   };
   NS.Settings = Settings;

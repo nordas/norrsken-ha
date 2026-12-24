@@ -172,6 +172,17 @@
   ];
   function tabbar(active) {
     var p = NS.profile || { name: '?', color: '#888' };
+    var root = NS.router.stack[0];
+    // over the new start page: the same four tabs as there, so that they never change under the finger
+    if (root && root.navTo) {
+      return h('nav', { class: 'm-tabbar' }, [['home', 'home', 'Hem'], ['live', 'live', 'Kanaler'], ['search', 'search', 'Sök'], ['mylist', 'list', 'Min lista']].map(function (t) {
+        return h('button', { class: 'm-tab' + (t[0] === active ? ' on' : ''), onclick: function () {
+          var b = NS.router.stack[0];
+          while (NS.router.stack.length > 1) origPop();
+          if (b && b.navTo) b.navTo(t[0]);
+        } }, [NS.icon(t[1]), h('span', { text: t[2] })]);
+      }));
+    }
     return h('nav', { class: 'm-tabbar' }, TABBAR.map(function (t) {
       var lead = t.id === 'me' ? NS.avatar(p, 'span', 'm-tab-av') : NS.icon(t.icon);
       return h('button', { class: 'm-tab' + (t.id === active ? ' on' : ''), onclick: function () {
@@ -199,7 +210,7 @@
     this.pillsEl = h('nav', { class: 'm-pills' });
     this.head = h('header', { class: 'm-head' }, [
       h('div', { class: 'm-bar' }, [
-        h('span', { class: 'm-logo-mark' }, NS.icon('aurora')), this.title,
+        h('span', { class: 'm-logo-mark' }, NS.nMark()), this.title,
         h('button', { class: 'm-icon', 'aria-label': 'Sök', onclick: function () { NS.router.push(new MSearch()); } }, NS.icon('search'))
       ]),
       this.pillsEl
@@ -230,7 +241,8 @@
     var self = this;
     this.head.classList.remove('away');
     var page = this.page;
-    this.title.textContent = TITLES[page] || 'Hem';
+    var root = NS.router.stack[0];
+    this.title.textContent = page === 'live' && root && root.navTo ? 'Tv-guide' : TITLES[page] || 'Hem'; // (as the button that leads here says)
     this.pillsEl.innerHTML = '';
     if (page !== 'home') this.pillsEl.appendChild(h('button', { class: 'm-pill m-pill-x', 'aria-label': 'Tillbaka till Hem', onclick: function () { self.load('home'); top0(); } }, NS.icon('x')));
     this.pillsEl.style.display = page === 'live' ? 'none' : '';
@@ -492,7 +504,7 @@
     } }, [NS.icon(inl ? 'check' : 'plus'), 'Min lista']);
     var genres = (it.g || '').split(/[,/|]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 2);
     var meta = h('p', { class: 'm-hero-meta' }, [NS.kindLabel(it)].concat(genres).map(function (x, i) { return h('span', { class: i ? '' : 'b', text: x }); }));
-    var card = h('div', { class: 'm-hero' }, [art, h('span', { class: 'm-hero-mark' }, NS.icon('aurora')), h('div', { class: 'm-hero-txt' }, [
+    var card = h('div', { class: 'm-hero' }, [art, h('span', { class: 'm-hero-mark' }, NS.nMark()), h('div', { class: 'm-hero-txt' }, [
       h('h1', { class: it.n.length > 18 ? 'long' : '', text: it.n }), meta,
       h('div', { class: 'm-hero-btns' }, [h('button', { class: 'm-btn', onclick: function () {
         if (it.t === 'movie') NS.playItem(it, { start: NS.resumePos(it) });
@@ -563,6 +575,7 @@
       if (NS.router.top() !== self) return;
       self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160);
       if ((window.scrollY || 0) > self.art.clientHeight) NS.trailer.stop(self.art); // out of sight: not heard either
+      else if ((window.scrollY || 0) < self.art.clientHeight / 2) NS.trailer.resume(self.item, self.art);
     };
     window.addEventListener('scroll', this._onScroll, { passive: true });
     this.render();
@@ -626,7 +639,7 @@
     box.innerHTML = '';
     this.dlPaint = [];
     var b = h('div', { class: 'm-d-body' });
-    b.appendChild(h('div', { class: 'm-kind' }, [NS.icon('aurora'), NS.kindLabel(d)]));
+    b.appendChild(h('div', { class: 'm-kind' }, [NS.nMark(), NS.kindLabel(d)]));
     b.appendChild(h('h1', { text: d.n }));
     if (this.svcWhere) b.appendChild(h('div', { class: 'm-svc-line' }, [h('span', { text: 'Finns även på' }), NS.svcChips(this.svcWhere)]));
     b.appendChild(h('p', { class: 'm-d-meta', text: [d.y, d.t === 'movie' && d.dur ? NS.fmtDur(d.dur) : '', d.seasons ? (d.seasons.length === 1 ? '1 säsong' : d.seasons.length + ' säsonger') : '', d.r > 0 ? '★ ' + (Math.round(d.r * 10) / 10).toFixed(1) : '', d.age || ''].filter(Boolean).join('  •  ') }));
@@ -843,7 +856,7 @@
     if (d.bd || d.img) this.art.appendChild(NS.pic(d.bd || d.img, 'm-img' + (d.bd ? '' : ' m-contain')));
     else this.art.style.background = NS.fallbackBg(d.n);
     var b = h('div', { class: 'm-d-body' });
-    b.appendChild(h('div', { class: 'm-kind' }, [NS.icon('aurora'), d.mt === 'tv' ? 'Serie' : 'Film']));
+    b.appendChild(h('div', { class: 'm-kind' }, [NS.nMark(), d.mt === 'tv' ? 'Serie' : 'Film']));
     b.appendChild(h('h1', { text: d.n }));
     b.appendChild(h('p', { class: 'm-d-meta', text: [d.y, d.dur ? NS.fmtDur(d.dur) : '', d.seasons ? (d.seasons === 1 ? '1 säsong' : d.seasons + ' säsonger') : '', d.r > 0 ? '★ ' + d.r.toFixed(1) : ''].filter(Boolean).join('  •  ') }));
     if (d.svc && d.svc.length) b.appendChild(h('div', { class: 'm-svc-line' }, [h('span', { text: 'Finns på' }), NS.svcChips(d.svc)]));

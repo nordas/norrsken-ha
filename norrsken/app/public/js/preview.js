@@ -102,7 +102,7 @@
       else job.host.appendChild(v);
       job.video = v;
       this._alive(job, true);
-      job.alive = setInterval(function () { NS.preview._alive(job, true); }, 8000);
+      job.alive = setInterval(function () { NS.preview._alive(job, true); }, 3000);
       // the server already orders sources best-first; fall back in order
       var list = NS.usableSources(res.sources);
       var i = 0;
@@ -132,8 +132,9 @@
       next();
     },
 
-    /** Straight from the provider the server can't see a preview: say so while it goes on (one connection). */
-    _alive: function (job, on) { NS.api.post('api/watching', { pv: on, dev: NS.dev }).catch(function () {}); },
+    /** Straight from the provider the server can't see a preview: say so while it goes on (one connection). Its answer may be that another
+     *  device plays something real now: then the preview ends. */
+    _alive: function (job, on) { NS.api.post('api/watching', { pv: on, dev: NS.dev }).then(function (r) { if (on && r && r.stop && cur === job) NS.preview.stop(); }).catch(function () {}); },
 
     stop: function () {
       var job = cur;

@@ -10,6 +10,7 @@
   var HOST = 'https://www.youtube-nocookie.com';
   var TV = /Titan|SmartTV|Web0S|webOS|Tizen|VIDAA|\bTV\b/i.test(navigator.userAgent); // no pointer to press the sound button with
   var cache = {}, cur = null;
+  var left = null; // the trailer that ended because its picture went out of sight: { k, i, at }
   var noSound = false; // this browser said no to sound without a touch: not tried again (each try stops the picture a moment)
 
   function mode() { return (NS.status && NS.status.previews) || 'sound'; }
@@ -90,7 +91,7 @@
     if (job.frame) job.frame.remove();
     var f = job.frame = h('iframe', {
       title: 'Trailer', allow: 'autoplay; encrypted-media; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', tabindex: '-1',
-      src: HOST + '/embed/' + key + '?autoplay=1&mute=' + (own ? 0 : 1) + '&playsinline=1&controls=' + (own ? 1 : 0) + '&rel=0&fs=0&disablekb=1&iv_load_policy=3&enablejsapi=1' + (own && job.at > 2 ? '&start=' + Math.floor(job.at) : '') + '&origin=' + encodeURIComponent(location.origin)
+      src: HOST + '/embed/' + key + '?autoplay=1&mute=' + (own ? 0 : 1) + '&playsinline=1&controls=' + (own ? 1 : 0) + '&rel=0&fs=0&disablekb=1&iv_load_policy=3&enablejsapi=1' + (job.at > 2 ? '&start=' + Math.floor(job.at) : '') + '&origin=' + encodeURIComponent(location.origin)
     });
     f.addEventListener('load', function () { try { f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), HOST); } catch (e) { /* gone */ } });
     job.box.appendChild(f);
@@ -114,13 +115,14 @@
     if (had && prev) { var top = NS.router.top(); if (top && top.focusEl) top.focusEl(prev, true); else prev.focus(); }
     b.remove();
   }
-  function finish(job) { if (cur === job) NS.trailer.stop(); }
+  function finish(job) { if (cur === job) { NS.trailer.stop(); left = null; } } // seen to its end: not again on this visit
 
   NS.trailer = {
     /** Start the trailer of `it` in `host`, once per visit. none(): the title has no trailer that can be shown. */
-    start: function (it, host, none) {
+    start: function (it, host, none, from) {
       if (cur && cur.k === it.k && cur.host === host) return;
       this.stop();
+      left = null;
       if (mode() === 'off' || !host || (it.t !== 'movie' && it.t !== 'series')) return;
       if (NS.profile && NS.profile.kids) { if (none) none(); return; }
       var job = cur = { k: it.k, host: host, none: none, i: 0 };
@@ -128,13 +130,14 @@
         if (cur !== job) return;
         if (!keys.length) { cur = null; if (none) none(); return; }
         job.keys = keys;
+        if (from) { job.i = Math.min(from.i, keys.length - 1); job.at = from.at; }
         job.btn = h('button', { class: 'tr-snd', type: 'button', onclick: function (e) { e.stopPropagation(); job.user = true; choose(job); } });
         job.box = h('div', { class: 'tr-box' });
         paintBtn(job);
         host.appendChild(job.box);
         // over the text and the shades, wherever the picture is
         if (!TV) ((host.closest && host.closest('.hero, .detail')) || host).appendChild(job.btn);
-        load(job, keys[0]);
+        load(job, keys[job.i]);
       }).catch(function () { if (cur === job) { cur = null; if (none) none(); } });
     },
     /** host: only when it plays there. */
@@ -142,10 +145,14 @@
       var job = cur;
       if (!job || (host && job.host !== host)) return;
       cur = null;
+      left = job.on ? { k: job.k, i: job.i, at: job.at || 0 } : null;
       clearTimeout(job.guard); clearTimeout(job.askT);
       if (job.tvb) dropTv(job);
       if (job.box) { job.box.remove(); job.btn.remove(); job.host.classList.remove('tron'); if (TV && job.on) { job.on = false; document.dispatchEvent(new Event('nsk-trailer')); } }
     },
+    /** The picture is in sight again: the trailer goes on where it was, unless it was seen to its end. */
+    resume: function (it, host) { if (!cur && left && it && left.k === it.k) this.start(it, host, null, left); },
+    tv: TV,
     /** The TV has no pointer: the sound button stands last among the title's own buttons while the trailer plays. */
     tvButton: function () {
       var job = cur;

@@ -119,7 +119,7 @@ html.m .m-tab.on { color: var(--white); background: rgba(255,255,255,.12); }
 .m-ep p { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* search */
-.m-field { flex: 1; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--card-2); }
+.m-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--card-2); }
 .m-field svg { color: var(--muted); font-size: 18px; flex: none; }
 .m-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--white); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; }
 
@@ -788,3 +788,10 @@ html.m .avt.on { box-shadow: 0 0 0 3px #4ff0b4; }
 html.m .profiles .pe { width: 38px; height: 38px; right: -11px; top: calc(24rem - 27px); font-size: 18px; border-width: 3px; }
 html.m .profiles .pe::before { content: ''; position: absolute; inset: -8px; } /* a finger's size */
 .m-body > .m-catbar > .m-chips { margin: 0; padding-left: 0; width: auto; }
+
+/* the narrowest phones: the channel's name before the size of its logo */
+@media (max-width: 359px) {
+  .m-ch { gap: 10px; padding: 10px 12px; }
+  .m-ch-logo { width: 64px; height: 44px; }
+  html.m .m-chmore { width: 20px; }
+}
