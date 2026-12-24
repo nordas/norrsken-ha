@@ -2886,6 +2886,12 @@
   /** The way to the TV, in every Safari: the phone, the iPad and the computer. */
   Player.prototype.airUi = function (air) {
     var self = this;
+    // a Nest Hub or Chromecast through Home Assistant: from any browser, not only Safari
+    if (NS.canCast && NS.canCast()) {
+      this.osd.appendChild(h('button', { class: (NS.touch ? 'tbtn' : 'mbtn') + ' tcast', 'aria-label': 'Spela på hubben', title: 'Spela på hubben', onclick: function (e) { e.stopPropagation(); NS.castFrom(self); } }, [NS.icon('cast')]));
+      this.el.classList.add('hascast');
+    }
+    if (window.WebKitPlaybackTargetAvailabilityEvent) this.el.classList.add('hasair');
     // AirPlay: iPhone Safari has no element fullscreen, so this must not depend on the fullscreen button.
     // Always shown in Safari (the picker says itself when no Apple TV is found); dimmed while none is seen.
     if (window.WebKitPlaybackTargetAvailabilityEvent) {

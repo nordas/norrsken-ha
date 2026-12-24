@@ -45,6 +45,12 @@ Tryck på **Ladda ner** på en film eller ett avsnitt (eller **Ladda ner säsong
 
 Leverantören ger bara en eller ett par anslutningar. Därför väntar en nedladdning tills ingen tittar, och den pausas (och börjar om från början) när du startar något annat eller en matchinspelning ska börja.
 
+## Spela på Nest Hub eller Chromecast
+
+Starta en film, ett avsnitt eller en kanal och tryck på cast-knappen uppe till höger i spelaren. Norrsken fortsätter på hubben från samma ställe, och en rad längst ner styr den (paus, 30 s bakåt/framåt, volym, stopp). Nästa avsnitt startar av sig självt.
+
+Skärmen måste finnas i Home Assistant (integrationen Google Cast). Bilden görs om till 1024 × 576 för Nest Hub (skärmen är 1024 × 600); övriga enheter påverkas inte. Undertexter och tidigare program följer inte med. Hubben använder leverantörens anslutning som vilken enhet som helst: startar du något annat slutar den.
+
 ## PIN-kod för inställningarna
 
 Sidan `/setup` innehåller ditt konto hos leverantören och kräver därför alltid en PIN-kod.
