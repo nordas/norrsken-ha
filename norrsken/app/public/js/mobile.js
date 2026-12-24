@@ -172,6 +172,17 @@
   ];
   function tabbar(active) {
     var p = NS.profile || { name: '?', color: '#888' };
+    var root = NS.router.stack[0];
+    // over the new start page: the same four tabs as there, so that they never change under the finger
+    if (root && root.navTo) {
+      return h('nav', { class: 'm-tabbar' }, [['home', 'home', 'Hem'], ['live', 'live', 'Kanaler'], ['search', 'search', 'Sök'], ['mylist', 'list', 'Min lista']].map(function (t) {
+        return h('button', { class: 'm-tab' + (t[0] === active ? ' on' : ''), onclick: function () {
+          var b = NS.router.stack[0];
+          while (NS.router.stack.length > 1) origPop();
+          if (b && b.navTo) b.navTo(t[0]);
+        } }, [NS.icon(t[1]), h('span', { text: t[2] })]);
+      }));
+    }
     return h('nav', { class: 'm-tabbar' }, TABBAR.map(function (t) {
       var lead = t.id === 'me' ? NS.avatar(p, 'span', 'm-tab-av') : NS.icon(t.icon);
       return h('button', { class: 'm-tab' + (t.id === active ? ' on' : ''), onclick: function () {
@@ -199,7 +210,7 @@
     this.pillsEl = h('nav', { class: 'm-pills' });
     this.head = h('header', { class: 'm-head' }, [
       h('div', { class: 'm-bar' }, [
-        h('span', { class: 'm-logo-mark' }, NS.icon('aurora')), this.title,
+        h('span', { class: 'm-logo-mark' }, NS.nMark()), this.title,
         h('button', { class: 'm-icon', 'aria-label': 'Sök', onclick: function () { NS.router.push(new MSearch()); } }, NS.icon('search'))
       ]),
       this.pillsEl
@@ -230,7 +241,8 @@
     var self = this;
     this.head.classList.remove('away');
     var page = this.page;
-    this.title.textContent = TITLES[page] || 'Hem';
+    var root = NS.router.stack[0];
+    this.title.textContent = page === 'live' && root && root.navTo ? 'Tv-guide' : TITLES[page] || 'Hem'; // (as the button that leads here says)
     this.pillsEl.innerHTML = '';
     if (page !== 'home') this.pillsEl.appendChild(h('button', { class: 'm-pill m-pill-x', 'aria-label': 'Tillbaka till Hem', onclick: function () { self.load('home'); top0(); } }, NS.icon('x')));
     this.pillsEl.style.display = page === 'live' ? 'none' : '';
@@ -286,6 +298,8 @@
       var chips = h('div', { class: 'm-chips m-live-cats' });
       var list = h('div', { class: 'm-chlist' });
       var spot = h('div');
+      var catbar = h('div', { class: 'm-catbar' }, chips); // the button beside the scrolling row, never over it
+      self.body.appendChild(catbar);
       self.body.appendChild(spot);
       NS.api.get('api/sport').then(function (r) {
         if (tok !== self._tok) return;
@@ -293,7 +307,6 @@
         var ml = matchList((r.upcoming || []).filter(function (m) { return !(r.match && r.match.ch && m.s === r.match.s && m.title === r.match.title); })); // the one in the card above is not listed again
         if (ml) spot.appendChild(ml);
       }).catch(function () {});
-      self.body.appendChild(chips);
       self.body.appendChild(list);
       var show = function (id) {
         cur = id;
@@ -313,8 +326,13 @@
           NS.needEpg(items.slice(0, 80).map(function (x) { return x.id; }));
         }).catch(function () { list.innerHTML = ''; });
       };
-      cats.forEach(function (c) { var b = h('button', { class: 'm-chip', onclick: function () { show(c.id); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } }, c.name); b._id = c.id; chips.appendChild(b); });
-      if (cur) show(cur);
+      var center = function (id) { Array.prototype.forEach.call(chips.children, function (b) { if (b._id === id) b.scrollIntoView({ inline: 'center', block: 'nearest' }); }); };
+      // hundreds of categories: all of them in one list as well
+      if (cats.length > 5) catbar.insertBefore(h('button', { class: 'm-chip all', onclick: function () {
+        NS.menu('Kategorier', cats.map(function (c) { return { label: c.name, value: c.id, on: c.id === cur }; })).then(function (id) { if (id) { show(id); center(id); } });
+      } }, 'Alla ▾'), chips);
+      cats.forEach(function (c) { var b = h('button', { class: 'm-chip', onclick: function () { show(c.id); center(c.id); } }, c.name); b._id = c.id; chips.appendChild(b); });
+      if (cur) { show(cur); center(cur); }
     }).catch(function () { self.body.innerHTML = ''; });
   };
   var chanRows = {};
@@ -486,7 +504,7 @@
     } }, [NS.icon(inl ? 'check' : 'plus'), 'Min lista']);
     var genres = (it.g || '').split(/[,/|]/).map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 2);
     var meta = h('p', { class: 'm-hero-meta' }, [NS.kindLabel(it)].concat(genres).map(function (x, i) { return h('span', { class: i ? '' : 'b', text: x }); }));
-    var card = h('div', { class: 'm-hero' }, [art, h('span', { class: 'm-hero-mark' }, NS.icon('aurora')), h('div', { class: 'm-hero-txt' }, [
+    var card = h('div', { class: 'm-hero' }, [art, h('span', { class: 'm-hero-mark' }, NS.nMark()), h('div', { class: 'm-hero-txt' }, [
       h('h1', { class: it.n.length > 18 ? 'long' : '', text: it.n }), meta,
       h('div', { class: 'm-hero-btns' }, [h('button', { class: 'm-btn', onclick: function () {
         if (it.t === 'movie') NS.playItem(it, { start: NS.resumePos(it) });
@@ -529,7 +547,7 @@
     el.addEventListener('click', function (e) {
       e.stopPropagation();
       var x = NS.dl.get(kind, extraFn().id);
-      if (NS.preview && NS.preview.stop) NS.preview.stop(); // the trailer holds the provider's connection
+      NS.preview.stop(); NS.trailer.stop(); // one at a time
       if (x && x.status === 'error') NS.dl.retry(x); else NS.dl.tap(it, extraFn());
     });
     paint();
@@ -553,7 +571,12 @@
     this.dtitle = h('span', { class: 'm-dhead-t', text: item.n });
     this.dhead = h('header', { class: 'm-dhead' }, [h('button', { class: 'm-icon m-back', 'aria-label': 'Tillbaka', onclick: NS.mBack }, NS.icon('back')), this.dtitle]);
     this.el.appendChild(this.dhead);
-    this._onScroll = function () { if (NS.router.top() === self) self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160); };
+    this._onScroll = function () {
+      if (NS.router.top() !== self) return;
+      self.dhead.classList.toggle('solid', (window.scrollY || 0) > 160);
+      if ((window.scrollY || 0) > self.art.clientHeight) NS.trailer.stop(self.art); // out of sight: not heard either
+      else if ((window.scrollY || 0) < self.art.clientHeight / 2) { NS.trailer.resume(self.item, self.art); if (self._pvLater) self.preview(); }
+    };
     window.addEventListener('scroll', this._onScroll, { passive: true });
     this.render();
     NS.infoFor(item).then(function (info) {
@@ -576,10 +599,14 @@
 
   MDetail.prototype.preview = function () {
     if (NS.router.top() !== this) return;
+    if ((window.scrollY || 0) > this.art.clientHeight) { this._pvLater = true; return; } // back from an episode, further down: the picture is out of sight (it starts when it is seen again)
+    this._pvLater = false;
     var d = this.data();
     var t = d.t === 'series' ? this.target() : null;
     if (d.t === 'series' && !t) return;
-    NS.preview.start(t ? Object.assign({}, t, { t: 'episode' }) : d, this.art, { delay: 1800 });
+    var self = this, e = t ? Object.assign({}, t, { t: 'episode' }) : d;
+    NS.warm(this.ver && !t ? Object.assign({}, d, { vid: this.ver.id, ext: this.ver.ext || d.ext }) : e, NS.resumePos(e));
+    NS.trailer.start(d, this.art, function () { if (NS.router.top() !== self) return; NS.cool(); NS.preview.start(e, self.art, { delay: 600 }); }); // no trailer: a piece of the film itself, which needs the connection
   };
 
   MDetail.prototype.target = function () {
@@ -613,7 +640,7 @@
     box.innerHTML = '';
     this.dlPaint = [];
     var b = h('div', { class: 'm-d-body' });
-    b.appendChild(h('div', { class: 'm-kind' }, [NS.icon('aurora'), NS.kindLabel(d)]));
+    b.appendChild(h('div', { class: 'm-kind' }, [NS.nMark(), NS.kindLabel(d)]));
     b.appendChild(h('h1', { text: d.n }));
     if (this.svcWhere) b.appendChild(h('div', { class: 'm-svc-line' }, [h('span', { text: 'Finns även på' }), NS.svcChips(this.svcWhere)]));
     b.appendChild(h('p', { class: 'm-d-meta', text: [d.y, d.t === 'movie' && d.dur ? NS.fmtDur(d.dur) : '', d.seasons ? (d.seasons.length === 1 ? '1 säsong' : d.seasons.length + ' säsonger') : '', d.r > 0 ? '★ ' + (Math.round(d.r * 10) / 10).toFixed(1) : '', d.age || ''].filter(Boolean).join('  •  ') }));
@@ -725,8 +752,8 @@
     restoreY(this);
     NS.loadState().then(function () { self.render(); self.preview(); });
   };
-  MDetail.prototype.deactivate = function () { saveY(this); NS.preview.stop(); };
-  MDetail.prototype.destroy = function () { NS.preview.stop(); if (this._unDl) this._unDl(); window.removeEventListener('scroll', this._onScroll); };
+  MDetail.prototype.deactivate = function () { saveY(this); NS.preview.stop(); NS.trailer.stop(); NS.cool(NS.warmKeep); };
+  MDetail.prototype.destroy = function () { NS.preview.stop(); NS.trailer.stop(); NS.cool(); if (this._unDl) this._unDl(); window.removeEventListener('scroll', this._onScroll); };
 
   /* ---------------------------------------------------------------- search */
   function MSearch() {
@@ -830,7 +857,7 @@
     if (d.bd || d.img) this.art.appendChild(NS.pic(d.bd || d.img, 'm-img' + (d.bd ? '' : ' m-contain')));
     else this.art.style.background = NS.fallbackBg(d.n);
     var b = h('div', { class: 'm-d-body' });
-    b.appendChild(h('div', { class: 'm-kind' }, [NS.icon('aurora'), d.mt === 'tv' ? 'Serie' : 'Film']));
+    b.appendChild(h('div', { class: 'm-kind' }, [NS.nMark(), d.mt === 'tv' ? 'Serie' : 'Film']));
     b.appendChild(h('h1', { text: d.n }));
     b.appendChild(h('p', { class: 'm-d-meta', text: [d.y, d.dur ? NS.fmtDur(d.dur) : '', d.seasons ? (d.seasons === 1 ? '1 säsong' : d.seasons + ' säsonger') : '', d.r > 0 ? '★ ' + d.r.toFixed(1) : ''].filter(Boolean).join('  •  ') }));
     if (d.svc && d.svc.length) b.appendChild(h('div', { class: 'm-svc-line' }, [h('span', { text: 'Finns på' }), NS.svcChips(d.svc)]));
@@ -861,8 +888,8 @@
     var body = h('div', { class: 'm-body' });
     this.el.appendChild(body);
     this.el.appendChild(tabbar('me'));
-    var meAv = h('button', { class: 'm-prof-av big pav', 'data-p': p.id, 'aria-label': 'Välj emoji', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
-    var choose = function () { NS.pickEmoji(p); };
+    var meAv = h('button', { class: 'm-prof-av big pav', 'data-p': p.id, 'aria-label': 'Välj profilbild', style: 'background:' + p.color, html: NS.avatarSvg(p), onclick: function () { choose(); } });
+    var choose = function () { NS.pickAvatar(p); };
     body.appendChild(h('div', { class: 'm-me' }, [meAv, h('h2', { text: p.name })]));
     var list = h('div', { class: 'm-profiles' });
     ((NS.status && NS.status.profiles) || []).forEach(function (q) {
@@ -884,7 +911,7 @@
     NS.dl.refresh().then(paintDlV);
     var paintSet = function () { teamV.textContent = NS.teamNames(); subV.textContent = NS.pref('sub') ? NS.langName(NS.pref('sub')) : 'Av'; };
     body.appendChild(h('div', { class: 'm-sets' }, [
-      h('button', { class: 'm-set', onclick: function () { choose(); } }, [NS.icon('smile'), h('span', { text: 'Välj emoji' }), h('span', { class: 'm-set-v' }), NS.icon('right')]),
+      h('button', { class: 'm-set', onclick: function () { choose(); } }, [NS.icon('smile'), h('span', { text: 'Välj profilbild' }), h('span', { class: 'm-set-v' }), NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; paintSet(); } }); } }, [NS.icon('star'), h('span', { text: 'Favoritlag' }), teamV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.pickSubLang().then(function (ch) { if (ch) paintSet(); }); } }, [NS.icon('sub'), h('span', { text: 'Undertexter' }), subV, NS.icon('right')]),
       h('button', { class: 'm-set', onclick: function () { NS.router.push(new MDownloads()); } }, [NS.icon('download'), h('span', { text: 'Nedladdningar' }), dlV, NS.icon('right')])

@@ -119,7 +119,7 @@ html.m .m-tab.on { color: var(--white); background: rgba(255,255,255,.12); }
 .m-ep p { margin-top: 8px; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* search */
-.m-field { flex: 1; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--card-2); }
+.m-field { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--card-2); }
 .m-field svg { color: var(--muted); font-size: 18px; flex: none; }
 .m-field input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; color: var(--white); font: inherit; font-size: 16px; outline: none; -webkit-appearance: none; }
 
@@ -246,6 +246,9 @@ html.m .m-prof .m-prof-av { width: 34px; height: 34px; font-size: 16px; border-r
 .m-chip { flex: none; height: 36px; padding: 0 16px; border-radius: 18px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.04); color: #fff; font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .m-chip.on { background: #fff; color: #000; border-color: #fff; }
 .m-live-cats { position: sticky; top: calc(108px + env(safe-area-inset-top)); z-index: 5; background: rgba(8,8,10,.94); padding-top: 8px; }
+.m-catbar { display: flex; align-items: center; min-width: 0; }
+.m-catbar > .m-chips { flex: 1 1 auto; min-width: 0; }
+.m-catbar > .m-chip.all { flex: none; margin: 4px 8px 4px 16px; }
 .m-chlist { padding: 4px 0 120px; }
 .m-ch { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid rgba(255,255,255,.06); }
 .m-ch:active { background: rgba(255,255,255,.06); }
@@ -274,10 +277,7 @@ html.m .m-star.on { color: #ffc93c; }
 html.m .dialog { position: fixed; z-index: 200; align-items: flex-end; background: rgba(0,0,0,.6); }
 html.m .dialog .box { width: 100%; max-width: 560px; border-radius: 20px 20px 0 0; padding: 22px 18px calc(22px + env(safe-area-inset-bottom)); background: #1c1c20; }
 html.m .dialog h2 { font-size: 19px; }
-html.m .emo-grid { grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; margin-top: 14px; padding: 2px; max-height: 44vh; -webkit-overflow-scrolling: touch; }
-html.m .emo { border-radius: 12px; }
-html.m .emo.on { box-shadow: inset 0 0 0 3px var(--accent, #4ff0b4); }
-html.m .emo-own { width: 100%; margin-top: 14px; height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 16px; }
+html.m .emo-own { width: 100%; margin-top: 12px; height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: rgba(255,255,255,.1); color: #fff; font: inherit; font-size: 16px; }
 .m-me .m-prof-av { border: 0; padding: 0; cursor: pointer; }
 html.m .dialog p { font-size: 14px; }
 html.m .menu-list { gap: 4px; margin-top: 14px; }
@@ -758,4 +758,40 @@ html.m .m-sport-btns .m-btn svg { flex: none; }
 /* smoother scrolling: rows off screen are not painted, poster images are composited on their own */
 html.m .m-row { content-visibility: auto; contain-intrinsic-size: auto 260px; }
 
-html.m .emo-x { width: 100%; margin-top: 12px; height: 46px; justify-content: center; font-size: 16px; }
+/* settings and the pictures on a touch screen: pages to scroll with a finger, with a way back at the top left */
+html.m .set-back { width: 40px; height: 40px; font-size: 22px; }
+html.m .settings { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 20px calc(40px + env(safe-area-inset-bottom)); }
+html.m .settings .set-top { position: sticky; top: 0; z-index: 2; left: auto; gap: 14px; margin: 0 -20px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--bg); }
+html.m .settings h1 { font-size: 26px; }
+html.m .settings .menu { position: static; width: 100%; max-width: 680px; gap: 0; border-radius: 14px; overflow: hidden; background: rgba(255,255,255,.06); margin-top: 8px; }
+html.m .settings .mi { min-height: 54px; height: auto; border-radius: 0; gap: 14px; padding: 8px 16px; font-size: 16px; color: #fff; border-top: 1px solid rgba(255,255,255,.07); cursor: pointer; }
+html.m .settings .mi:first-child { border-top: 0; }
+html.m .settings .mi svg { font-size: 22px; flex: none; }
+html.m .settings .mi.focus { background: rgba(255,255,255,.08); color: #fff; }
+html.m .settings .panel { position: static; padding: 14px 16px 18px; font-size: 15px; background: rgba(255,255,255,.03); }
+html.m .settings .panel h2 { font-size: 18px; margin-bottom: 8px; }
+html.m .settings .panel p + p { margin-top: 8px; }
+html.m .settings .panel dl { grid-template-columns: minmax(110px, auto) 1fr; gap: 8px 16px; }
+html.m .settings .set-lic { font-size: 12px; margin-top: 14px; }
+html.m .set-av { width: 96px; height: 96px; border-radius: 12px; margin-top: 12px; }
+html.m .avp-head { padding: calc(12px + env(safe-area-inset-top)) 16px 10px; }
+html.m .avp-top { gap: 14px; }
+html.m .avp-top h1 { font-size: 22px; }
+html.m .avp-chips { gap: 8px; margin: 12px -16px 0; padding: 2px 16px; }
+html.m .avp-chip { height: 36px; padding: 0 15px; border-radius: 18px; font-size: 14px; }
+html.m .avp-body { padding: 0 16px calc(40px + env(safe-area-inset-bottom)); }
+html.m .avp-body h2 { font-size: 18px; margin: 22px 0 10px; }
+html.m .avp-body h2:first-child { margin-top: 4px; }
+html.m .avp-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 12px; }
+html.m .avt { border-radius: 14px; }
+html.m .avt.on { box-shadow: 0 0 0 3px #4ff0b4; }
+html.m .profiles .pe { width: 38px; height: 38px; right: -11px; top: calc(24rem - 27px); font-size: 18px; border-width: 3px; }
+html.m .profiles .pe::before { content: ''; position: absolute; inset: -8px; } /* a finger's size */
+.m-body > .m-catbar > .m-chips { margin: 0; padding-left: 0; width: auto; }
+
+/* the narrowest phones: the channel's name before the size of its logo */
+@media (max-width: 359px) {
+  .m-ch { gap: 10px; padding: 10px 12px; }
+  .m-ch-logo { width: 64px; height: 44px; }
+  html.m .m-chmore { width: 20px; }
+}

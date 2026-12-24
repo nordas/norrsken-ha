@@ -74,6 +74,9 @@ function fakeTmdb() {
     if ((m = /^\/search\/(movie|tv)$/.exec(p))) return json({ results: [{ id: 99 }] });
     if ((m = /^\/(movie|tv)\/(\d+)$/.exec(p))) {
       const t = titles[m[1] + ':' + m[2]] || (m[2] === '55' && localTitle ? { id: 55, title: localTitle.n, release_date: localTitle.y + '-05-05' } : null);
+      if (m[2] === '99') return json({ id: 99, videos: { results: [
+        { site: 'YouTube', type: 'Featurette', key: 'featurette1', iso_639_1: 'sv' }, { site: 'YouTube', type: 'Trailer', key: 'engelskt_11', iso_639_1: 'en' },
+        { site: 'YouTube', type: 'Trailer', key: 'svenskt_111', iso_639_1: 'sv' }, { site: 'Vimeo', type: 'Trailer', key: '12345678', iso_639_1: 'sv' }, { site: 'YouTube', type: 'Trailer', key: '"><script>x', iso_639_1: 'sv' }] } });
       return t ? json({ ...t, credits: { cast: [{ name: 'Alicia Vikander' }] } }) : json({}, 404);
     }
     json({ status_message: 'nope' }, 404);
@@ -372,6 +375,16 @@ test('services: search shows titles on the chosen services in Sweden with "Finns
   await post('/api/setup', { options: { services: ['netflix', 'max', 'disney', 'prime'] } });
   // kids: library only
   assert.deepEqual((await get('/api/services/search?q=alla&profile=p2')).json.items, []);
+});
+
+test('trailers: found by the title\'s name, Swedish first, only real YouTube ids; none in a kids profile', async () => {
+  const m = (await get('/api/list?type=movie&cat=all&profile=p1&limit=3')).json.items[2];
+  assert.deepEqual((await get('/api/trailer/movie/' + m.id + '?profile=p1')).json, { keys: ['svenskt_111', 'engelskt_11'] });
+  const s = (await get('/api/list?type=series&cat=all&profile=p1&limit=1')).json.items[0];
+  assert.deepEqual((await get('/api/trailer/series/' + s.id + '?profile=p1')).json.keys, ['svenskt_111', 'engelskt_11']);
+  assert.deepEqual((await get('/api/trailer/movie/' + m.id + '?profile=p2')).json, { keys: [] });
+  assert.deepEqual((await get('/api/trailer/movie/finns-inte?profile=p1')).json, { keys: [] });
+  assert.deepEqual((await get('/api/trailer/live/100?profile=p1')).json, { keys: [] });
 });
 
 test('services: title details with links that open each app', async () => {

@@ -164,6 +164,16 @@ class Services {
     return items;
   }
 
+  /** TMDB's id for a title in the library, by its name and year ('' when there is none). */
+  async findId(mt, name, year) {
+    const ask = async (y) => {
+      const r = await this.get('/search/' + mt, { query: name, year: mt === 'movie' ? y : '', first_air_date_year: mt === 'tv' ? y : '', language: 'sv-SE' }, 7 * 86400e3);
+      return r.results && r.results[0];
+    };
+    const hit = await ask(year || '') || (year ? await ask('') : null); // the provider's year is often a year off
+    return hit ? String(hit.id) : '';
+  }
+
   /** Cast with photos and trailers/extras for one title (TMDB), for the detail page. */
   async extras(mt, id) {
     const r = await this.get('/' + mt + '/' + id, { language: 'sv-SE', append_to_response: 'credits,videos', include_video_language: 'sv,en,null' }, 24 * 3600e3);

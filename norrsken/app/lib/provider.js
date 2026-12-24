@@ -68,6 +68,11 @@ const num = (v) => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const firstOf = (v) => (Array.isArray(v) ? v.find(Boolean) || '' : str(v));
 
 function durSecs(info) {
+  // "129:20" is minutes and seconds, though the provider counts it as 129 hours: nothing here is ten hours long
+  const s = durRaw(info);
+  return s >= 36000 ? Math.round(s / 60) : s;
+}
+function durRaw(info) {
   if (!info) return 0;
   if (info.duration_secs) return +info.duration_secs || 0;
   const m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(str(info.duration).trim());
@@ -742,4 +747,4 @@ function tsStamp(ms, tz) {
 
 function safeExt(e) { return /^[a-z0-9]{2,5}$/i.test(String(e || '')) ? String(e).toLowerCase() : ''; }
 
-module.exports = { dedupe, Catalog, Xtream, tsStamp, qualityOf, stripQuality, Q_RANK, normServer, xtreamFromM3uUrl, ADULT_RE, KIDS_RE, PREFIX };
+module.exports = { durSecs, dedupe, Catalog, Xtream, tsStamp, qualityOf, stripQuality, Q_RANK, normServer, xtreamFromM3uUrl, ADULT_RE, KIDS_RE, PREFIX };

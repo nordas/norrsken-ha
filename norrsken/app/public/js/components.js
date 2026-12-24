@@ -157,7 +157,7 @@
     this.el.appendChild(mid);
     this.clockEl = h('div', { class: 'clock' });
     this.el.appendChild(this.clockEl);
-    this.el.appendChild(h('div', { class: 'brand' }, NS.icon('aurora')));
+    this.el.appendChild(h('div', { class: 'brand' }, NS.nMark()));
   }
   TopNav.prototype.focus = function (on) {
     this.focused = on;
@@ -201,7 +201,7 @@
     this.item = it;
     var t = this.txt;
     t.innerHTML = '';
-    t.appendChild(h('div', { class: 'kind' }, [NS.icon('aurora'), NS.kindLabel(it)]));
+    t.appendChild(h('div', { class: 'kind' }, [NS.nMark(), NS.kindLabel(it)]));
     t.appendChild(h('h1', { class: it.n.length > 22 ? 'long' : null, text: it.n }));
     t.appendChild(NS.metaEl(it));
     if (it.p) t.appendChild(h('div', { class: 'desc', text: it.p }));
@@ -339,7 +339,7 @@
       if (kind === 'poster') {
         f.appendChild(h('div', { class: 'xshade' }));
         var ep = item.t === 'episode';
-        f.appendChild(h('div', { class: 'xt' }, [h('small', {}, [NS.icon('aurora'), ep ? NS.epCode(item) + ' ' + item.n : NS.kindLabel(item)]), h('b', { text: ep ? item.sn || item.n : item.n })]));
+        f.appendChild(h('div', { class: 'xt' }, [h('small', {}, [NS.nMark(), ep ? NS.epCode(item) + ' ' + item.n : NS.kindLabel(item)]), h('b', { text: ep ? item.sn || item.n : item.n })]));
         if (item.r > 0) f.appendChild(h('div', { class: 'badge' }, [NS.icon('star'), (Math.round(item.r * 10) / 10).toFixed(1)]));
         if (item.q === '4K') f.appendChild(h('div', { class: 'qbadge', text: '4K' }));
         if (item.t === 'ext' && item.svc) f.appendChild(NS.svcChips(item.svc.slice(0, 2), 'on-card'));

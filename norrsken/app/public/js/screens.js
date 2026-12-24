@@ -15,6 +15,7 @@
   /* ================================================================ play helpers */
   NS.playItem = function (item, opts) {
     opts = opts || {};
+    NS.warmKeep = true; // what was made ready for this title is about to be used
     var open = function () { NS.router.push(new NS.Player(Object.assign({ item: item }, opts))); };
     if (!opts.rec && item.t !== 'live') { var open0 = open; open = function () { NS.guardStream(item, open0); }; }
     if (item.t === 'live' && !opts.rec) { NS.guardStream(item, open); return; }
@@ -217,7 +218,7 @@
     this.errEl = h('div', { class: 'err' });
     this.titleEl = h('h1', { text: 'Välkommen till din nya tv-app' });
     this.textEl = h('p', { text: 'Skanna koden med mobilen, eller öppna adressen nedan, för att lägga in uppgifterna från din IPTV-leverantör. Tv:n startar av sig själv när allt är klart.' });
-    this.el.appendChild(h('div', { class: 'txt' }, [h('div', { class: 'mark' }, NS.icon('aurora')), this.titleEl, this.textEl,
+    this.el.appendChild(h('div', { class: 'txt' }, [h('div', { class: 'mark' }, NS.nMark()), this.titleEl, this.textEl,
       h('div', { class: 'url' }, h('span', { text: url.replace(/^https?:\/\//, '') })), this.statusEl, this.errEl]));
     this.el.appendChild(h('div', { class: 'qr' }, NS.img('api/qr.svg?text=' + encodeURIComponent(url))));
     if (this.firstErr) this.errEl.textContent = this.firstErr;
@@ -252,6 +253,7 @@
   /* ================================================================ PROFILES */
   /** A profile's own little character (drawn here, one per name): a coloured square with a face. */
   NS.avatarSvg = function (p) {
+    if (/^[a-z0-9-]+$/.test(p.avatar || '')) return '<img src="avatars/' + p.avatar + '.svg" alt="" draggable="false">';
     var em = String(p.emoji || '').replace(/[<>&]/g, '');
     if (em && NS.canEmoji()) {
       return '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="50" dy=".35em" text-anchor="middle" font-size="60" font-family="\'Apple Color Emoji\',\'Segoe UI Emoji\',\'Noto Color Emoji\',sans-serif">' + em + '</text></svg>';
@@ -284,51 +286,124 @@
 
   /** The profile's picture as an element, the same everywhere: the picker, the header, Min sida. */
   NS.avatar = function (p, tag, cls) { return h(tag || 'span', { class: 'pav ' + (cls || ''), 'data-p': p.id || '', style: 'background:' + (p.color || '#888'), html: NS.avatarSvg(p) }); };
-  var EMOJIS = '😀 😎 🤩 😍 🥳 😴 🤠 🤓 👑 🤖 👽 👻 🦊 🐻 🐼 🐯 🦁 🐶 🐱 🐰 🐸 🐵 🐧 🦉 🦄 🐲 🦈 🐙 🦖 🦋 🏒 ⚽ 🏀 🎾 🏆 🎮 🎸 🎬 🍿 🚗 🚀 🏍️ 🔥 ⭐ 🌈 ❄️ 🌙 🌲 🍕 🍩 🍓 ☕ ❤️ 💎 🎈 ⚡ 🌻 🍀 🎧'.split(' ');
-  /** Choose the profile's emoji: a grid for the remote, the mouse and the finger. Resolves true when it was changed. */
-  NS.pickEmoji = function (p) {
-    return new Promise(function (resolve) {
-      var list = [''].concat(EMOJIS), touch = document.documentElement.classList.contains('m');
-      var i = Math.max(0, list.indexOf(p.emoji || '')), busy = false;
-      var els = list.map(function (e, j) {
-        return h('button', { class: 'emo', type: 'button', 'aria-label': e || 'Ingen emoji, profilens ansikte', onclick: function (ev) { ev.stopPropagation(); i = j; paint(); save(e); } },
-          NS.avatar({ name: p.name, color: e ? 'transparent' : p.color, emoji: e }));
-      });
-      var grid = h('div', { class: 'emo-grid scrollable' }, els);
-      // a phone or an iPad has the whole emoji keyboard
-      var own = touch ? h('input', { class: 'emo-own', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: 'Eller skriv en egen emoji' }) : null;
-      if (own) own.addEventListener('input', function () { var v = own.value.trim(); if (v) { own.value = ''; save(v); } });
-      var el = h('div', { class: 'dialog', onclick: function (e) { if (e.target === el) close(false); } }, h('div', { class: 'box emo-box' }, [h('h2', { text: 'Emoji för ' + p.name }), grid, own, h('button', { class: 'btn emo-x', type: 'button', onclick: function () { close(false); }, text: 'Avbryt' })]));
-      function paint() { els.forEach(function (b, j) { b.classList.toggle('focus', j === i && !touch); b.classList.toggle('on', list[j] === (p.emoji || '')); }); if (els[i].scrollIntoView && !touch) els[i].scrollIntoView({ block: 'nearest' }); }
-      function close(v) { el.remove(); NS.dialog = null; resolve(v); }
-      function save(e) {
-        if (busy) return;
-        if (e === (p.emoji || '')) return close(false);
-        busy = true;
-        NS.api.post('api/profile/' + encodeURIComponent(p.id) + '/emoji' + NS.pq(), { emoji: e }).then(function (r) {
-          p.emoji = r.emoji;
-          ((NS.status && NS.status.profiles) || []).forEach(function (x) { if (x.id === p.id) x.emoji = r.emoji; });
-          // every page already open shows it: also the start page under this one
-          [].forEach.call(document.querySelectorAll('.pav[data-p]'), function (e) { if (e.getAttribute('data-p') === p.id) e.innerHTML = NS.avatarSvg(p); });
-          close(true);
-        }).catch(function (err) { busy = false; NS.toast((err && err.message) || 'Det gick inte att spara', 'info'); });
-      }
-      NS.dialog = { onKey: function (a) {
-        var cols = Math.max(1, els.filter(function (b) { return b.offsetTop === els[0].offsetTop; }).length);
-        if (a === 'back') close(false);
-        else if (a === 'ok') save(list[i]);
-        else if (a === 'left' && i % cols) i--;
-        else if (a === 'right' && i % cols < cols - 1 && i < list.length - 1) i++;
-        else if (a === 'up' && i >= cols) i -= cols;
-        else if (a === 'down' && Math.floor(i / cols) < Math.floor((list.length - 1) / cols)) i = Math.min(list.length - 1, i + cols);
-        if (NS.dialog) paint();
-        return true;
-      } };
-      paint();
-      document.getElementById('app').appendChild(el);
-      if (els[i].scrollIntoView) els[i].scrollIntoView({ block: 'nearest' });
-    });
+  /** Choose a profile's picture. Another profile than the one in use, with a PIN: the PIN first. */
+  NS.pickAvatar = function (p) {
+    var mine = NS.profile && NS.profile.id === p.id;
+    (p.hasPin && !mine ? NS.askPin(p, null) : Promise.resolve(true)).then(function (okd) { if (okd) NS.router.push(new AvatarPicker(p)); });
   };
+  /** All the pictures in groups, for the finger, the mouse and the remote. A choice is saved at once and goes back. */
+  function AvatarPicker(p) {
+    var self = this, touch = NS.touch;
+    this.p = p;
+    this.el = h('div', { class: 'screen avp' });
+    var heads = [], cur = p.avatar ? 'a:' + p.avatar : 'e:' + (p.emoji || '');
+    this.items = [];
+    var tile = function (key, name, pic) {
+      var it = { key: key };
+      it.el = h('button', { class: 'avt' + (key === cur ? ' on' : ''), type: 'button', 'aria-label': name, title: name, onclick: function () { self.at = it; self.paint(); self.save(it); } }, pic);
+      self.items.push(it);
+      if (key === cur) self.at = it;
+      return it.el;
+    };
+    var box = h('div', { class: 'avp-body' });
+    var group = function (title, els) { var hd = h('h2', { text: title }); heads.push({ t: title, el: hd }); box.appendChild(hd); box.appendChild(h('div', { class: 'avp-grid' }, els)); return hd; };
+    var own = [tile('e:', 'Profilens eget ansikte', NS.avatar({ name: p.name, color: p.color }))];
+    if (p.emoji && !p.avatar) own.push(tile('e:' + p.emoji, 'Din emoji', NS.avatar({ name: p.name, color: p.color, emoji: p.emoji })));
+    group('Din egen', own);
+    if (touch && NS.canEmoji()) { // the phone has the whole emoji keyboard
+      var inp = h('input', { class: 'emo-own', type: 'text', maxlength: '40', autocomplete: 'off', placeholder: 'Eller skriv en egen emoji' });
+      inp.addEventListener('input', function () { var v = inp.value.trim(); if (v) { inp.value = ''; self.save({ key: 'e:' + v }); } });
+      box.appendChild(inp);
+    }
+    (NS.AVATARS || []).forEach(function (g) {
+      group(g[0], g[1].split(';').map(function (x) {
+        x = x.split('|');
+        return tile('a:' + x[0], x[1], h('img', { src: 'avatars/' + x[0] + '.svg', alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }));
+      }));
+    });
+    this.chips = heads.slice(1).map(function (g) {
+      return h('button', { class: 'avp-chip', type: 'button', text: g.t, onclick: function () { self.jump(g); } });
+    });
+    this.heads = heads.slice(1);
+    this.head = h('header', { class: 'avp-head' }, [
+      h('div', { class: 'avp-top' }, [
+        h('button', { class: 'set-back', type: 'button', 'aria-label': 'Tillbaka', onclick: function () { NS.router.pop(); } }, NS.icon('back')),
+        h('h1', { text: 'Välj bild till ' + p.name })]),
+      h('div', { class: 'avp-chips' }, this.chips)]);
+    this.scroll = h('div', { class: 'avp-scroll' }, [this.head, box]);
+    this.el.appendChild(this.scroll);
+    this.at = this.at || this.items[0];
+    this.chip = -1;
+    this.paint();
+  }
+  AvatarPicker.prototype.activate = function () { if (this.at !== this.items[0]) this.show(this.at.el, 'center'); };
+  AvatarPicker.prototype.show = function (el, where) {
+    // under the heading that stays at the top, never behind it
+    var s = this.scroll, top = this.head.offsetHeight, r = el.getBoundingClientRect(), b = s.getBoundingClientRect();
+    var k = b.height / (s.offsetHeight || 1) || 1, y = (r.top - b.top) / k, hgt = r.height / k, pad = hgt * 0.6;
+    if (where === 'center') s.scrollTop += y - (s.clientHeight - hgt) / 2;
+    else if (where === 'top') s.scrollTop += y - top;
+    else if (y < top + pad) s.scrollTop += y - top - pad;
+    else if (y + hgt > s.clientHeight - pad) s.scrollTop += y + hgt - s.clientHeight + pad;
+  };
+  AvatarPicker.prototype.jump = function (g) {
+    this.show(g.el, 'top');
+    var first = g.el.nextSibling.firstChild;
+    this.at = this.items.filter(function (x) { return x.el === first; })[0] || this.at;
+    this.chip = -1;
+    this.paint();
+  };
+  AvatarPicker.prototype.paint = function () {
+    var self = this, keys = !NS.touch;
+    this.items.forEach(function (x) { x.el.classList.toggle('focus', keys && self.chip < 0 && x === self.at); });
+    this.chips.forEach(function (c, i) { c.classList.toggle('focus', keys && i === self.chip); });
+  };
+  AvatarPicker.prototype.save = function (it) {
+    var self = this, p = this.p, pt = NS.store.get('pt.' + p.id, '');
+    if (this.busy) return;
+    this.busy = true;
+    NS.api.post('api/profile/' + encodeURIComponent(p.id) + '/emoji?profile=' + encodeURIComponent(p.id) + (pt ? '&pt=' + pt : ''),
+      it.key.charAt(0) === 'a' ? { avatar: it.key.slice(2) } : { emoji: it.key.slice(2) }).then(function (r) {
+      [p, NS.profile].concat((NS.status && NS.status.profiles) || []).forEach(function (x) { if (x && x.id === p.id) { x.emoji = r.emoji; x.avatar = r.avatar; } });
+      // every page already open shows it: the picker, the start page under this one
+      [].forEach.call(document.querySelectorAll('.pav[data-p]'), function (e) { if (e.getAttribute('data-p') === p.id) e.innerHTML = NS.avatarSvg(p); });
+      if (NS.router.top() === self) NS.router.pop();
+    }).catch(function (err) { self.busy = false; NS.toast((err && err.message) || 'Det gick inte att spara', 'info'); });
+  };
+  AvatarPicker.prototype.onKey = function (a) {
+    if (a === 'back') { NS.router.pop(); return; }
+    var items = this.items, i = items.indexOf(this.at);
+    if (this.chip >= 0) {
+      if (a === 'left' && this.chip) this.chip--;
+      else if (a === 'right' && this.chip < this.chips.length - 1) this.chip++;
+      else if (a === 'down') this.chip = -1;
+      else if (a === 'ok') { this.jump(this.heads[this.chip]); return; }
+      this.paint();
+      return;
+    }
+    if (a === 'ok') { this.save(this.at); return; }
+    var box = function (x) { return x.el.getBoundingClientRect(); }, me = box(this.at), j, t;
+    if (a === 'left' && i && Math.abs(box(items[i - 1]).top - me.top) < 4) i--;
+    else if (a === 'right' && i < items.length - 1 && Math.abs(box(items[i + 1]).top - me.top) < 4) i++;
+    else if (a === 'up' || a === 'down') {
+      // the nearest one in the next row, also into the next group
+      var d = a === 'up' ? -1 : 1, row = null, best = -1, far = 1e9;
+      for (j = i + d; items[j]; j += d) {
+        t = box(items[j]);
+        if (Math.abs(t.top - me.top) < 4) continue;
+        if (row === null) row = t.top;
+        if (Math.abs(t.top - row) > 4) break;
+        if (Math.abs(t.left - me.left) < far) { far = Math.abs(t.left - me.left); best = j; }
+      }
+      if (best >= 0) i = best;
+      else if (a === 'up') { this.chip = 0; this.scroll.scrollTop = 0; this.paint(); return; }
+    }
+    this.at = items[i];
+    this.paint();
+    this.show(this.at.el);
+  };
+  NS.AvatarPicker = AvatarPicker;
+
   /**
    * Into a profile: its picture leaves the tile and glides up to where it sits on the start page, while the rest of
    * the picker fades away and the start page fades in under it.
@@ -348,7 +423,7 @@
     });
   };
   NS.flyFrom = function (av) {
-    var svg = av && av.querySelector && av.querySelector('svg');
+    var svg = av && av.querySelector && av.querySelector('svg, img');
     if (!svg || document.body.classList.contains('no-anim') || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return null;
     var r = av.getBoundingClientRect(), cs = getComputedStyle(av), z = document.createElement('div');
     if (!r.width) return null;
@@ -380,7 +455,9 @@
     var self = this;
     this.els = profiles.map(function (p, i) {
       return h('div', { class: 'p', onclick: function () { self.i = i; self.pick(); } }, [
-        h('div', { class: 'av', style: 'background:' + p.color, html: NS.avatarSvg(p) }),
+        NS.avatar(p, 'div', 'av'),
+        // a kids profile in use changes only its own picture
+        NS.profile && NS.profile.kids && NS.profile.id !== p.id ? null : h('button', { class: 'pe', type: 'button', 'aria-label': 'Välj bild till ' + p.name, title: 'Välj bild', onclick: function (e) { e.stopPropagation(); if (!NS.entering) NS.pickAvatar(p); } }, NS.icon('pen')),
         p.name, p.kids ? h('span', { class: 'kid', text: 'Barnprofil' }) : p.hasPin ? h('span', { class: 'kid', text: 'Låst med PIN' }) : null
       ]);
     });
@@ -390,10 +467,10 @@
         h('div', { class: 'av' }, NS.icon('settings')), 'Inställningar']));
     }
     this.el.appendChild(h('div', { class: 'plist' }, this.els));
-    this.el.appendChild(h('div', { class: 'foot', text: 'Profiler ändrar du i mobilen: ' + NS.lanUrl().replace(/^https?:\/\//, '') + '/setup' }));
+    this.el.appendChild(h('div', { class: 'foot', text: (NS.trailer.tv ? 'Pil ned: välj bild. ' : '') + 'Profiler ändrar du i mobilen: ' + NS.lanUrl().replace(/^https?:\/\//, '') + '/setup' }));
     this.paint();
   }
-  Profiles.prototype.paint = function () { var i = this.i; this.els.forEach(function (e, j) { e.classList.toggle('focus', i === j); }); };
+  Profiles.prototype.paint = function () { var i = this.i, ed = this.edit = this.edit && !!this.els[i].querySelector('.pe'); this.els.forEach(function (e, j) { e.classList.toggle('focus', i === j); e.classList.toggle('pen', i === j && !!ed); }); };
   Profiles.prototype.pick = function () {
     var self = this, p = this.list[this.i];
     if (!p) { NS.router.push(new NS.Settings()); return; }
@@ -415,7 +492,9 @@
   Profiles.prototype.onKey = function (a) {
     if (a === 'left' && this.i > 0) this.i--;
     else if (a === 'right' && this.i < this.els.length - 1) this.i++;
-    else if (a === 'ok') return this.pick();
+    else if (a === 'down') this.edit = true; // the pen on the picture
+    else if (a === 'up') this.edit = false;
+    else if (a === 'ok') return this.edit ? NS.pickAvatar(this.list[this.i]) : this.pick();
     else if (a === 'back') return this.fromMenu ? NS.router.pop() : NS.exitApp();
     this.paint();
   };
@@ -707,6 +786,8 @@
     this.el.appendChild(this.bgs[1]);
     this.bgi = 0;
     this.pvHost = h('div', { class: 'dpv' });
+    this._onTr = function () { if (NS.router.top() === self && self.btns) self.render(); };
+    document.addEventListener('nsk-trailer', this._onTr);
     this.el.appendChild(this.pvHost);
     this.el.appendChild(h('div', { class: 'dbg-shade' }));
     this.el.appendChild(h('div', { class: 'dbg-left' }));
@@ -767,8 +848,6 @@
   Detail.prototype.fetch = function () {
     var self = this;
     var it = this.item;
-    // start reading the file now so Play starts faster
-    if (it.t === 'movie') NS.api.post('api/prepare/movie/' + encodeURIComponent(it.id) + (it.ext ? '?ext=' + it.ext : ''), {}).catch(function () {});
     NS.api.get('api/similar/' + it.t + '/' + encodeURIComponent(it.id)).then(function (r) {
       self.similar = r.items || [];
       if (self.info || it.t === 'movie') self.buildRows();
@@ -826,13 +905,16 @@
   };
 
   Detail.prototype.preview = function () {
+    if (this.zone === 'rows') return; // down among the episodes (also back from one): nothing starts behind them
     if (NS.router.top() !== this || this.pvItem === this.item.k && NS.preview.active()) return;
     this.pvItem = this.item.k;
     var d = this.data();
     var t = d.t === 'series' ? this.target() : null;
     var sub = t ? Object.assign({}, t, { t: 'episode' }) : d;
     if (d.t === 'series' && !t) return;
-    NS.preview.start(sub, this.pvHost, { delay: 2500 });
+    var self = this;
+    NS.warm(sub, NS.resumePos(sub)); // the file is read, and made ready if it must be converted: Play starts at once
+    NS.trailer.start(d, this.pvHost, function () { if (NS.router.top() !== self) return; NS.cool(); NS.preview.start(sub, self.pvHost, { delay: 1000 }); }); // no trailer: a piece of the film itself, which needs the connection
   };
 
   Detail.prototype.render = function () {
@@ -842,7 +924,7 @@
     this.ambient.follow(d);
     var info = this.infoEl;
     info.innerHTML = '';
-    info.appendChild(h('div', { class: 'kind' }, [NS.icon('aurora'), NS.kindLabel(d)]));
+    info.appendChild(h('div', { class: 'kind' }, [NS.nMark(), NS.kindLabel(d)]));
     info.appendChild(h('h1', { class: d.n.length > 22 ? 'long' : null, text: d.n }));
     info.appendChild(NS.metaEl(d));
     if (this.svcWhere) info.appendChild(h('div', { class: 'svc-line' }, [h('span', { text: 'Finns även på' }), NS.svcChips(this.svcWhere)]));
@@ -880,6 +962,8 @@
     if (d.t === 'movie' || d.t === 'series') btns.push({ id: 'rate', icon: lk === -1 ? 'thumbdown' : 'thumb', label: lk === 1 ? 'Gillar' : lk === -1 ? 'Inte för mig' : 'Betygsätt' });
     var prog = d.t === 'movie' ? NS.state.progress[d.k] : (this.target() ? NS.state.progress[this.target().k] : null);
     if (prog) btns.push({ id: 'more', icon: 'episodes', label: 'Fler val' });
+    var snd = NS.trailer.tvSound(this.pvHost); // the TV has no pointer for the trailer's own button; last, so that nothing moves
+    if (snd) btns.push({ id: 'snd', icon: snd === 'on' ? 'audio' : 'mute', label: snd === 'on' ? 'Ljud på' : 'Ljud av' });
     this.btns = btns;
     this.btnEls = btns.map(function (b, i) {
       return h('div', { class: 'btn', onclick: function () { self.bi = i; self.setZone('btns'); self.press(); } }, [NS.icon(b.icon), b.label, b.sub ? h('span', { class: 'sub', text: b.sub }) : null]);
@@ -924,6 +1008,7 @@
   };
 
   Detail.prototype.setZone = function (z) {
+    var self = this;
     if (z === 'rows' && !this.rows.rows.length) return;
     this.zone = z;
     if (z === 'btns') { this.el.classList.remove('deep'); this.el.classList.remove('eps-focus'); this.rows.el.style.transform = ''; }
@@ -932,11 +1017,14 @@
     this.el.classList.toggle('eps-focus', z === 'rows' && !!cr && cr.def.id === 'eps');
     this.paintBtns();
     if (z === 'rows') this.rows.layout();
+    clearTimeout(this._trT);
+    if (z === 'btns') this._trT = setTimeout(function () { if (self.zone !== 'btns' || NS.router.top() !== self) return; NS.trailer.resume(self.item, self.pvHost); if (!self.pvItem && self.info) self.preview(); }, 700); // up again: the trailer goes on
   };
 
   Detail.prototype.rowFocus = function (it, row) {
     var self = this;
     var deep = row.id === 'more' && this.data().t === 'series';
+    if (deep) NS.trailer.stop(this.pvHost);
     this.el.classList.toggle('deep', deep);
     var R = this.rows.currentRow();
     this.rows.el.style.transform = deep && R ? 'translateY(' + (-R.y - 47) + 'rem)' : '';
@@ -980,6 +1068,7 @@
       return;
     }
     if (b.id === 'wait') return;
+    if (b.id === 'snd') { NS.trailer.toggle(); return; }
     if (b.id === 'dl') {
       var one = d.t === 'movie';
       var type = one ? 'movie' : 'episode';
@@ -1019,15 +1108,15 @@
       }
     });
   };
-  Detail.prototype.deactivate = function () { NS.preview.stop(); this.pvItem = null; };
-  Detail.prototype.destroy = function () { NS.preview.stop(); this.rows.destroy(); if (this._unDl) this._unDl(); };
+  Detail.prototype.deactivate = function () { NS.preview.stop(); NS.trailer.stop(); NS.cool(NS.warmKeep); this.pvItem = null; };
+  Detail.prototype.destroy = function () { document.removeEventListener('nsk-trailer', this._onTr); NS.preview.stop(); NS.trailer.stop(); NS.cool(); this.rows.destroy(); if (this._unDl) this._unDl(); };
 
   Detail.prototype.onKey = function (a) {
     if (a === 'back') { NS.router.pop(); return; }
     if (this.zone === 'btns') {
       if (a === 'left' && this.bi > 0) this.bi--;
       else if (a === 'right' && this.bi < this.btns.length - 1) this.bi++;
-      else if (a === 'down') { this.setZone('rows'); return; }
+      else if (a === 'down') { this.setZone('rows'); if (this.zone === 'rows') NS.trailer.stop(this.pvHost); return; }
       else if (a === 'ok') { this.press(); return; }
       else if (a === 'play' || a === 'playpause') { this.bi = 0; this.press(); return; }
       this.paintBtns();
@@ -1097,7 +1186,7 @@
     this.queryEl.appendChild(NS.icon('search'));
     if (this.q) this.queryEl.appendChild(h('span', { text: this.q }));
     if (this.zone === 'kb') this.queryEl.appendChild(h('span', { class: 'caret' }));
-    if (!this.q) this.queryEl.appendChild(h('span', { class: 'ph', text: 'Titel, kanal eller skådespelare' }));
+    if (!this.q) this.queryEl.appendChild(h('span', { class: 'ph', text: 'Titel, kanal eller namn' }));
   };
   Search.prototype.setZone = function (z) {
     if (z === 'rows' && !this.rows.rows.length) return;
@@ -1208,20 +1297,24 @@
   /* ================================================================ SETTINGS */
   function Settings() {
     var self = this;
+    var touch = NS.touch, on = !!NS.profile; // (opened from "Vem tittar?" before a profile is chosen: nothing of a profile's own)
     this.el = h('div', { class: 'screen settings' });
-    this.el.appendChild(h('h1', { text: 'Inställningar' }));
+    this.el.appendChild(h('div', { class: 'set-top' }, [
+      this.backEl = h('button', { class: 'set-back', type: 'button', 'aria-label': 'Tillbaka', onclick: function () { NS.router.pop(); } }, NS.icon('back')),
+      h('h1', { text: 'Inställningar' })]));
     this.items = [
-      { id: 'profile', icon: 'user', label: 'Byt profil' },
-      { id: 'team', icon: 'star', label: 'Favoritlag' },
-      { id: 'subs', icon: 'sub', label: 'Undertexter' },
+      on && { id: 'profile', icon: 'user', label: 'Byt profil' },
+      on && { id: 'avatar', icon: 'smile', label: 'Välj profilbild' },
+      on && { id: 'team', icon: 'star', label: 'Favoritlag' },
+      on && { id: 'subs', icon: 'sub', label: 'Undertexter' },
       { id: 'refresh', icon: 'refresh', label: 'Uppdatera utbudet' },
-      { id: 'phone', icon: 'phone', label: 'Ändra i mobilen' },
+      touch ? { id: 'setup', icon: 'settings', label: 'Leverantör, profiler och kategorier' } : { id: 'phone', icon: 'phone', label: 'Ändra i mobilen' },
       { id: 'about', icon: 'info', label: 'Om appen' },
-      { id: 'exit', icon: 'power', label: 'Avsluta' }
-    ];
-    this.i = 0;
+      !touch && { id: 'exit', icon: 'power', label: 'Avsluta' }
+    ].filter(Boolean);
+    this.i = touch ? -1 : 0; // a finger has chosen nothing yet
     this.els = this.items.map(function (it, i) {
-      return h('div', { class: 'mi', onclick: function () { self.i = i; self.paint(); self.press(); } }, [NS.icon(it.icon), it.label]);
+      return h('div', { class: 'mi', onclick: function () { self.i = touch && self.i === i && !/refresh|team|subs/.test(it.id) ? -1 : i; self.paint(); self.press(); } }, [NS.icon(it.icon), it.label]);
     });
     this.el.appendChild(h('div', { class: 'menu' }, this.els));
     this.panel = h('div', { class: 'panel' });
@@ -1230,12 +1323,18 @@
   }
   Settings.prototype.paint = function () {
     var self = this;
-    this.els.forEach(function (e, i) { e.classList.toggle('focus', i === self.i); });
+    this.els.forEach(function (e, i) { e.classList.toggle('focus', i === self.i && !self.onBack); });
     var it = this.items[this.i];
     var p = this.panel;
     p.innerHTML = '';
+    if (!it) { p.remove(); return; }
+    if (NS.touch) this.els[this.i].parentNode.insertBefore(p, this.els[this.i].nextSibling); // right under what was tapped
     var st = NS.status || {};
-    if (it.id === 'profile') {
+    if (it.id === 'avatar') {
+      p.appendChild(h('h2', { text: 'Välj profilbild' }));
+      p.appendChild(h('p', { text: 'Seriefigurer, hjältar, djur, monster, robotar och mycket mer. Bilden syns på alla dina skärmar.' }));
+      p.appendChild(NS.avatar(NS.profile, 'div', 'set-av'));
+    } else if (it.id === 'profile') {
       p.appendChild(h('h2', { text: 'Profil: ' + (NS.profile ? NS.profile.name : '') }));
       p.appendChild(h('p', { text: 'Varje profil har en egen lista, egen historik och egen ”Fortsätt titta”. Barnprofiler visar bara barnkategorier.' }));
     } else if (it.id === 'team') {
@@ -1271,6 +1370,7 @@
       row('MKV och undertexter', st.ffmpeg ? 'Ja' : 'Nej (ffmpeg saknas på servern)');
       row('Server', NS.lanUrl().replace(/^https?:\/\//, ''));
       p.appendChild(dl);
+      p.appendChild(h('p', { class: 'soft set-lic', text: 'Profilbilder: Fluent Emoji av Microsoft (MIT), Adventurer och Lorelei av Lisa Wischofsky (CC BY 4.0, CC0), Custom Avatar av Ashley Seo (CC BY 4.0) och Bottts av Pablo Stanley.' }));
     } else if (it.id === 'exit') {
       p.appendChild(h('h2', { text: 'Avsluta appen' }));
       p.appendChild(h('p', { text: 'Du kommer tillbaka till tv:ns startskärm.' }));
@@ -1279,7 +1379,10 @@
   Settings.prototype.press = function () {
     var self = this;
     var it = this.items[this.i];
-    if (it.id === 'profile') NS.router.reset(new Profiles(NS.status.profiles));
+    if (!it) return;
+    if (it.id === 'avatar') NS.pickAvatar(NS.profile);
+    else if (it.id === 'setup') location.href = 'setup';
+    else if (it.id === 'profile') NS.router.reset(new Profiles(NS.status.profiles));
     else if (it.id === 'team') NS.pickTeam().then(function (ch) { if (ch) { NS.state.dirty = true; self.paint(); } });
     else if (it.id === 'subs') NS.pickSubLang().then(function (ch) { if (ch) self.paint(); });
     else if (it.id === 'exit') NS.exitApp();
@@ -1309,9 +1412,14 @@
   Settings.prototype.destroy = function () { clearTimeout(this._t); };
   Settings.prototype.onKey = function (a) {
     if (a === 'back') { NS.router.pop(); return; }
-    if (a === 'up' && this.i > 0) this.i--;
+    if (this.onBack) { // the arrow at the top
+      if (a === 'ok') { NS.router.pop(); return; }
+      if (a === 'down') this.onBack = false;
+    } else if (a === 'up' && this.i > 0) this.i--;
+    else if (a === 'up' && this.i === 0) this.onBack = !!this.backEl.offsetParent; // (hidden where there is no pointer)
     else if (a === 'down' && this.i < this.items.length - 1) this.i++;
     else if (a === 'ok') { this.press(); return; }
+    this.backEl.classList.toggle('kf', !!this.onBack);
     this.paint();
   };
   NS.Settings = Settings;

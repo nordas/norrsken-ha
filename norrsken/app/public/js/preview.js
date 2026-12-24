@@ -101,6 +101,8 @@
       if (job.opts.before && job.opts.before.parentNode === job.host) job.host.insertBefore(v, job.opts.before);
       else job.host.appendChild(v);
       job.video = v;
+      this._alive(job, true);
+      job.alive = setInterval(function () { NS.preview._alive(job, true); }, 3000);
       // the server already orders sources best-first; fall back in order
       var list = NS.usableSources(res.sources);
       var i = 0;
@@ -130,6 +132,10 @@
       next();
     },
 
+    /** Straight from the provider the server can't see a preview: say so while it goes on (one connection). Its answer may be that another
+     *  device plays something real now: then the preview ends. */
+    _alive: function (job, on) { NS.api.post('api/watching', { pv: on, dev: NS.dev }).then(function (r) { if (on && r && r.stop && cur === job) NS.preview.stop(); }).catch(function () {}); },
+
     stop: function () {
       var job = cur;
       cur = null;
@@ -137,6 +143,8 @@
       job.stopped = true;
       clearTimeout(job.timer); clearTimeout(job.end); clearTimeout(job.guard);
       if (job.video) {
+        clearInterval(job.alive);
+        this._alive(job, false);
         var v = job.video;
         var td = job.teardown;
         v.classList.remove('on');
@@ -157,4 +165,33 @@
       return new Promise(function (ok) { setTimeout(ok, wait > 0 ? wait : 0); });
     }
   };
+})();
+
+/*
+ * "Ready before Play": while a title's page is open the server reads the file, and when it has to be converted for this
+ * screen the first minutes are made already. Ends when the page closes. Never when something else uses the connection
+ * (the server decides).
+ */
+(function () {
+  'use strict';
+  var NS = window.NS, on = false, timer = null;
+  NS.warm = function (it, pos) {
+    if (!it || (it.t !== 'movie' && it.t !== 'episode')) return;
+    clearTimeout(timer);
+    NS.warmKeep = false;
+    timer = setTimeout(function () { // not for a page only passed by
+      on = true;
+      var id = it.vid || it.id, ext = it.ext;
+      NS.api.post('api/prepare/' + it.t + '/' + encodeURIComponent(id) + NS.pq() + '&warm=1&ss=' + Math.floor(pos || 0) + '&caps=' + NS.caps + (ext ? '&ext=' + encodeURIComponent(ext) : ''), {}).catch(function () {});
+    }, 500);
+  };
+  /** The page closed (played: the player takes over what is ready). */
+  NS.cool = function (played) {
+    clearTimeout(timer);
+    if (on && !played) NS.api.post('api/prepare/stop' + NS.pq(), {}).catch(function () {});
+    on = false;
+    NS.warmKeep = false;
+  };
+  // the page or the app closed: the connection is free at once
+  window.addEventListener('pagehide', function () { if (on && navigator.sendBeacon) navigator.sendBeacon('api/prepare/stop' + NS.pq()); on = false; });
 })();
