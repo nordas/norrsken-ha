@@ -99,7 +99,9 @@ GROUPS = [
         ("Service om", R + "maintenanceStatus.distanceToService", "km"), ("Service om (dagar)", R + "maintenanceStatus.daysToService", "dagar"),
         ("Service om (motortimmar)", R + "maintenanceStatus.engineHoursToService", "h"), ("Servicevarning", R + "maintenanceStatus.serviceWarningStatus", None),
         ("Oljenivå", R + "maintenanceStatus.engineOilLevelStatus", None), ("Oljetryck", R + "maintenanceStatus.engineOilPressureStatus", None),
-        ("Kylvätska", R + "maintenanceStatus.engineCoolantTemperature", "°C"), ("Spolarvätska", R + "maintenanceStatus.washerFluidLevelStatus", None),
+        ("Kylvätskans temperatur", R + "maintenanceStatus.engineCoolantTemperature", "°C"), ("Spolarvätska", R + "maintenanceStatus.washerFluidLevelStatus", None),
+        ("Bromsvätska", R + "maintenanceStatus.brakeFluidLevelStatus", None),
+        ("Kylvätskenivå", R + "maintenanceStatus.coolantLevelStatus|" + R + "maintenanceStatus.engineCoolantLevelStatus", None),
         ("Krockkuddar", V + "vrs.airbagStatus.srsStatus", None), ("Bilen rapporterade", R + "maintenanceStatus.vehicleUpdatedAt", "tid")]),
     ("Lampor", [(n, V + "vms.bulbStatus." + k, None) for n, k in (
         ("Halvljus vänster", "lowBeamLeft"), ("Halvljus höger", "lowBeamRight"), ("Helljus vänster", "highBeamLeft"), ("Helljus höger", "highBeamRight"),

@@ -41,3 +41,12 @@ def test_gentle_pace():
     s = fake.payload(); assert scheduler.pace_of(s) == scheduler.BUSY
     s["charge"]["batteryState"]["status"] = "DISCONNECTED"; assert scheduler.pace_of(s) == scheduler.GENTLE == 15 and scheduler.pace_of({}) == 15
     s["vehicle"]["driveModeEnabled"] = True; assert scheduler.pace_of(s) == scheduler.BUSY
+
+def test_consumption_and_fluids_from_the_older_service():
+    import inventory
+    from lynk import legacy
+    fuel = legacy.readable({"fuel": {"averageConsumption": .04, "averageConsumptionLatestDrivingCycle": .025}})["fuel"]
+    assert fuel == {"averageConsumption": 4.0, "averageConsumptionLatestDrivingCycle": 2.5}
+    assert legacy.readable({"fuel": {"averageConsumption": 5.4}})["fuel"]["averageConsumption"] == 5.4
+    s = lambda v: {"old": {"record": {"maintenanceStatus": {"brakeFluidLevelStatus": v, "coolantLevelStatus": "NORMAL"}}}}
+    assert inventory.warnings(s("NORMAL")) == [] and any(w.startswith("Bromsvätska") for w in inventory.warnings(s("LOW")))

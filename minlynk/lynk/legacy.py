@@ -63,6 +63,11 @@ def readable(record):
         for k in ("health", "powerLevel", "energyLevel"):
             if b.get(k) in (0, "0"):
                 b[k] = None
+    fuel = record.get("fuel")
+    if isinstance(fuel, dict):
+        for k in ("averageConsumption", "averageConsumptionLatestDrivingCycle"):
+            if isinstance(fuel.get(k), (int, float)) and 0 < fuel[k] < .5:
+                fuel[k] = round(fuel[k] * 100, 1)  # 2022 års bil lämnar liter per km
     return record
 
 class Legacy:
