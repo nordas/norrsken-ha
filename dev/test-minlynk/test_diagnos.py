@@ -41,3 +41,13 @@ def test_upload():
         assert (await c.post("/api/diagnos", json={"a": 1})).status == 400 and (await c.post("/api/diagnos", data="inte json")).status == 400
         store.save("diagnos.json", {})
     with_app(t)
+
+def test_the_memory_is_told_in_plain_words():
+    rows = {A: [P("ECM", "Total Distance Traveled (Lifetime)", "10000 km"), P("DIM", "Time Since Last Service", "86400 s"), P("CEM", "Driving > 90min", "2 counts")],
+            "2024-01-02T09:00:00Z": [P("ECM", "Distance since DTCs cleared", "4000 km")],
+            B: [P("ECM", "Total Distance Traveled (Lifetime)", "20000 km"), P("ECM", "Distance since DTCs cleared", "14010 km"), P("VDDM", "Odometer count at last warning (n)", "6837 km"),
+                P("VDDM", "Odometer count at warning (n-1)", "6835 km"), P("CEM", "Alarm Status, Alarm Trigger cause #1", "3 Sensor interior scanner"),
+                P("CEM", "Range -20 to -29 mA", "9"), P("CEM", "Range -10 to -19 mA", "3")]}
+    got = {name: value for g in diagnos.parameters(rows)["memory"] for name, value in g["rows"]}
+    assert got == {"Senaste service": "1 januari 2024", "Motorns felkoder raderade": "vid 6\u00a0000 km", "Däckvarningar": "vid 6\u00a0835 km",
+                   "Larmet har löst ut för": "rörelse i kupén", "Över 90 minuter": "2 gånger", "Drar oftast när bilen sover": "20 till 29 mA"}

@@ -1,6 +1,7 @@
 """Läser filerna från Lynks dataportal (data.lynkco.biz, Diagnostics): felkoder, parametrar och mjukvara i styrenheterna.
 Bara en sammanfattning sparas. Serienummer, nycklar och tider för enskilda körningar läggs aldrig undan."""
 import re
+from datetime import datetime, timedelta
 import store
 
 NAMES = {"FLC": "Kameran i vindrutan", "FLR": "Radarn fram", "HCML": "Vänster strålkastare", "HCMR": "Höger strålkastare", "PSCM": "Servostyrningen", "CEM": "Bilens centralenhet",
@@ -41,12 +42,76 @@ def latest(rows):
             out[x["ecuName"], x["description"]] = (at, x["value"])
     return out
 
+MONTHS = "januari februari mars april maj juni juli augusti september oktober november december".split()
+ALARM = {3: "rörelse i kupén", 8: "vänster bakdörr"}  # de orsaker som setts i en riktig fil
+
+def sv(x, decimals=0):
+    return f"{x:,.{decimals}f}".replace(",", "\u00a0").replace(".", ",")
+
+def memory(rows, now):
+    """Det begripliga i styrenheternas minne, som grupper med färdig text. Tider för enskilda körningar tas aldrig med."""
+    get = lambda ecu, name: number(now[ecu, name][1]) if (ecu, name) in now else None
+    times = lambda *names: (sum(v), " gånger") if (v := [n for x in names if (n := get("CEM", x)) is not None]) else (None, "")
+    show = lambda v, unit="", decimals=0: None if v is None else sv(v, decimals) + unit
+    ratio = lambda a, b, unit: sv(a / b * 10, 2) + unit if a and b and b > 0 else None
+    km, liters = get(*LIFE["km"]), get(*LIFE["liters"])
+    mixed, plus = (get("ECM", f"Total distance traveled in {x} (Lifetime)") for x in
+                   ("charge depleting operation with engine running", "driver-selectable charge increasing operation"))
+    burnt, extra = (get("ECM", f"Total fuel consumed in {x} (Lifetime)") for x in ("charge depleting operation", "driver-selectable charge increasing operation"))
+    electric = get(*LIFE["electric"])
+    whole = None not in (km, liters, mixed, plus, burnt, extra, electric)
+    service = get("DIM", "Time Since Last Service")
+    served = datetime.fromisoformat(now["DIM", "Time Since Last Service"][0].replace("Z", "+00:00")) - timedelta(seconds=service) if service else None
+    clears = []  # mätarställningar där motorns felkoder raderades, en per tillfälle
+    days = {}  # en avläsning kommer uppdelad på flera tider samma dag
+    for at in sorted(rows):
+        days.setdefault(at[:10], {}).update({x["description"]: number(x["value"]) for x in rows[at] if x["ecuName"] == "ECM"})
+    for one in days.values():
+        total, since = one.get("Total Distance Traveled (Lifetime)"), one.get("Distance since DTCs cleared")
+        if total is not None and since is not None and not any(abs(c - (total - since)) < 50 for c in clears):
+            clears.append(total - since)
+    warned = sorted({n for x in ("last warning (n)", "warning (n-1)", "warning (n-2)", "warning (n-3)") if (n := get("VDDM", f"Odometer count at {x}"))})
+    warned = [w for i, w in enumerate(warned) if not i or w - warned[i - 1] > 25]
+    alarms = [ALARM.get(int(n), f"orsak {int(n)}") for i in range(1, 11) if (n := get("CEM", f"Alarm Status, Alarm Trigger cause #{i}"))]
+    crank = get("CEM", "Battery Voltage Min During Cold Crank")
+    drain = {x: get("CEM", f"Range {x} mA") for x in ("0 to -9", "-10 to -19", "-20 to -29", "-30 to -39", "-40 to -79", "-80 to -119")}
+    most = max((x for x in drain if drain[x]), key=lambda x: drain[x], default=None)
+    groups = [
+        ("Händelser", [
+            ("Senaste service", f"{served.day} {MONTHS[served.month - 1]} {served.year}" if served else None),
+            ("Mätaren vid servicen", show(get("DIM", "Distance at Service"), " km")),
+            ("Motorns felkoder raderade", ", ".join("vid " + sv(c) + " km" for c in clears) or None),
+            ("Däckvarningar", ", ".join("vid " + sv(w) + " km" for w in warned) or None),
+            ("Larmet har löst ut för", ", ".join(alarms) or None),
+            ("Extra ström till autobromsen", show(*times("Counter for Increased Voltage Request at Cmbb"))),
+            ("Extra ström vid undanmanöver", show(*times("Counter for Increased Voltage Request at Evasive Manouver")))]),
+        ("Körningar och parkering", [
+            ("Under 10 minuter", show(*times("Driving 0 – 10min"))), ("10 till 30 minuter", show(*times("Driving 10 – 30min"))),
+            ("30 till 90 minuter", show(*times("Driving 30 – 90min"))), ("Över 90 minuter", show(*times("Driving > 90min"))),
+            ("Parkerad 20 till 80 timmar", show(*times("Abandoned 20 – 80h"))), ("Parkerad längre än så", show(*times("Abandoned 80 – 500h", "Abandoned >500h")))]),
+        ("Förbrukning sedan ny", [
+            ("På el", ratio(get("ECM", "Total grid energy consumed in charge depleting operation with engine off (Lifetime)"), electric, " kWh per mil")),
+            ("Med urladdat batteri", ratio(liters - burnt - extra, km - electric - mixed - plus, " liter per mil") if whole else None),
+            ("Körsträcka så", show((km - electric - mixed - plus) / 10, " mil") if whole else None)]),
+        ("12 V-batteriet", [
+            ("Tid i bilen", show(get("CEM", "Vehicle Battery - Time In Service"), " dagar")),
+            ("Avstängt för att spara ström", show(*times("Shut Down Counter"))),
+            ("Laddat under 50 %", show(*times("Battery State of Charge Counter For Range 0-24 %", "Battery State of Charge Counter For Range 25-49 %"))),
+            ("Lägsta spänning vid kallstart", show(crank, " V")),
+            ("Drar oftast när bilen sover", "{} till {} mA".format(*sorted((int(p.lstrip("-")) for p in most.split(" to ")))) if most else None)]),
+        ("Drivlinan", [
+            ("Elmotorns högsta temperatur", show(get("IGM", "Max temp motor sensor 1"), " °C")),
+            ("Fel i växellådans logg", show(get("TCM", "Number of overall errors reported since last clear"))),
+            ("Energi kvar vid avläsningen", show(e / 1000, " kWh", 1) if (e := get("BECM", "Usable energy remaining")) is not None else None)]),
+    ]
+    return [{"title": t, "rows": kept} for t, r in groups if (kept := [list(x) for x in r if x[1] is not None])]
+
 def parameters(rows):
     now = latest(rows)
     get = lambda key: number(now[key][1]) if key in now else None
     cells = [n for (ecu, name), (_, v) in now.items() if ecu == "BECM" and re.fullmatch(r"SOH Capacity Cell \d+", name) and (n := number(v)) is not None]
     lamp = now.get(("ECM", "Malfunction Indicator Lamp (MIL) Status"))
-    return {"at": max(rows), "health": {**{k: get(("BECM", name)) for k, name in HEALTH.items()}, "cells": len(cells), "low": min(cells, default=None), "high": max(cells, default=None),
+    return {"at": max(rows), "memory": memory(rows, now), "health": {**{k: get(("BECM", name)) for k, name in HEALTH.items()}, "cells": len(cells), "low": min(cells, default=None), "high": max(cells, default=None),
                                         "at": now.get(("BECM", HEALTH["capacity"]), (None,))[0]},
             "life": {**{k: get(key) for k, key in LIFE.items()}, "at": now.get(LIFE["km"], (None,))[0]},
             "engine": {"at": lamp[0], "lamp": number(lamp[1]) != 0, "codes": get(("ECM", "# of DTCs stored in this ECU"))} if lamp else None}
