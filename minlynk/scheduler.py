@@ -14,6 +14,7 @@ VERIFY_WAIT = 90
 REPUBLISH = 600
 BATTERY_LEAD = 20  # minuter fram till avresan som bilen får när batteriet ska värmas
 GENTLE = 15  # minuter mellan avläsningar som inte tar sessionen från Lynks egen app
+BUSY = 2  # minuter när bilen körs, laddar eller värms
 log = logging.getLogger("schema")
 
 def auto_lead(outdoor):
@@ -360,6 +361,11 @@ async def run_jobs(car, ha, tasks):
             depart = datetime.combine(date.fromisoformat(day), clock(h, m), TZ)
             spawn(tasks, warm(car, job["temp"], ha.notify, (depart - now).total_seconds() / 60, **extras(job)))
 
+def pace_of(s):
+    """Minuter till nästa varsamma avläsning: tätt medan något händer med bilen."""
+    busy = monitor.driving(s) or monitor.dig(s, "charge", "batteryState", "status") == "CHARGING" or is_active(s.get("climate") or {})
+    return BUSY if busy else GENTLE
+
 async def read(car, ha, gentle=False):
     """En bakgrundsavläsning. on_status sköter journal, larm och entiteter. gentle=True lämnar Lynks egen app inloggad."""
     if gentle and car.api is None:
@@ -406,7 +412,7 @@ async def run(car, ha, tasks):
         try:
             await run_jobs(car, ha, tasks)
             wish = hass.settings()
-            every = wish["poll"] or (GENTLE if wish["gentle"] else 0)
+            every = wish["poll"] or (pace_of(store.load("last.json", {})) if wish["gentle"] else 0)
             if every and time.monotonic() - polled >= every * 60 and not background:
                 polled = time.monotonic()
                 spawn(background, read(car, ha, gentle=not wish["poll"]))

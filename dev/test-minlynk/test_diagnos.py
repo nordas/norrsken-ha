@@ -24,7 +24,7 @@ def test_files_become_a_summary():
     assert s["parameters"]["life"]["km"] == 20000 and s["parameters"]["engine"] == {"at": B, "lamp": False, "codes": 0}
     first, second = s["dtcs"]["list"]
     assert first == {"code": "C105F-97", "unit": "Radarn fram", "kind": "blockerad eller skymd", "first": A, "last": B, "times": 2} and second["unit"] == "Styrenhet 9999"
-    assert s["hardwares"]["changes"] == [{"at": B, "units": ["Klimatanläggningen"]}]
+    assert s["hardwares"]["changes"] == [{"at": B, "units": [{"unit": "Klimatanläggningen", "does": diagnos.DOES["CCM"], "out": ["A"], "in": ["B"]}]}]
     assert "HEMLIGT" not in (store.DATA / "diagnos.json").read_text()
     assert ("sensor.min_lynk_batterihalsa", 97) in [e[:2] for e in monitor.entities({"_at": "x"})]
     assert diagnos.read({"parameters": {A: [P("BECM", "State Of Health Pack Capacity", "99 %")]}}) and diagnos.summary() == s  # äldre fil

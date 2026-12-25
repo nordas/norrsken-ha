@@ -143,12 +143,28 @@ class Legacy:
         self.error = None
         return out
 
+    def held(self):
+        """Headers with the key at hand while it is valid, else None. Fetching a new key would log Lynk's own app out."""
+        if not self.token or _decode_jwt_claims(self.token).get("exp", 0) < time.time() + 60:
+            return None
+        return {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
+
+    async def glance(self, vin):
+        """Same as read(), but only with a key that is still valid. None otherwise."""
+        try:
+            if not (headers := self.held()):
+                return None
+            res = await asyncio.gather(*(self._call("GET", f"{DATA}/{vin}/data/{k}", headers) for k in ("record", "shadow")))
+            out = {k: readable(clean(v)) for k, v in zip(("record", "shadow"), res) if isinstance(v, dict) and v}
+            return out if len(out) == 2 else None
+        except Exception:
+            return None
+
     async def alarm(self, vin):
         """The car's own alarm state, only with a key that is still valid: fetching a new one would log Lynk's own app out."""
         try:
-            if not self.token or _decode_jwt_claims(self.token).get("exp", 0) < time.time() + 60:
+            if not (headers := self.held()):
                 return None
-            headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}
             data = await self._call("GET", f"{DATA}/{vin}/data/shadow", headers)
             return ((data or {}).get("vls") or {}).get("alarmStatusData")
         except Exception:

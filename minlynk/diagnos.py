@@ -7,6 +7,12 @@ NAMES = {"FLC": "Kameran i vindrutan", "FLR": "Radarn fram", "HCML": "Vänster s
          "ECM": "Motorstyrningen", "BECM": "Drivbatteriet", "TCM": "Växellådan", "OBC": "Laddaren i bilen", "DIM": "Instrumenten", "IHU": "Bilens skärm",
          "TEM": "Uppkopplingen", "SRS": "Krockkuddarna", "DDM": "Förardörren", "PDM": "Passagerardörren", "CCM": "Klimatanläggningen", "AUD": "Ljudet",
          "SODL": "Döda vinkeln vänster", "SODR": "Döda vinkeln höger", "POT": "Bakluckan"}
+# Vad enheten sköter i en bil. Det säger inte vad en viss uppdatering ändrade.
+DOES = {"OBC": "Gör om elen från uttaget så att den kan laddas i batteriet.", "BECM": "Övervakar drivbatteriets celler, temperatur och laddnivå.",
+        "CCM": "Styr värme, kyla och förvärmning.", "CEM": "Styr bland annat lås, larm och belysning, och kopplar ihop styrenheterna.",
+        "TEM": "Sköter kontakten mellan bilen och Lynks app.", "ECM": "Styr bensinmotorn.", "TCM": "Styr växellådan.", "IHU": "Skärmen i mitten.",
+        "DIM": "Skärmen bakom ratten.", "SRS": "Styr krockkuddar och bältessträckare.", "DDM": "Styr fönster, lås och spegel i dörren.", "PDM": "Styr fönster, lås och spegel i dörren.",
+        "AUD": "Styr ljudet i bilen.", "PSCM": "Styr rattens servo."}
 # Till april 2025 stod adresser i stället för namn. Paren framgår av att samma felkod fortsätter under namnet.
 OLD = {"1442": "FLC", "1444": "FLR", "1BB3": "HCML", "1612": "PSCM", "1A01": "CEM", "1630": "ECM"}
 # De två sista tecknen i koden har samma betydelse för alla bilmärken (SAE J2012)
@@ -62,8 +68,10 @@ def software(rows):
     order, out = sorted(rows), []
     for a, b in zip(order, order[1:]):
         old, new = parts(a), parts(b)
-        if changed := sorted(NAMES.get(n, n) for n in new if n in old and old[n] != new[n]):
-            out.insert(0, {"at": b, "units": changed})
+        changed = [{"unit": NAMES.get(n, f"Styrenhet {n}"), "does": DOES.get(n), "out": sorted(set(old[n]) - set(new[n])), "in": sorted(set(new[n]) - set(old[n]))}
+                   for n in new if n in old and old[n] != new[n]]
+        if changed:
+            out.insert(0, {"at": b, "units": sorted(changed, key=lambda c: c["unit"])})
     return {"at": order[-1], "units": len(rows[order[-1]]), "changes": out}
 
 READERS = {"parameters": parameters, "dtcs": trouble, "hardwares": software}

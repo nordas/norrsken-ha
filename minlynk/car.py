@@ -90,6 +90,17 @@ class Car:
                 "vehicle": self.api.get_vehicle_data, "meta": self.api.get_vehicle_metadata,
                 "location": self.api.get_location}
 
+    async def live(self):
+        """En tät avläsning medan appen är öppen. Samma som peek, plus den äldre tjänstens värden om nyckeln till den räcker."""
+        s = await self.peek()
+        if s and self.old and not s.get("_old_pending"):
+            old = await asyncio.wait_for(self.old.glance(self.vin), OLD_WAIT)
+            now = store.load("last.json", {})
+            if old and now.get("_at") == s["_at"]:
+                s = {**now, "old": old, "_old_at": s["_at"], "_old_error": None}
+                store.save("last.json", s)
+        return s
+
     async def peek(self):
         """Läser av bilen utan att ta sessionen. None om Lynks egen app har den; då rörs ingenting.
 
