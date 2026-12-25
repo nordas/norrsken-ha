@@ -124,7 +124,7 @@ GROUPS = [
 # Sådant som ingen av de genomgångna kopplingarna har en väg till.
 UNREACHABLE = [
     ("Starta en mjukvaruuppdatering av bilen", "Lynk & Co skickar ut dem. Installationen godkänns på bilens skärm."),
-    ("Läsa felkoder (P-, B-, C- och U-koder)", "Lynk & Co skickar dem inte. Varningar som bilen rapporterar visas under Bil. Själva koderna kräver en OBD-läsare i bilen eller en verkstad."),
+    ("Läsa felkoder direkt", "De finns på Lynks dataportal. Hämta filen där och läs in den under Bil, Bilens diagnos."),
     ("Byta körläge, bromsåtervinning eller förarstöd", "Ställs in på bilens skärm."),
     ("Se kamerorna", "Ses på bilens skärm."),
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),

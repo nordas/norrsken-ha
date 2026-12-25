@@ -1,4 +1,5 @@
 """Tolkar bilens status: händelser att larma om, entiteter till Home Assistant och statistik. Inga nätanrop."""
+import diagnos
 
 OPENINGS = {"doorFrontLeftStatus": "dörr vänster fram", "doorFrontRightStatus": "dörr höger fram",
             "doorRearLeftStatus": "dörr vänster bak", "doorRearRightStatus": "dörr höger bak",
@@ -100,6 +101,9 @@ def entities(s):
         a = {"friendly_name": "Lynk " + name, "unit_of_measurement": unit, "device_class": cls, "state_class": kind,
              "avlast": s.get("_at") if i < new else s.get("_old_at") or s.get("_at")}
         out.append((entity, value, {k: v for k, v in a.items() if v is not None}))
+    if (health := diagnos.summary().get("parameters", {}).get("health", {})).get("capacity") is not None:
+        out.append(("sensor.min_lynk_batterihalsa", health["capacity"], {"friendly_name": "Lynk Batterihälsa", "unit_of_measurement": "%", "state_class": "measurement",
+                                                                        "icon": "mdi:battery-heart-variant", "avlast": health["at"]}))
     if lock(s) in ("LOCKED", "UNLOCKED"):
         out.append(("binary_sensor.min_lynk_las", "on" if lock(s) == "UNLOCKED" else "off",
                     {"friendly_name": "Lynk Lås", "device_class": "lock", "avlast": s.get("_at")}))

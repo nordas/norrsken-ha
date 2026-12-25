@@ -8,7 +8,7 @@ from car import Car, NotLoggedIn, why
 from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
-import battery, charge, inventory, monitor, prices, route, scheduler, store, vakt, volt
+import battery, charge, diagnos, inventory, monitor, prices, route, scheduler, store, vakt, volt
 
 STATIC = Path(__file__).parent / "static"
 VERSION = re.search(r'^version: "(.+)"', (Path(__file__).parent / "config.yaml").read_text(), re.M).group(1)
@@ -535,7 +535,23 @@ async def put_charger_price(r):
 async def get_battery(r):
     if time.time() - store.load("battery.json", {}).get("at", 0) > 900:
         await battery.check(r.app["ha"], settings()["phase"])
-    return web.json_response(battery.summary())
+    return web.json_response({**battery.summary(), "own": diagnos.summary().get("parameters", {}).get("health")})
+
+async def get_diagnos(r):
+    return web.json_response(diagnos.summary())
+
+async def put_diagnos(r):
+    """En fil från Lynks dataportal. Den sparas inte, bara sammanfattningen."""
+    try:
+        part = diagnos.read(await r.json())
+    except ValueError:
+        part = None
+    if not part:
+        raise UserError("Filen gick inte att läsa. Välj en JSON-fil från Diagnostics på Lynks dataportal.")
+    health = diagnos.summary().get("parameters", {}).get("health")
+    if part == "parameters" and health["capacity"] is not None:
+        await r.app["ha"].publish(store.load("last.json", None))
+    return web.json_response({"part": part, **diagnos.summary()})
 
 async def charge_live(r):
     """Effekt, spänning och ström från husets elmätare. Lynk lämnar dem inte för alla bilar."""
@@ -922,7 +938,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
                     web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
-                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/heat/battery", battery_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.get("/api/12v", get_volt), web.get("/api/charge/live", charge_live), web.put("/api/charger/price", put_charger_price),
+                    web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/heat/battery", battery_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/battery", get_battery), web.get("/api/diagnos", get_diagnos), web.post("/api/diagnos", put_diagnos), web.get("/api/12v", get_volt), web.get("/api/charge/live", charge_live), web.put("/api/charger/price", put_charger_price),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app
 
