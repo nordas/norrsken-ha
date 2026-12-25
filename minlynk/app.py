@@ -23,12 +23,21 @@ def ha_admin(request):
     return (request.remote == request.app["supervisor"]
             and "system-admin" in request.headers.get("X-Remote-User-Groups", "").split(","))
 
+def tickets(key):
+    """Passersedlar till hämtningen från Lynks dataportal. De gäller den här timmen och förra, och bara för att lämna in diagnosen."""
+    hour = int(time.time() // 3600)
+    return [hmac.new(key.encode(), f"diagnos {h}".encode(), "sha256").hexdigest() for h in (hour, hour - 1)]
+
+def has_ticket(request):
+    given = request.headers.get("X-Ticket", "").encode()
+    return (request.method, request.path) == ("POST", "/api/diagnos") and any(hmac.compare_digest(given, t.encode()) for t in tickets(request.app["key"]))
+
 @web.middleware
 async def auth(request, handler):
-    if request.path.startswith("/api/") and not ha_admin(request):
+    if request.path.startswith("/api/") and not ha_admin(request) and not has_ticket(request):
         given = request.headers.get("X-App-Key", "")
         if not hmac.compare_digest(given.encode(), request.app["key"].encode()):
-            if given:
+            if given or "X-Ticket" in request.headers:
                 await asyncio.sleep(1)
             return web.json_response({"error": "fel appkod"}, status=401)
     try:
@@ -554,7 +563,7 @@ async def get_battery(r):
     return web.json_response({**battery.summary(), "own": diagnos.summary().get("parameters", {}).get("health")})
 
 async def get_diagnos(r):
-    return web.json_response(diagnos.summary())
+    return web.json_response({**diagnos.summary(), "ticket": tickets(r.app["key"])[0]})
 
 async def put_diagnos(r):
     """En fil från Lynks dataportal. Den sparas inte, bara sammanfattningen."""
@@ -864,8 +873,8 @@ async def del_job(r):
 async def manifest(r):
     return web.FileResponse(STATIC / "manifest.webmanifest", headers={"Content-Type": "application/manifest+json"})
 
-async def login_script(r):
-    return web.FileResponse(STATIC / "lynk-login.js", headers={"Cache-Control": "no-cache"})
+async def phone_script(r):
+    return web.FileResponse(STATIC / r.path[1:], headers={"Cache-Control": "no-cache"})
 
 async def index(r):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -954,7 +963,7 @@ def make_app(key, car=None, ha=None):
                     web.get("/api/trips.csv", trips_csv), web.get("/api/stats", stats),
                     web.get("/api/guard", get_guard), web.put("/api/guard", put_guard), web.put("/api/key", put_key), web.get("/api/tests", get_tests), web.put("/api/tests", put_test), web.get("/api/extra", read_extra), web.get("/api/standard", get_standard), web.put("/api/standard", put_standard), web.get("/api/settings", get_settings), web.put("/api/settings", put_settings), web.post("/api/notify", test_notify),
                     web.get("/api/software", software), web.post("/api/update", update_app),
-                    web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", login_script),
+                    web.get("/manifest.webmanifest", manifest), web.get("/lynk-login.js", phone_script), web.get("/lynk-diagnos.js", phone_script),
                     web.post("/api/cmd", cmd), web.get("/api/lock", lock_state), web.get("/api/charging", charge_result), web.get("/api/heat", heat_state), web.post("/api/heat/battery", start_battery), web.get("/api/heat/battery", battery_state), web.get("/api/trips", trips), web.get("/api/chargers", chargers), web.get("/api/places", places), web.get("/api/prices", get_prices), web.get("/api/live", live), web.get("/api/battery", get_battery), web.get("/api/diagnos", get_diagnos), web.post("/api/diagnos", put_diagnos), web.get("/api/12v", get_volt), web.get("/api/charge/live", charge_live), web.put("/api/charger/price", put_charger_price),
                     web.static("/vendor", STATIC / "vendor"), web.static("/img", STATIC / "img")])
     return app

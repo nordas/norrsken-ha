@@ -1,5 +1,5 @@
 import fake
-import diagnos, monitor, store
+import app, diagnos, monitor, store
 from test_vakt import with_app
 
 A, B = "2024-01-02T03:04:05Z", "2026-01-02T03:04:05.123Z"
@@ -39,6 +39,23 @@ def test_upload():
         r = await c.post("/api/diagnos", json=PAR); assert r.status == 200 and (await r.json())["part"] == "parameters"
         assert (await (await c.get("/api/battery")).json())["own"]["capacity"] == 97
         assert (await c.post("/api/diagnos", json={"a": 1})).status == 400 and (await c.post("/api/diagnos", data="inte json")).status == 400
+        store.save("diagnos.json", {})
+    with_app(t)
+
+def test_a_ticket_only_hands_in_the_diagnosis():
+    async def t(c, api, posts):
+        store.save("diagnos.json", {})
+        ticket = (await (await c.get("/api/diagnos")).json())["ticket"]
+        assert (await c.post("/api/diagnos", json=PAR, headers={"X-App-Key": "", "X-Ticket": ticket})).status == 200
+        assert diagnos.summary()["fetched"] > 0 and "ticket" not in diagnos.summary()
+        for method, path, given in (("GET", "/api/diagnos", ticket), ("POST", "/api/cmd", ticket), ("GET", "/api/status", ticket), ("POST", "/api/diagnos", "fel"), ("POST", "/api/diagnos", "")):
+            assert (await c.request(method, path, json={}, headers={"X-App-Key": "", "X-Ticket": given})).status == 401
+        now = app.time.time
+        app.time.time = lambda: now() + 3 * 3600
+        try:
+            assert (await c.post("/api/diagnos", json=PAR, headers={"X-App-Key": "", "X-Ticket": ticket})).status == 401
+        finally:
+            app.time.time = now
         store.save("diagnos.json", {})
     with_app(t)
 

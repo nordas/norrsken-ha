@@ -1,6 +1,6 @@
 """Läser filerna från Lynks dataportal (data.lynkco.biz, Diagnostics): felkoder, parametrar och mjukvara i styrenheterna.
 Bara en sammanfattning sparas. Serienummer, nycklar och tider för enskilda körningar läggs aldrig undan."""
-import re
+import re, time
 from datetime import datetime, timedelta
 import store
 
@@ -152,7 +152,8 @@ def read(data):
         return None
     saved = summary()
     if got["at"] >= saved.get(part, got)["at"]:  # en äldre fil skriver inte över en nyare
-        store.save("diagnos.json", {**saved, part: got})
+        saved = {**saved, part: got}
+    store.save("diagnos.json", {**saved, "fetched": int(time.time())})
     return part
 
 def summary():
