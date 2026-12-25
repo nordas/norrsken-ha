@@ -203,6 +203,7 @@
       if (self.kind === 'hls' && self.hls) return; // hls.js reports its own errors
       if (self.live && self.airNative && self.airPause) { self.airLost(); return; }
       var rts = self.live && self.kind === 'native' && self.tshift;
+      if (rts && rts.ios && !rts.mse && !self.played && self.relayMse(rts, 'fel ' + (v.error ? v.error.code : '?'))) return;
       if (rts && rts.url && !rts.match) { self.recLost(v.error && v.error.code === 4 ? 'Formatet stöds inte av den här skärmen' : ''); return; }
       var cs = self.sources && self.sources[self.si];
       var err = v.error;
@@ -367,6 +368,7 @@
     if (this.tok) { try { var u = 'rx/stop?t=' + encodeURIComponent(this.tok); if (navigator.sendBeacon) navigator.sendBeacon(u); else NS.api.post(u, {}); } catch (e) { /* ignore */ } }
     if (this.sn && !this.downloaded) NS.api.post('api/watching', { end: true, n: this.sn, dev: NS.dev }).catch(function () {}); // the connection is free for the others
     this.timers.forEach(clearInterval);
+    clearInterval(this.stuckT);
     clearInterval(this.clk);
     clearTimeout(this.osdT); clearTimeout(this.scrubT); clearTimeout(this.numT); clearInterval(this.nextT); clearTimeout(this.zapT); clearTimeout(this.airT); clearTimeout(this.tvT);
     document.removeEventListener('nsk-epg', this._epg);
@@ -1920,7 +1922,8 @@
     var self = this, item = this.item;
     this.teardown();
     this.buffering(true);
-    var ts = this.tshift = { mode: 'rec', ios: true, at: Date.now(), playing: true, pos: 0 };
+    // a channel Safari's own player got stuck on before: hls.js from the start (not while a TV plays it over AirPlay)
+    var ts = this.tshift = { mode: 'rec', ios: true, at: Date.now(), playing: true, pos: 0, mse: NS.store.get('iosMse', []).indexOf(String(item.id)) >= 0 };
     NS.api.post('api/pause/start' + NS.pq(), { id: item.id, live: true }).then(function (r) {
       if (self.tshift !== ts || self.item !== item) { NS.api.post('api/pause/' + r.id + '/stop', {}).catch(function () {}); return; }
       ts.id = r.id; ts.url = r.url; ts.max = r.max; ts.edge = true;
@@ -1939,6 +1942,60 @@
       NS.diag((NS.iosNative(self.video) ? 'iPhone' : 'stabil live') + ': live via servern gick inte (' + ((e && e.message) || '') + '), spelar kanalen direkt');
       self.goDirect(function () { self.startSource(0); }, no); // this channel the usual way (AirPlay then may only get the sound)
     });
+  };
+  /**
+   * iPhone/iPad: Safari's own player sometimes gets a channel and never shows a picture, and says nothing (TV4 UHD,
+   * 25 Dec: 16 s of black). From the moment the server has the first piece: a push after 1.5 s, hls.js on the same
+   * stream after 3 s (nothing new is opened at the provider), and the channel straight from the provider if that
+   * does not start either.
+   */
+  Player.prototype.relayWatch = function (ts) {
+    var self = this, v = this.video, ready = 0, pushed = false, asking = false, born = this.srcStart;
+    clearInterval(this.stuckT);
+    this.stuckT = setInterval(function () {
+      if (self.dead || self.tshift !== ts || self.srcStart !== born || self.played || self.suspended || self.errShown || self.airNative || self.onTv) { clearInterval(self.stuckT); return; }
+      if (self.tapEl) { ready = ready && Date.now(); return; } // waits for a tap
+      if (!ready) {
+        if (asking) return;
+        asking = true;
+        NS.api.post('api/pause/' + ts.id + '/alive', {}).then(function (a) { asking = false; if (a.sec > 0) ready = Date.now(); }, function () { asking = false; });
+        return;
+      }
+      var wait = Date.now() - ready;
+      if (!pushed && wait >= 1500 && self.kind === 'native') {
+        pushed = true;
+        try { if (v.buffered.length && v.buffered.start(0) > v.currentTime + 0.05) v.currentTime = v.buffered.start(0) + 0.05; } catch (e) { /* ignore */ }
+        self.playPromise();
+      }
+      if (wait >= 3000 && self.kind === 'native') { clearInterval(self.stuckT); self.relayMse(ts, 'ingen bild'); return; }
+      if (wait >= 7000) {
+        clearInterval(self.stuckT);
+        NS.diag('live: hls.js gav inte heller bild, ' + self.relayState());
+        self.mseLearn(false);
+        if (self.share || ts.match) return; // (the ordinary guard goes on)
+        self.endTshift();
+        self.goDirect(function () { self.startSource(0); }, function () { self.buffering(false); self.showError('Kanalen gick inte att dela'); });
+      }
+    }, 500);
+  };
+  Player.prototype.relayState = function () {
+    var v = this.video, b = '';
+    try { for (var i = 0; i < v.buffered.length; i++) b += ' ' + v.buffered.start(i).toFixed(1) + '-' + v.buffered.end(i).toFixed(1); } catch (e) { /* ignore */ }
+    return 'läge ' + v.readyState + '/' + v.networkState + (v.paused ? ' pausad' : '') + ' vid ' + (v.currentTime || 0).toFixed(1) + ', hämtat' + (b || ' inget') + ': ' + (this.item.n || '');
+  };
+  Player.prototype.mseLearn = function (on) {
+    var id = String(this.item.id), ids = NS.store.get('iosMse', []).filter(function (x) { return x !== id; });
+    if (on) ids.unshift(id);
+    NS.store.set('iosMse', ids.slice(0, 200));
+  };
+  /** The same stream from the server in hls.js instead of Safari's own player. False when this browser cannot. */
+  Player.prototype.relayMse = function (ts, why) {
+    if (ts.mse || this.onTv || this.airNative || !window.Hls || !window.Hls.isSupported()) return false;
+    NS.diag('live: Safaris egen spelare fastnade (' + why + '), byter till hls.js, ' + this.relayState());
+    ts.mse = true; ts.edge = true; ts.playing = true;
+    this.mseLearn(true);
+    this.startRec(0);
+    return true;
   };
   /**
    * What the server sent (live passed through it, or a pause recording) stopped. Ask why before doing anything: another
@@ -1994,7 +2051,7 @@
     if (this.onTv) this.airNative = true; // a new channel while AirPlay is on: the TV gets this one too
     var url = ts.url;
     this.airUrl = url; // AirPlay of a recording: the recording itself (fMP4 HLS from the add-on)
-    if (window.Hls && window.Hls.isSupported() && !NS.iosNative(v) && !this.airNative) {
+    if (window.Hls && window.Hls.isSupported() && (ts.mse || !NS.iosNative(v)) && !this.airNative) {
       // live on an iPhone (and "Gå till live"): near the end of the recording, as Safari's own player does; otherwise
       // the time it took to start, and every stall, would add up behind live
       var edge = !!(ts.ios && ts.edge);
@@ -2064,6 +2121,7 @@
       v.src = this.airNative ? this.tvUrl(this.airList(url)) : url;
       this.playPromise();
     }
+    if (ts.ios && ts.id && NS.iosNative(v)) this.relayWatch(ts);
     var off = function () { v.removeEventListener('playing', off); self.freezeEl.classList.remove('on'); };
     v.addEventListener('playing', off);
   };

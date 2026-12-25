@@ -40,7 +40,7 @@
     if (!job.heard) heard(job);
     if (m.event === 'onError') { NS.diag('trailer: fel ' + m.info + ' (' + job.keys[job.i] + ')'); next(job); return; }
     if (m.info && m.info.currentTime > 0) job.at = m.info.currentTime;
-    var s = m.event === 'onStateChange' ? m.info : m.event === 'infoDelivery' && m.info ? m.info.playerState : undefined;
+    var s = m.event === 'onStateChange' ? m.info : (m.event === 'infoDelivery' || m.event === 'initialDelivery') && m.info ? m.info.playerState : undefined;
     if (s === undefined || s === null) return;
     job.state = s;
     if (s === 1) playing(job);
@@ -116,7 +116,7 @@
     if (TV || job.own) return;
     job.wait = setTimeout(function late() {
       if (cur !== job || job.on || job.own) return;
-      if (job.state === 3 && !job.slow) { job.slow = true; job.wait = setTimeout(late, 3000); return; } // it loads
+      if (job.state === 3) { job.wait = setTimeout(late, 1000); return; } // it loads: as long as the guard below lets it
       refused(job);
     }, 2500);
   }
@@ -124,7 +124,7 @@
   function load(job, key, own) {
     if (job.frame) job.frame.remove();
     clearInterval(job.hail); clearTimeout(job.wait);
-    job.heard = false; job.slow = false; job.state = undefined;
+    job.heard = false; job.state = undefined;
     var f = job.frame = h('iframe', {
       title: 'Trailer', allow: 'autoplay; encrypted-media; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', tabindex: '-1',
       src: HOST + '/embed/' + key + '?autoplay=1&mute=' + (own ? 0 : 1) + '&playsinline=1&controls=' + (own ? 1 : 0) + '&rel=0&fs=0&disablekb=1&iv_load_policy=3&enablejsapi=1' + (job.at > 2 ? '&start=' + Math.floor(job.at) : '') + '&origin=' + encodeURIComponent(location.origin)
