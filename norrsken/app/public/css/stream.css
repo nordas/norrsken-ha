@@ -441,3 +441,10 @@ html.noar .ep-thumb { height: 73px; }
   html.m .profiles .p .av { width: 20rem; height: 20rem; }
   .ns2 .modal-hero .hero-buttons > .btn-info svg { display: none; }
 }
+
+/* YouTube's own buttons in the picture (nothing may start by itself here): the title and its buttons stand below it */
+@media (min-width: 641px) {
+  .ns2 .modal-hero.trown { height: auto; display: block; padding: 0 0 20px; background: none; }
+  .ns2 .modal-hero.trown .mh-art { position: relative; inset: auto; width: 100%; aspect-ratio: 16 / 9; max-height: 60vh; }
+  .ns2 .modal-hero.trown .modal-hero-content { width: auto; padding: 18px 28px 0; }
+}

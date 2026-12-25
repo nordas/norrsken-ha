@@ -272,3 +272,20 @@ test('AirPlay of live through memory: a piece keeps its clock time as the list s
   }
   fs.rmSync(dir, { recursive: true });
 });
+
+test('a channel that sends much before its next key frame (UHD) starts on the first try', () => {
+  const uhd = path.join(tmp, 'uhd.ts');
+  const m = spawnSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=25', '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '7', '-c:v', 'libx264', '-preset', 'ultrafast',
+    '-b:v', '26M', '-minrate', '26M', '-maxrate', '26M', '-bufsize', '26M', '-nal-hrd', 'cbr', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-c:a', 'aac', '-f', 'mpegts', uhd]);
+  assert.equal(m.status, 0, String(m.stderr));
+  const r = run(`
+    const clip = fs.readFileSync(${JSON.stringify(uhd)});
+    const cut = Math.floor(clip.length / 7 * 0.15 / 188) * 188; // joined just after a key frame: the next is 6 MB away
+    const s = http.createServer((q, r) => { r.write(clip.subarray(cut)); });
+    await new Promise(ok => s.listen(0, ok));
+    const x = tsbuf.start('http://127.0.0.1:' + s.address().port + '/live.ts', { live: true, ch: 'UHD' });
+    await until(() => fs.existsSync(path.join(x.dir, 'p00000.m4s')) || (x.tries || 0) > 0);
+    const out = { tries: x.tries || 0, piece: fs.existsSync(path.join(x.dir, 'p00000.m4s')) };
+    tsbuf.stop(x, 'test'); return out;`, { NSK_PAUSE_DIR: path.join(tmp, 'uhd') });
+  assert.deepEqual(r, { tries: 0, piece: true });
+});

@@ -1,4 +1,10 @@
-# Norrsken – överlämning (1.24.0, 24 dec 2026)
+# Norrsken – överlämning (1.24.1, 24 dec 2026)
+
+## Nytt i 1.24.1: UHD-kanaler som inte startade, och trailern i strömsparläge
+- **Live via servern:** ffmpeg fick bara läsa 3 MB (non-ring: 5 MB) innan den måste känna till bilden. UHD skickar det på under en sekund, ofta utan nyckelbild, och då gav den upp utan en enda bit, om och om igen. Nu styr tiden (2 s, efter ett misslyckat försök 6 s), inte storleken. Test i `recording.test.js`.
+- **Live på iPhone gav aldrig bild (TV4 UHD, logg 25 dec):** servern hade första biten efter 1,9 s, men Safaris egen spelare visade inget på 16 s och gav inget fel. Orsaken i Safari är okänd. `relayWatch` i `player.js` knuffar efter 1,5 s, byter till hls.js på samma ström efter 3 s (ingen ny anslutning) och tar kanalen direkt om det inte heller hjälper. Kanalen minns valet (`iosMse`). `NS.diag` skriver spelarens läge.
+- Kortare väntan mellan försöken (`RING_WAIT`), och kanaler vars ljud inte är AAC startar på första försöket från andra gången (`noAdts`).
+- **Trailern:** iPhone i strömsparläge startar ingen video själv. Då visas YouTubes egen bild med startknapp på titelns sida (`refused/own` i `trailer.js`). Tv:n berörs inte. `NS.diag` loggar `trailer: …` när den nekas eller ger fel.
 
 ## Nytt i 1.24.0: spela på Nest Hub (Google Cast via Home Assistant)
 - Knapp i spelaren (alla webbläsare) → `public/js/cast.js` → `/api/cast/play` → `lib/cast.js` → Home Assistants `media_player.play_media`. Kräver `homeassistant_api: true` (Supervisor-token).

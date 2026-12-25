@@ -54,6 +54,8 @@ const KEEP_LOCAL = () => Math.max(3, Math.min(8, Math.floor(ofShm(0.5, 64e6) / 8
 // few stalls, a short pause) then never waits for the Time Capsule, which is slow to fetch from (one SMB1 login a go)
 const LOCAL_BUDGET = () => ofShm(0.25, (+process.env.NSK_LOCAL_MB || 150) * 1e6);
 const LOCAL_FOR_MS = +process.env.NSK_PAUSE_LOCAL_MS || 60e3; // a piece fetched back stays this long, then leaves again
+const noAdts = new Set(); // channels whose sound is not AAC (AC-3…): known the next time, so they start on the first try
+const RING_WAIT = [300, 600, 1000, 1500, 2500, 3500, 4000]; // before each new try: the provider lets go of the connection before within a second or two
 const RING_SEC = 2; // live through memory: short pieces, so a channel starts in a few seconds (a pause keeps 4 s pieces)
 const RING = () => +process.env.NSK_RING || Math.max(8, Math.min(40, Math.floor(ofShm(0.5, 80e6) / 2e6))); // live without the Time Capsule: this many pieces (up to 80 s) in memory, no more
 const STAGE_MAX = () => ofShm(0.8, (+process.env.NSK_STAGE_MAX_MB || 300) * 1e6); // the buffer of one recording never grows past this
@@ -341,8 +343,11 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chI
     s.lastLaunch = Date.now();
     s.retrying = false;
     const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-user_agent', ua || DEFAULT_UA, '-rw_timeout', '20000000'];
-    // live through memory: ffmpeg looks at the channel for at most 1 s, not its usual 5, before the first piece
-    if (ring) args.push('-analyzeduration', '2000000', '-probesize', '3000000');
+    // live through memory: ffmpeg looks at the channel for at most 2 s, not its usual 5, before the first piece. The
+    // size must not be what ends it: a UHD channel sends 3 MB in under a second, often without a key frame in it, and
+    // then ffmpeg does not know the picture and gives up without a single piece. A try that failed looks longer.
+    const look = ring && !s.tries ? 2e6 : 6e6;
+    args.push('-analyzeduration', String(look), '-probesize', String(look * 12));
     if (!hls) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
     args.push('-fflags', '+genpts+discardcorrupt', '-i', url,
       '-map', '0:v:0?', '-map', '0:a:0?', '-c', 'copy');
@@ -359,7 +364,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chI
     proc.on('error', (e) => { s.err += e.message; s.done = true; });
     proc.on('close', (code) => {
       if (s.dead || s.done) { s.done = true; return; }
-      if (bsf && code && /bitstream filter/i.test(s.err) && Date.now() - s.started < 20000) { s.err = ''; launch(false); return; }
+      if (bsf && code && /bitstream filter/i.test(s.err) && Date.now() - s.started < 20000) { s.err = ''; noAdts.add(url); launch(false); return; }
       /*
        * The provider allows one connection: the player's own stream was closed a moment ago and the provider may still
        * count it, so it answers 4XX (or closes at once). Nothing recorded yet: wait and ask again, a few times.
@@ -376,7 +381,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chI
         console.log('[paus] kanalen svarade inte (' + hideLinks(s.err.split('\n').filter(Boolean).slice(-1).join(' ')) + '), försöker igen', s.tries + '/' + most);
         s.err = '';
         s.retrying = true;
-        s.retryT = setTimeout(() => { s.retryT = null; if (!s.dead && !s.done && !s.halted) launch(bsf); }, (s.ring ? 500 : 1500) * s.tries);
+        s.retryT = setTimeout(() => { s.retryT = null; if (!s.dead && !s.done && !s.halted) launch(bsf); }, s.ring ? RING_WAIT[Math.min(s.tries, RING_WAIT.length) - 1] : 1500 * s.tries);
         if (s.retryT.unref) s.retryT.unref();
         return;
       }
@@ -385,7 +390,7 @@ function start(url, { ua, maxMin = 60, ch = '', match = false, live = false, chI
       else if (code) console.error('[paus] ffmpeg fel', code, hideLinks(s.err.split('\n').filter(Boolean).slice(-2).join(' ')));
     });
   };
-  launch(true);
+  launch(!noAdts.has(url));
   if (s.mirror) { s.mirrorT = setInterval(() => mirrorTick(s), 2500); if (s.mirrorT.unref) s.mirrorT.unref(); }
   // keep an eye on the disk while recording
   s.diskT = setInterval(() => {
@@ -650,7 +655,7 @@ async function playlist(s, prefix, { wait = 30000, edge = false } = {}) {
     }
     if (s.done || s.dead) throw new Error(hideLinks(s.err.split('\n').filter(Boolean).slice(-1)[0]) || 'Inspelningen kom inte igång');
     if (Date.now() - t0 > wait) throw new Error('Inspelningen kom inte igång');
-    await new Promise(ok => setTimeout(ok, 300));
+    await new Promise(ok => setTimeout(ok, 60));
   }
 }
 

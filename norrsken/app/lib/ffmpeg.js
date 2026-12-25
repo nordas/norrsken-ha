@@ -285,7 +285,7 @@ function hubArgs(info, hub, url, ss, a, ua, dir) {
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
   if (!hub.local) args.push('-user_agent', ua || DEFAULT_UA);
   if (!hub.local && !/\.m3u8?(\?|$)/i.test(url)) args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
-  args.push('-probesize', hub.live ? '3M' : '8M', '-analyzeduration', hub.live ? '2M' : '3M', '-fflags', '+genpts+discardcorrupt');
+  args.push('-probesize', hub.live ? '30M' : '8M', '-analyzeduration', hub.live ? '2M' : '3M', '-fflags', '+genpts+discardcorrupt');
   if (ss > 0 && !hub.live) args.push('-ss', String(ss));
   args.push('-i', url, '-map', '0:v:0', '-map', '0:a:' + (a | 0) + '?');
   const seg = hub.live ? 2 : 4;
