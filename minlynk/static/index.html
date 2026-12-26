@@ -111,12 +111,25 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 .menu{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:16px}.menu>button{display:flex;gap:15px;align-items:center;width:100%;min-height:62px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;padding:10px 15px}.menu>button:last-child{border-bottom:0}.menu>button:active{background:var(--line)}.menu>button>span{flex:1;min-width:0}.menu b{display:block;font-size:16px;font-weight:600}.menu .mut{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.menu .mut:empty{display:none}.menu em{font-style:normal;font-size:22px;color:var(--mut)}.menu i svg.i{width:23px;height:23px;vertical-align:-6px}.menu .alarm .mut{color:#c9702b}
 #cards{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px}#cards .card{border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;box-shadow:none}#cards .card:last-child{border:0}
 .tab .box:first-child{margin-top:12px}.side{height:190px}.car{width:78%;margin-top:8px}
+section.box>.row:first-child,section.box>.ctl:first-child,section.box>.opts:first-child,section.box .meter:first-child{margin-top:0}.ctl>button:has(+[hidden]){grid-column:1/-1}
+.row+.mut,.kv+.mut{margin-top:8px}.sw{position:relative}.sw::before{content:"";position:absolute;inset:-9px}.kinds button{min-height:40px}.tools button{width:42px;height:42px}
+.tank{display:flex;justify-content:space-between;margin-top:10px;font-size:14px;color:var(--mut)}
+/* Dator och liggande surfplatta: menyn till vänster och innehållet i två spalter */
+@media(min-width:900px) and (min-height:560px){
+body{max-width:1180px;padding:0 24px 40px 128px}body:has(#map.on){max-width:none;padding-right:0;padding-bottom:0}
+nav{right:auto;top:0;width:104px;flex-direction:column;justify-content:flex-start;gap:8px;padding:84px 10px 20px;border-top:0;border-right:1px solid var(--line)}nav button{flex:none;max-width:none;padding:12px 0;border-radius:12px;font-size:13px}nav button:hover{color:var(--fg)}nav button.on{background:color-mix(in srgb,var(--el) 12%,transparent)}
+.tab.on{max-width:640px;margin:0 auto}#home.on,#heat.on,#info.on,#set.on,#charge.on{max-width:none;columns:2;column-gap:40px}
+#home>*,#heat>*,#info>*,#set>*,#charge>*{break-inside:avoid}#home .name,#std,#info .menu:nth-of-type(4),#set .menu:nth-of-type(3),#charge .menu{break-before:column}
+#home{padding-top:20px}#photo{margin-top:52px}#home .name{margin-top:0;padding-top:24px}.side{height:230px}#info .menu:nth-of-type(4),#set .menu:first-child,#set .menu:nth-of-type(3),#charge .menu,#std{margin-top:12px}
+#map.on{max-width:none;display:grid;grid-template-columns:1fr 400px;height:calc(100vh - 66px)}#map>div:first-child{height:100%}#mapbox,.big #mapbox{height:100%}#map .sheet{margin:0;border:0;border-left:1px solid var(--line);border-radius:0;padding:20px;overflow-y:auto}.grip,#big{display:none!important}.top{max-width:640px}.kinds{flex-wrap:wrap;overflow:visible}
+dialog{margin:auto}#msg{bottom:28px}button:hover{border-color:color-mix(in srgb,var(--fg) 30%,var(--line))}.menu>button:hover,#cards .card:hover{background:color-mix(in srgb,var(--fg) 5%,transparent)}}
+:focus-visible{outline:2px solid var(--el);outline-offset:2px}
 </style></head><body>
 <header><button class="ic" id="left"></button><div><b id="title"></b><div class="mut" id="subtitle"></div></div><button class="ic" id="right"></button><button class="ic" id="right2" hidden></button></header>
 <main class="tab on" id="home">
 <img id="photo" src="img/bil.png" alt="Din Lynk &amp; Co 01">
 <div class="name">01</div><div class="state"><span id="sub">Hämtar…</span><span id="subi"></span></div>
-<div class="power"><span><span style="color:var(--mut)"><span id="chs">Laddning</span> •</span> <span id="soc">–</span> <i data-i="batt"></i></span><span><i data-i="plug"></i> <span id="er">– km</span></span></div><div class="bar"><div id="fill"></div></div>
+<div class="power"><span><span style="color:var(--mut)"><span id="chs">Laddning</span> •</span> <span id="soc">–</span> <i data-i="batt"></i></span><span><i data-i="plug"></i> <span id="er">– km</span></span></div><div class="bar"><div id="fill"></div></div><div class="tank" id="tank" hidden><span id="tankp"></span><span id="tankr"></span></div>
 <div class="round">
 <div><button id="lockb" data-i="lock"></button><span id="lockt">Lås upp</span></div>
 <div><button data-cmd="flash" data-i="light" aria-label="Blinka"></button>Blinka</div>
@@ -138,13 +151,13 @@ dialog{width:min(420px,94vw);margin:auto auto 0;border:1px solid var(--line);bor
 <main class="tab" id="info">
 <div class="side"><img src="img/bil.png" alt=""></div><div class="mut center" id="conn">Hämtar…</div>
 <div class="menu"><button class="" id="r_status" data-go="p_status"><i data-i="door"></i><span><b>Bilens status</b><span class="mut" id="s_status"></span></span><em>›</em></button><button class="" id="r_charge" data-go="charge"><i data-i="chargeplug"></i><span><b>Laddning</b><span class="mut" id="s_charge"></span></span><em>›</em></button><button class="" id="r_diag" data-go="p_diag"><i data-i="wrench"></i><span><b>Bilens diagnos</b><span class="mut" id="s_diag">Batterihälsa, felkoder och uppdateringar</span></span><em>›</em></button><button class="" id="r_trips" data-go="p_trips"><i data-i="route"></i><span><b>Körjournal</b><span class="mut" id="s_trips"></span></span><em>›</em></button></div>
-<div class="menu"><button class="ha" id="r_guard" data-go="p_guard"><i data-i="bell"></i><span><b>Vaktläge</b><span class="mut" id="s_guard"></span></span><em>›</em></button><button class="ha" id="r_key" data-go="p_key"><i data-i="lock"></i><span><b>Bilnyckel i mobilen</b><span class="mut" id="s_key"></span></span><em>›</em></button></div>
+<div class="menu"><button class="ha" id="r_guard" data-go="p_guard"><i data-i="bell"></i><span><b>Vaktläge</b><span class="mut" id="s_guard"></span></span><em>›</em></button><button class="ha" id="r_key" data-go="p_key"><i data-i="lock"></i><span><b>Mobilen som nyckel</b><span class="mut" id="s_key"></span></span><em>›</em></button></div>
 <div class="menu"><button class="" id="r_win" data-go="p_win"><i data-i="door"></i><span><b>Rutor och taklucka</b><span class="mut" id="s_win">Vädra, öppna och stäng</span></span><em>›</em></button><button class="" id="r_motor" data-go="p_motor"><i data-i="fuel"></i><span><b>Motorstart</b><span class="mut" id="s_motor">Kör motorn på plats</span></span><em>›</em></button><button class="" id="r_trial" data-go="p_trial"><i data-i="wrench"></i><span><b>Prova nya funktioner</b><span class="mut" id="s_trial"></span></span><em>›</em></button></div>
 <div class="menu"><button class="" id="r_about" data-go="p_about"><i data-i="car"></i><span><b>Om bilen</b><span class="mut" id="s_about"></span></span><em>›</em></button></div>
 </main>
 <main class="tab" id="charge">
 <section class="box" id="chnow"></section>
-<div class="ctl" style="margin:12px 0"><button data-cmd="charge_start">Starta laddning</button><button data-cmd="charge_stop">Stoppa laddning</button></div>
+<div class="ctl" style="margin:12px 0"><button data-cmd="charge_start" id="cgo" style="grid-column:1/-1">Starta laddning</button><button data-cmd="charge_stop" id="cno" style="grid-column:1/-1" hidden>Stoppa laddning</button></div><div class="mut center" id="cwhy" hidden>Sätt i laddkabeln först.</div>
 <div class="mut" id="noeff" hidden></div><div class="menu"><button class="" id="r_lim" data-go="p_lim"><i data-i="batt"></i><span><b>Laddningsgräns</b><span class="mut" id="s_lim"></span></span><em>›</em></button><button class="" id="r_plan" data-go="p_plan"><i data-i="clock"></i><span><b>Laddschema i bilen</b><span class="mut" id="s_plan">Välj när laddningen ska börja</span></span><em>›</em></button><button class="ha" id="r_batt" data-go="p_batt"><i data-i="batt"></i><span><b>Batterihälsa</b><span class="mut" id="s_batt"></span></span><em>›</em></button><button id="chmap"><i data-i="pin"></i><span><b>Hitta laddare</b><span class="mut">Visa på kartan</span></span><em>›</em></button><button id="chmore"><i data-i="sliders"></i><span><b>Alla uppgifter</b><span class="mut">Batteri och laddning</span></span><em>›</em></button></div>
 </main>
 <main class="tab" id="set">
@@ -348,7 +361,7 @@ const isOn=c=>String(c?.status||'').startsWith('ACTIVE');
 const aged=iso=>iso&&Date.now()-Date.parse(iso)>36e5?' ('+when(iso)+')':'';
 function when(iso){if(!iso)return null;const d=new Date(iso),m=(Date.now()-d)/6e4;if(m<2)return 'just nu';if(m<60)return Math.round(m)+' min sedan';
  const t=d.toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'});return d.toDateString()===new Date().toDateString()?t:d.toLocaleDateString('sv-SE',{day:'numeric',month:'short'})+' '+t}
-function fresh(){const w=when(S._at);$('upd').textContent=w||'–';$('updw').textContent=S._paused?'Live pausat, Lynks app är öppen • Avläst':S._live&&!S._stale?'Live • Avläst':'Avläst';$('conn').textContent=!w?'Ingen avläsning än':(S._stale?'Senast avläst ':S._paused?'Live pausat, Lynks app är öppen • Avläst ':S._live?'Live • Avläst ':'Ansluten • Avläst ')+w+(S.old&&S._old_at&&Date.parse(S._at)-Date.parse(S._old_at)>6e4?' • 12 V, däck och service '+when(S._old_at):'')}
+function fresh(){const w=when(S._at);$('upd').textContent=w||'–';$('updw').textContent=S._paused?'Live pausat, Lynks app är öppen • Avläst':S._live&&!S._stale?'Live • Avläst':'Avläst';$('conn').textContent=!w?'Ingen avläsning än':(S._stale?'Senast avläst ':S._paused?'Live pausat, Lynks app är öppen • Avläst ':S._live?'Live • Avläst ':'Avläst ')+w+(S.old&&S._old_at&&Date.parse(S._at)-Date.parse(S._old_at)>6e4?' • 12 V, däck och service '+when(S._old_at):'')}
 setInterval(fresh,30000);
 // Hämtar det som bakgrunden har läst av sedan sist
 // Live: tätt medan något händer med bilen, annars en gång i minuten. Lynks egen app loggas aldrig ut.
@@ -360,7 +373,7 @@ function draw(){
  locked=S._stale?null:lock==='LOCKED'?true:lock==='UNLOCKED'?false:null;
  const kw=b.chargingSpeed?.kW,left=b.remainingChargingTime,charging=b.status==='CHARGING';
  $('chs').textContent=charging&&left>0&&!S._stale?'Klar '+new Date(Date.parse(S._at)+left*6e4).toLocaleTimeString('sv-SE',{hour:'2-digit',minute:'2-digit'}):sv(b.status)||'Batteri';
- $('soc').textContent=soc!=null?soc+'%':'–';$('fill').style.width=(soc||0)+'%';$('er').textContent=(b.remainingRange??'–')+' km';
+ $('soc').textContent=soc!=null?soc+' %':'–';$('fill').style.width=(soc||0)+'%';$('er').textContent=(b.remainingRange??'–')+' km';{const f=S.fuel?.fuelState||{},q=pct(f.percentageOfRemainingFuel);$('tank').hidden=q==null;$('tankp').textContent='Bensin • '+q+' %';$('tankr').textContent=f.remainingRange!=null?f.remainingRange+' km':''}
  const street=loc?.longAddress?.split(',')[0],hm=(get('home')||'').toLowerCase();
  $('sub').textContent=[sv(lock),hm&&street?.toLowerCase().includes(hm)?'Hemma':street].filter(Boolean).join(' • ')||'Ingen status';$('subi').innerHTML=locked==null?'':icon(locked?'lock':'unlock');
  setIcon($('lockb'),locked===true?'unlock':'lock');$('lockt').textContent=locked===true?'Lås upp':'Lås';if(moving){$('lockt').textContent=moving.text;$('sub').textContent=moving.text}$('lockb').disabled=!!moving;$('lockb').classList.toggle('wait',!!moving);$('lockb').setAttribute('aria-label',$('lockt').textContent);
@@ -371,10 +384,10 @@ function draw(){
  $('cable').hidden=S.charge?.batteryState?.status!=='DISCONNECTED';$('engine').textContent=[lock==='UNLOCKED'||cl.status==='DISABLED_UNLOCKED_CAR'?'Bilen är olåst. Den värmer bara när den är låst.':'',now&&cl.isEngineStartedWhenActive===true?'Bensinmotorn startar om du värmer nu.':now&&cl.engineStartingForLowBattery===true&&!(soc>=20)?'Batteriet är lågt, så bensinmotorn kan starta när du värmer.':'',now&&cl.isUsageLimited===true?'Bilen meddelar att klimatet är begränsat just nu.':'',''].filter(Boolean).join(' ');
  const lim=b.chargeLimit?.value;const lm=lim??(S._limit<100?S._limit:null);if(lm!=null&&document.activeElement!==$('lim')){$('lim').value=lm;$('limv').textContent=lm+' %'}
  const cap=S.meta?.fuelInfo?.tankCapacity,fp=pct(f.percentageOfRemainingFuel),odo=S.meta?.vehicle?.odometer,doors=openings(S.doors);
- const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+'%')+` bensin (${f.remainingRange??'–'} km)`;
+ const fuel=(fp==null?'–':cap?Math.round(cap*fp/100)+' L':fp+' %')+` bensin (${f.remainingRange??'–'} km)`;
  $('cards').replaceChildren(
   card('door','Dörrar & Fönster',[doors||'–',sv(lock)||'–'].join(' • '),doors==='Alla stängda'&&lock==='LOCKED','door'),
-  card('fuel','Räckvidd & Tank',fuel+' • '+(soc??'–')+'% el ('+(b.remainingRange??'–')+' km)',false,'fuel'),
+  card('fuel','Räckvidd & Tank',fuel+' • '+(soc??'–')+' % el ('+(b.remainingRange??'–')+' km)',false,'fuel'),
   chargeCard([sv(b.status)||'–',charging&&kw?kw.toLocaleString('sv-SE')+' kW':null,charging&&left>0?Math.floor(left/60)+' h '+left%60+' min kvar':null,b.updatedAt?'bilen rapporterade '+when(b.updatedAt):null].filter(Boolean).join(' • '),charging),
   card('fan','Klimat',[sv(cl.status)||'–',cl.interiorTemperature!=null?'kupén '+Math.round(cl.interiorTemperature)+'°'+aged(cl.updatedAt):null].filter(Boolean).join(' • '),isOn(cl),'climate'),
   warn(),...old(),
@@ -446,7 +459,7 @@ function drawCar(){const p=pos(),l=S.location?.vehicleLocation,b=S.charge?.batte
  if(p?.latitude!=null){L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'pin',html:'<span>'+icon('car')+'</span>',iconSize:[36,36],iconAnchor:[18,40]})}).addTo(layer);
   L.marker([p.latitude,p.longitude],{icon:L.divIcon({className:'chip mine',html:'<b>●</b>'+((get('home')||'')&&l?.longAddress?.toLowerCase().includes(get('home').toLowerCase())?'Hemma • ':'')+'Lynk &amp; Co 01',iconSize:null,iconAnchor:[0,-12]})}).addTo(layer);if(first&&!trip.pts.length)map.setView([p.latitude,p.longitude],16)}
  (kind?[]:near.slice(0,6)).forEach(c=>L.marker([c.lat,c.lon],{title:c.name,icon:dot('ϟ')}).on('click',()=>showPlace(c)).addTo(layer))}
-function place(p){const a=el('a',p.name+(p.km!=null?' · '+p.km+' km':'')+(p.kw?' · '+p.kw+' kW':''));a.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.lat+','+p.lon);a.target='_blank';a.rel='noreferrer';return a}
+function place(p){const a=el('a',p.name+(p.km!=null?' • '+p.km.toLocaleString('sv-SE')+' km':'')+(p.kw?' • '+p.kw+' kW':''));a.href='https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(p.lat+','+p.lon);a.target='_blank';a.rel='noreferrer';return a}
 async function chargers(){try{near=await api('chargers')}catch(e){$('nearsub').textContent=e.message;throw e}const c=near[0];
  if(!kind)$('chargers').replaceChildren(...near.slice(0,3).map(place));$('near').textContent=c?'Närmaste laddare: '+c.name+' • '+c.km.toLocaleString('sv-SE')+' km':'Närmaste laddare';
  $('nearsub').textContent=c?(c.kw?'Upp till '+c.kw+' kW. ':'')+'Uppgifterna kommer från OpenStreetMap.':'Ingen laddare för Typ 2 finns inlagd inom 6 mil. Prova Google Maps.';drawCar()}
@@ -767,12 +780,12 @@ const three=a=>{const d=el('div',null,'tiles');a.forEach(([v,n])=>{const x=el('d
 // Medan bilen laddar: Lynks effekt om den finns, annars det som husets elmätare visar
 let plug={};
 const chargeTiles=()=>{const b=S.charge?.batteryState||{},on=b.status==='CHARGING',own=b.chargingSpeed?.kW,kw=on?own||plug.kw:0,s=pct(b.stateOfCharge),l=b.remainingChargingTime>0?b.remainingChargingTime:kw&&s!=null?Math.round(FULL*(100-s)/kw*.6):0,d=el('div');
- d.append(three([[(b.remainingRange??'–')+' km','räckvidd'],[kw?kr(kw,1)+' kW':'–','effekt'],[on&&l>0?(b.remainingChargingTime>0?'':'ca ')+Math.floor(l/60)+':'+String(l%60).padStart(2,'0'):'–','timmar kvar']]));
+ d.append(on?three([[(b.remainingRange??'–')+' km','räckvidd'],[kw?kr(kw,1)+' kW':'–','effekt'],[l>0?(b.remainingChargingTime>0?'':'ca ')+Math.floor(l/60)+':'+String(l%60).padStart(2,'0'):'–','timmar kvar']]):kv('Räckvidd på el',(b.remainingRange??'–')+' km'));
  if(on&&plug.volts)d.append(three([[plug.volts+' V','spänning'],[kr(plug.amps,1)+' A','ström'],cost.power!=null?[kr(plug.kw*cost.power,2)+' kr','per timme']:[kr(plug.kw,1)+' kW','ur uttaget']]),el('div','Mätt med husets elmätare. Annat som går igång på samma fas räknas också in.','mut center'));
  else if(on&&!own)d.append(el('div',plug.kw?'Mätt med husets elmätare. Annat som går igång på samma fas räknas också in.':'Bilen lämnar inte effekten till appen. Hemma visas den från elmätaren.','mut center'));return d};
 async function plugged(){if(!H.ha||S.charge?.batteryState?.status!=='CHARGING'){plug={};return}plug=await api('charge/live').catch(()=>({}));drawCharge()}
 setInterval(()=>{if(cur==='charge'&&!document.hidden)plugged()},10000);
-function drawCharge(){const b=S.charge?.batteryState||{},p=pct(b.stateOfCharge);$('chnow').replaceChildren(bar(sv(b.status)||'Batteri',p!=null?p+' %':'–',p,15),chargeTiles(),el('div',S._at?'Avläst '+when(S._at):'Ingen avläsning än','mut center'),...(cost.power!=null?[el('div','El hemma '+kr(cost.power)+' kr/kWh'+(p<95?' • ladda fullt ca '+Math.round(FULL*(100-p)/100*cost.power)+' kr':''),'mut center')]:[]))}
+function drawCharge(){const b=S.charge?.batteryState||{},p=pct(b.stateOfCharge),on=b.status==='CHARGING',off=b.status==='DISCONNECTED';$('cgo').hidden=on;$('cno').hidden=!on;$('cwhy').hidden=!off;$('chnow').replaceChildren(bar(sv(b.status)||'Batteri',p!=null?p+' %':'–',p,15),chargeTiles(),el('div',S._at?'Avläst '+when(S._at):'Ingen avläsning än','mut center'),...(cost.power!=null?[el('div','El hemma '+kr(cost.power)+' kr/kWh'+(p<95?' • ladda fullt ca '+Math.round(FULL*(100-p)/100*cost.power)+' kr':''),'mut center')]:[]))}
 $('chmap').onclick=()=>{go('map');seek('charging_station')};$('chmore').onclick=()=>detail('charge');
 const out=(text,url,main)=>{const a=el('a',text,'btn wide'+(main?' p':''));a.href=url;if(url.startsWith('http')||self!==top){a.target='_blank';a.rel='noreferrer'}return a};
 const jump=(text,f)=>{const b=el('button',text,'wide');b.onclick=()=>{$('det').close();f()};return b};
@@ -838,6 +851,7 @@ async function diag(got){const d=got||await api('diagnos'),p=d.parameters,h=p?.h
  pairs('dlife',life?[['Körsträcka',tal(l.km/10)+' mil'],['På el med motorn av',l.electric!=null?tal(l.electric/10)+' mil ('+tal(l.electric/l.km*100)+' %)':null],['Bensin',l.liters!=null?tal(l.liters)+' liter':null],['Bensin i snitt',l.liters!=null?tal(l.liters/l.km*10,2)+' liter per mil':null],['Laddat från uttag',l.kwh!=null?tal(l.kwh)+' kWh':null],['Motorn har gått',l.hours!=null?tal(l.hours)+' timmar':null],['Antal starter',l.starts!=null?tal(l.starts):null]]:[],life?'Avläst '+dag(l.at)+'.':no+'.');
  const m=p?.memory;set('dmem',m?.length?'Service, larm, 12 V-batteriet och körningar':m||!p?null:'Hämta från Lynk igen');
  $('dmem').replaceChildren(...(m?.length?[...m.flatMap(g=>[el('h4',g.title),...g.rows.map(r=>kv(...r))]),el('div','Räknat ur filen från '+dag(p.at)+'. Bilen sparar inga datum för larm och varningar.','mut note')]:[el('div',no+'.','mut')]));
+ for(const i of ['dbatt','dlife','dmem'])if($(i).textContent===no+'.')$(i).append(jump('Till hämtningen',()=>go('p_diag')));
  const e=p?.engine;$('dtc').replaceChildren(...(e?[el('b',e.lamp?'Motorlampan var tänd '+dag(e.at):'Motorlampan var släckt '+dag(e.at)),el('div',e.codes?tal(e.codes)+' felkoder i motorstyrningen då.':'Inga felkoder i motorstyrningen då.','mut')]:[]),...(t?t.list.map(c=>{const x=el('div');x.style.marginTop='14px';x.append(el('b',c.unit),el('div',c.code+(c.kind?', '+c.kind:''),''),el('div','Senast '+dag(c.last)+', sedd '+c.times+(c.times===1?' gång':' gånger'),'mut'));return x}):[el('div',no+'.','mut')]),...(t?[el('div','En sparad kod betyder inte att felet finns kvar. Portalen visar inte om den är åtgärdad.','mut')]:[]));$('dtc').lastChild.style.marginTop='14px';
  $('dsoft').replaceChildren(...(w?.changes.length?[...w.changes.map(c=>{const x=el('div');x.style.marginBottom='14px';x.append(el('b',dag(c.at)+', '+c.units.length+(c.units.length===1?' styrenhet':' styrenheter')),...c.units.map(u=>fold(u.unit,[...(u.does?[el('div',u.does)]:[]),el('div','Borttaget: '+(u.out.join(', ')||'inget'),'mut'),el('div','Inlagt: '+(u.in.join(', ')||'inget'),'mut')])));return x}),el('div','Numren är Lynks artikelnummer för mjukvaran. Filen säger inte vad som ändrades.','mut')]:[el('div',w?'Inga byten syns i filen.':no+'.','mut')]))}
 // Skriptet i telefonen lämnar in diagnosen. Sidan visar den så fort den kommit.
