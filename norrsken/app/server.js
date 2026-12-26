@@ -39,6 +39,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const SETUP_PIN_OPTION = process.env.SETUP_PIN || ''; // the add-on's own setting (setup_pin)
 
 const store = new Store(DATA_DIR);
+ff.keepProbes(path.join(DATA_DIR, 'probes.json'));
 const vault = require('./lib/vault');
 const catalog = new Catalog(store);
 catalog.secrets = () => acctSecrets(); // errors and logs from the catalog hide the M3U/guide link account too

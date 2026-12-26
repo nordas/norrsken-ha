@@ -166,7 +166,7 @@
     var on = function (ev, fn) { v.addEventListener(ev, fn); };
     on('playing', function () {
       // how long it took from choosing the channel/film to the picture (the log: what a slow start waited for)
-      if (self.playT0) { var cs0 = self.sources && self.sources[self.si]; NS.diag('igång efter ' + ((Date.now() - self.playT0) / 1000).toFixed(1) + ' s: ' + (self.item && self.item.n || '') + ', ' + (self.tshift && self.tshift.ios ? 'via servern' : cs0 ? cs0.kind + (cs0.direct ? ' direkt' : ' via servern') : self.kind) + (self.si ? ', källa ' + (self.si + 1) : '')); self.playT0 = 0; }
+      if (self.playT0) { var cs0 = self.sources && self.sources[self.si]; NS.diag('igång efter ' + ((Date.now() - self.playT0) / 1000).toFixed(1) + ' s: ' + (self.item && self.item.n || '') + ', ' + (self.tshift && self.tshift.match ? 'matchinspelningen' : self.tshift && self.tshift.ios ? 'via servern' : cs0 ? cs0.kind + (cs0.direct ? ' direkt' : ' via servern') : self.kind) + (self.si ? ', källa ' + (self.si + 1) : '')); self.playT0 = 0; }
       self.buffering(false); if (self.errShown) self.hideError(); self.played = true; self.lastMove = Date.now(); self.maybeBadge();
     });
     on('waiting', function () {
@@ -175,7 +175,7 @@
       try { var bb = v.buffered; for (var i = 0; i < bb.length; i++) if (v.currentTime >= bb.start(i) - 0.5 && v.currentTime <= bb.end(i)) b = bb.end(i) - v.currentTime; } catch (e) { /* ignore */ }
       var cs = self.sources && self.sources[self.si];
       NS.diag('buffrar vid ' + Math.round(self.cur()) + ' s, buffert framåt ' + b.toFixed(1) + ' s, motor ' + (self.hls ? (window.ManagedMediaSource && !window.MediaSource ? 'hls.js/MMS' : 'hls.js') : self.mp ? 'mpegts' : self.kind) +
-        (self.relay() ? ', via servern' : cs ? ', ' + cs.kind + (cs.direct ? ' direkt' : ' via servern') : '') + (self.live && self.item ? ', ' + (self.item.n || '') : ''));
+        (self.tshift && self.tshift.match ? ', matchinspelningen' : self.relay() ? ', via servern' : cs ? ', ' + cs.kind + (cs.direct ? ' direkt' : ' via servern') : '') + (self.live && self.item ? ', ' + (self.item.n || '') : ''));
       self.liveStall();
     });
     on('stalled', function () { self.buffering(true); });
@@ -518,6 +518,7 @@
   Player.prototype.teardown = function () {
     var v = this.video;
     this.dropEngine();
+    if (this.holdAt || this.live) { this.holdAt = 0; this.dryN = 0; v.playbackRate = 1; }
     try { v.pause(); } catch (e) { /* ignore */ }
     v.removeAttribute('src');
     // a left-over AirPlay <source> would otherwise be loaded by load() below: a second stream nobody watches
@@ -1599,7 +1600,12 @@
     this.trItems.forEach(function (t, i) { t.el.classList.toggle('focus', i === self.ti); });
     // a long list (the settings) scrolls so the chosen row is always in view
     var f = this.trItems[this.ti];
-    if (f && f.el && f.el.scrollIntoView) { try { f.el.scrollIntoView({ block: 'nearest' }); } catch (e) { f.el.scrollIntoView(false); } }
+    // (only the list itself: scrollIntoView also moved the whole player up while the panel was still sliding in, on a phone)
+    var box = f && f.el && f.el.parentNode;
+    if (!box || !box.getBoundingClientRect) return;
+    var b = box.getBoundingClientRect(), r = f.el.getBoundingClientRect(), pad = Math.min(80, b.height / 5);
+    if (r.top < b.top + pad) box.scrollTop -= b.top + pad - r.top;
+    else if (r.bottom > b.bottom - pad) box.scrollTop += r.bottom - (b.bottom - pad);
   };
   Player.prototype.pickTrack = function () {
     var t = this.trItems[this.ti];
@@ -2100,6 +2106,7 @@
         if (v.paused || v.seeking) return;
         try {
           var bb = v.buffered, ct = v.currentTime;
+          self.keepMargin(hls, ts);
           for (var i = 0; i < bb.length - 1; i++) {
             if (ct >= bb.start(i) - 0.1 && ct <= bb.end(i) + 0.05 && bb.end(i) - ct < 0.3) {
               var gap = bb.start(i + 1) - bb.end(i);
@@ -2124,6 +2131,35 @@
     if (ts.ios && ts.id && NS.iosNative(v)) this.relayWatch(ts);
     var off = function () { v.removeEventListener('playing', off); self.freezeEl.classList.remove('on'); };
     v.addEventListener('playing', off);
+  };
+  /**
+   * Close to the end of a recording that is still growing: keep a margin. After a stop the picture used to go on as
+   * soon as one piece had arrived, played it, and stopped again at the next one – 22 times in a hockey match (log
+   * 26 Dec). Now it plays a touch slower (4 %, the pitch stays) while there is little ahead, and once it has
+   * stopped it waits until there is enough in hand: one longer stop instead of many.
+   */
+  Player.prototype.keepMargin = function (hls, ts) {
+    var v = this.video, now = Date.now(), ahead = 0, bb = v.buffered;
+    if (!this.played || this.airNative) return;
+    var lv = hls.levels && hls.levels[Math.max(0, hls.currentLevel)];
+    var growing = !!(lv && lv.details && lv.details.live) && !ts.done;
+    for (var i = 0; i < bb.length; i++) if (v.currentTime >= bb.start(i) - 0.1 && v.currentTime <= bb.end(i) + 0.05) ahead = bb.end(i) - v.currentTime;
+    var relay = this.relayOf(ts), low = relay ? 2.5 : 10, enough = relay ? 3 : 9;
+    if (this.holdAt) {
+      if (growing && ahead < enough && now - this.holdAt < 15000) { this.buffering(true); this.lastMove = now; return; }
+      NS.diag('live: fortsätter med ' + ahead.toFixed(1) + ' s marginal efter ' + ((now - this.holdAt) / 1000).toFixed(1) + ' s');
+      this.holdAt = 0; this.dryN = 0;
+      v.playbackRate = 1;
+      this.buffering(false);
+      return;
+    }
+    if (growing && ahead < 0.2) {
+      if ((this.dryN = (this.dryN || 0) + 1) >= 2) { this.holdAt = now; v.playbackRate = 0; this.buffering(true); }
+      return;
+    }
+    this.dryN = 0;
+    var rate = !growing ? 1 : ahead < low ? 0.96 : ahead > low * 1.3 ? 1 : v.playbackRate;
+    if (v.playbackRate !== rate) v.playbackRate = rate;
   };
   /**
    * A match recording keeps growing: ask the server every 10 s how long it is, so the seek bar covers all of it (rewind
@@ -2548,6 +2584,7 @@
         self.startSource(0);
       } });
     }
+    if (this.pipRows) { add('Bild', this.pipRows()); add('Hastighet', this.speedRows()); }
     add('Spelare', srcs);
     var size = NS.store.get('subSize', 'm');
     add('Undertextstorlek', SUB_SIZES.map(function (z) { return { label: z[1], on: z[0] === size, act: function () { self.setSubSize(z[0]); self.openSettings(); } }; }));

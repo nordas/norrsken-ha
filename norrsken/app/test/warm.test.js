@@ -273,3 +273,22 @@ test('two devices ask for a preview at the same time: one gets it', async () => 
 test('broken addresses: 400', async () => {
   for (const p of ['/api/stream/movie/%E0?profile=p1', '/api/info/movie/%E0?profile=p1']) assert.equal((await get(p)).status, 400, p);
 });
+
+test('what a film contains is remembered over a restart, without the account in the file, and forgotten when wrong', async () => {
+  const cp = require('child_process'), fs2 = require('fs'), os2 = require('os'), pa = require('path');
+  const dir = fs2.mkdtempSync(pa.join(os2.tmpdir(), 'nsk-probe-'));
+  const f = pa.join(dir, 'probes.json');
+  const media = pa.join(__dirname, 'media');
+  const mkv = fs2.readdirSync(media).find(x => /\.mkv$/.test(x));
+  const run = (code) => cp.spawnSync(process.execPath, ['-e', code], { encoding: 'utf8', cwd: pa.join(__dirname, '..') });
+  const srv = `const http=require('http'),fs=require('fs');let n=0;const s=http.createServer((q,r)=>{n++;fs.createReadStream(${JSON.stringify(pa.join(media, mkv))}).pipe(r)});`;
+  const one = (port, end) => run(srv + `s.listen(${port},'127.0.0.1',async()=>{const ff=require('./lib/ffmpeg');ff.keepProbes(${JSON.stringify(f)});const u='http://127.0.0.1:${port}/movie/hemlig/kod/7.mkv';const i=await ff.probe(u);${end}setTimeout(()=>{console.log(JSON.stringify({n,v:i.video}));process.exit()},3400)})`);
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const a = JSON.parse(one(port, '').stdout);
+  assert.ok(a.n >= 1 && a.v);
+  assert.doesNotMatch(fs2.readFileSync(f, 'utf8'), /hemlig|kod|127\.0/);
+  const b = JSON.parse(one(port, 'ff._forgetProbe(u);').stdout);
+  assert.deepEqual(b, { n: 0, v: a.v }, 'not read again');
+  assert.ok(JSON.parse(one(port, '').stdout).n >= 1, 'forgotten: read again');
+  fs2.rmSync(dir, { recursive: true, force: true });
+});

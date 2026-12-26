@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
 const membuf = require('./membuf');
 const { DEFAULT_UA, LRU } = require('./util');
@@ -13,6 +14,42 @@ const FF = process.env.FFMPEG_PATH || 'ffmpeg';
 const FP = process.env.FFPROBE_PATH || 'ffprobe';
 let available = false;
 const probes = new LRU(300, 3600e3);
+/*
+ * What films and episodes contain, kept on disk for two weeks: reading a file again takes about four seconds of every
+ * start after a restart or an hour's pause (log 25 Dec). The key is a hash, because the address holds the account.
+ */
+const PROBE_KEEP = 14 * 86400e3, PROBE_MAX = 600;
+let probeFile = '', kept = {}, keepT = null;
+const vod = (url) => /\/(movie|series)\//.test(url);
+const hashOf = (url) => crypto.createHash('sha256').update(url).digest('hex').slice(0, 32);
+function keepProbes(file) {
+  probeFile = file;
+  try { kept = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (_) { kept = {}; }
+}
+function saveProbes() {
+  if (!probeFile || keepT) return;
+  keepT = setTimeout(() => {
+    keepT = null;
+    const all = Object.entries(kept).filter(([, e]) => e && Date.now() - e.t < PROBE_KEEP).sort((a, b) => b[1].t - a[1].t).slice(0, PROBE_MAX);
+    kept = Object.fromEntries(all);
+    try { fs.writeFileSync(probeFile + '.tmp', JSON.stringify(kept)); fs.renameSync(probeFile + '.tmp', probeFile); } catch (_) { /* only slower next time */ }
+  }, 3000);
+  keepT.unref();
+}
+/** What is known about this file without asking the provider. */
+function known(url) {
+  const c = probes.get(url);
+  if (c || !vod(url)) return c;
+  const e = kept[hashOf(url)];
+  if (!e || !e.v || Date.now() - e.t > PROBE_KEEP) return undefined;
+  probes.set(url, e.v);
+  return e.v;
+}
+/** The file did not play as described (the provider may have replaced it): read it again next time. */
+function forgetProbe(url) {
+  probes.m.delete(url);
+  if (vod(url) && kept[hashOf(url)]) { delete kept[hashOf(url)]; saveProbes(); }
+}
 const BROWSER_AUDIO = new Set(['aac', 'mp3', 'ac3', 'eac3']);
 const TEXT_SUBS = new Set(['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text', 'microdvd', 'subviewer', 'subviewer1', 'sami', 'realtext', 'jacosub', 'mpl2', 'pjs', 'stl', 'vplayer']);
 
@@ -45,7 +82,7 @@ function langName(code) { return LANGS[String(code || '').toLowerCase()] ?? Stri
 const probing = new Map();
 /** Read a file's streams. Concurrent calls for the same file share one ffprobe (providers often allow one connection). */
 function probe(url, ua, { warm = false } = {}) {
-  const c = probes.get(url);
+  const c = known(url);
   if (c) return Promise.resolve(c);
   const on = probing.get(url);
   if (on) { if (!warm) on.warm = false; return on.pr; }
@@ -63,7 +100,7 @@ function stopProbe(url) {
   const e = probing.get(url);
   if (e) { probing.delete(url); if (e.kill) e.kill(); }
 }
-function probed(url) { return !!probes.get(url); }
+function probed(url) { return !!known(url); }
 function warmProbing() { for (const e of probing.values()) if (e.warm) return true; return false; }
 
 /** HDR kind of a video stream from ffprobe: 'Dolby Vision', 'HDR10', 'HLG' or ''. */
@@ -144,6 +181,7 @@ function probeOnce(url, ua, onKill) {
         }
         if (!res.video && !res.audio.length) return reject(new Error('Kunde inte läsa filen'));
         probes.set(url, res);
+        if (vod(url) && res.dur > 0) { kept[hashOf(url)] = { t: Date.now(), v: res }; saveProbes(); }
         resolve(res);
       } catch (e) { reject(new Error('Kunde inte läsa filen')); }
     });
@@ -411,6 +449,7 @@ async function startSession(url, key, opts, st) {
   // the provider gives one connection: a new conversion ends every other one (another film, another device)
   for (const o of sessions.values()) stopSession(o);
   for (const x of starting.values()) if (x !== st) x.dead = true;
+  if (safe) forgetProbe(url); // the first try did not play here
   let info = null;
   // (a live channel for a cast screen is always converted: reading it first would be a second connection)
   if (!(hub && hub.live)) try { info = await probe(url, ua, { warm: st.warm }); } catch (_) { /* go blind */ }
@@ -457,6 +496,7 @@ async function startSession(url, key, opts, st) {
       const nothing = !begun(s);
       if (code && code !== 255 && nothing && s.tries < 4) {
         s.tries++;
+        forgetProbe(url);
         console.log('[remux] leverantören svarade inte med video – försöker igen');
         s.err = '';
         setTimeout(() => { if (!s.dead) start(); }, [700, 1500, 3000, 5000][s.tries - 1]);
@@ -534,4 +574,4 @@ function sessionStat(group) {
   return best ? { speed: best.speed || 0, out: best.out || 0, done: !!best.done, from: keptFrom(best) } : null;
 }
 
-module.exports = { _hubArgs: hubArgs, stopSession, _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, stopProbe, probed, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
+module.exports = { keepProbes, _forgetProbe: forgetProbe, _hubArgs: hubArgs, stopSession, _installed: installed, _hideLinks: hideLinks, subSession, textSubs, wasFreed, _balance: balance, _sessions: sessions, cleanStart, stopGroup, stopAll, stopWarm, isWarm, stopWarmProbe, stopProbe, probed, warmProbing, activeSessions, has, probe, langName, plan, playsAsIs, hlsSession, hlsPlaylist, hlsFile, sessionStat, aspectArgs };
