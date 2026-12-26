@@ -719,7 +719,7 @@ function sportNow(prof, st, base = '') {
   const waits = !rec && Date.now() - (matchWait.get(m.team.id + '|' + m.s) || 0) < 90e3;
   // both teams' colours and short names, for the match card (no crests: those are the clubs' own)
   const side = (n) => matchSide(n, m, base);
-  return Object.assign({}, m, { rec, compImg: compImg(m.kind && m.kind.comp, base), d: matchDesc(m), autoRec: autoRecs(m), recWait: waits ? 'Spelas in när det som spelas nu stängs' : '', sides: m.home && m.away ? [side(m.home), side(m.away)] : null });
+  return Object.assign({}, m, { rec, compImg: compImg(m.kind && m.kind.comp, base), d: matchDesc(m), autoRec: autoRecs(m) && !recProblem(m, rec), recWait: recProblem(m, rec) || (waits ? 'Spelas in när det som spelas nu stängs' : ''), sides: m.home && m.away ? [side(m.home), side(m.away)] : null });
 }
 /** The profile's favourite teams (ids). Old profiles have one team; no choice at all means Luleå. */
 /** The programme's own text without the guide's HTML; or a plain sentence of who meets whom. */
@@ -728,6 +728,17 @@ function matchDesc(m) {
   if (d && d.length > 20 && !/^matcher från/i.test(d)) return d.slice(0, 400);
   const what = (m.label || '').split(' · ');
   return m.home && m.away ? (what[0] || 'Match') + (what[1] ? ' i ' + what[1] : '') + ': ' + m.home + ' möter ' + m.away + '.' : d.slice(0, 400);
+}
+/** Why a match that records by itself will not be recorded as things are now (the Time Capsule away, the disk full, the
+ *  viewer stopped it), '' when nothing is in the way. The card says this instead of promising a recording. */
+function recProblem(m, rec) {
+  if ((rec && rec.recording) || !autoRecs(m)) return '';
+  if ((store.config.options || {}).matchRec === false) return 'Spelas inte in – matchinspelning är avstängd';
+  if (matchStopped.has(m.team.id + '|' + m.s)) return rec ? '' : 'Spelas inte in – du avbröt inspelningen';
+  if (rec) return '';
+  const why = ff.has() ? tsbuf.preflight() : 'ffmpeg saknas';
+  if (!why) return '';
+  return 'Spelas inte in – ' + (/^Time Capsule svarar inte/.test(why) ? 'Time Capsule svarar inte' : why.charAt(0).toLowerCase() + why.slice(1));
 }
 /** Is this recorded by itself (Luleå; the skiing world cups when switched on)? */
 function autoRecs(m) {
@@ -789,9 +800,9 @@ function upcomingMatches(prof, st, base = '') {
   let done = [];
   try { done = sport.todayAll(ids, sportChannels(prof), catalog.epg).filter(x => x.state === 'ended' && recFor(x) && Date.now() < x.s + REC_KEEP_MS); } catch (e) { /* the list without them */ }
   done = done.concat(orphanRecCards(hit.list.concat(done), base));
-  return done.concat(hit.list.filter(m => !done.some(d => d.team.id === m.team.id && d.s === m.s))).map(m => ({
+  return done.concat(hit.list.filter(m => !done.some(d => d.team.id === m.team.id && d.s === m.s))).map(m => (m.rec ? m : Object.assign({}, m, { rec: (r => (r ? recInfo(r, base) : null))(recFor(m)) }))).map(m => ({
     team: m.team, label: m.label, state: Date.now() >= m.s ? 'live' : 'soon', title: m.title, s: m.s, e: m.e, ch: m.ch, chName: m.chName, chans: m.chans.slice(0, 6), foreign: !!m.foreign,
-    arena: m.arena || '', compImg: compImg(m.kind && m.kind.comp, base), d: matchDesc(m), autoRec: autoRecs(m), rec: m.rec || (() => { const r = recFor(m); return r ? recInfo(r, base) : null; })(),
+    arena: m.arena || '', compImg: compImg(m.kind && m.kind.comp, base), d: matchDesc(m), autoRec: autoRecs(m) && !recProblem(m, m.rec), rec: m.rec, recWait: recProblem(m, m.rec),
     sides: m.home && m.away ? [matchSide(m.home, m, base), matchSide(m.away, m, base)] : null,
   }));
 }

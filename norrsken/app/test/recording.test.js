@@ -289,3 +289,17 @@ test('a channel that sends much before its next key frame (UHD) starts on the fi
     tsbuf.stop(x, 'test'); return out;`, { NSK_PAUSE_DIR: path.join(tmp, 'uhd') });
   assert.deepEqual(r, { tries: 0, piece: true });
 });
+
+test('match card: a match that cannot be recorded says why instead of promising a recording', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
+  const code = /function recProblem\(m, rec\) \{[\s\S]*?\n\}/.exec(src)[0];
+  const make = (why, stopped, opts) => new Function('store', 'matchStopped', 'ff', 'tsbuf', 'autoRecs', code + '; return recProblem;')(
+    { config: { options: opts || {} } }, new Map(stopped ? [['lulea|1', 1]] : []), { has: () => true }, { preflight: () => why }, (m) => m.team.id === 'lulea');
+  const m = { team: { id: 'lulea' }, s: 1 };
+  assert.equal(make('')(m, null), '');
+  assert.equal(make('Time Capsule svarar inte (x) – ingen inspelning')(m, null), 'Spelas inte in – Time Capsule svarar inte');
+  assert.equal(make('Time Capsule svarar inte')(m, { recording: true }), '');
+  assert.equal(make('', true)(m, null), 'Spelas inte in – du avbröt inspelningen');
+  assert.equal(make('', false, { matchRec: false })(m, null), 'Spelas inte in – matchinspelning är avstängd');
+  assert.equal(make('Time Capsule svarar inte')({ team: { id: 'arsenal' }, s: 1 }, null), '');
+});

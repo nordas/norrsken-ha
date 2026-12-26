@@ -459,7 +459,8 @@
         h('span', { text: (m.chName || (m.ch && m.ch.n) || '') }),
         h('span', { text: NS.fmtClock(m.s) + '–' + NS.fmtClock(m.e) }),
         m.arena ? h('span', { text: m.arena }) : null,
-        rec ? h('span', { class: 'live-dot', text: m.rec.recording === false ? 'Inspelad' : 'Spelas in' }) : (m.autoRec ? h('span', { class: 'live-dot', text: 'Spelas in automatiskt' }) : null)
+        rec ? h('span', { class: 'live-dot', text: m.rec.recording === false ? 'Inspelad' : 'Spelas in' }) : (m.autoRec ? h('span', { class: 'live-dot', text: 'Spelas in automatiskt' }) : null),
+        !rec && m.recWait ? h('span', { text: m.recWait }) : null
       ]));
     };
     var buttons = function () {
