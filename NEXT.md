@@ -1,4 +1,12 @@
-# Norrsken – överlämning (1.24.1, 24 dec 2026)
+# Norrsken – överlämning (1.24.2, 26 dec 2026)
+
+## Nytt i 1.24.2: jämnare matcher, snabbare filmstart, spelhastighet
+- **Matchinspelningen hackade 22 gånger på en match (Chrome på Mac, logg 26 dec):** spelaren låg i inspelningens slut med 0,1 s buffert och fortsatte så fort en bit kommit. `keepMargin` i `player.js`: 4 % långsammare när det är under 10 s kvar, och efter ett stopp väntar den tills 9 s finns (högst 15 s). Loggen skriver nu "matchinspelningen" som källa (stod felaktigt "hls direkt").
+- **Filmstart (9,4 s i loggen 25 dec, varav ca 4 s var att läsa filen):** `ffmpeg.js` sparar vad filer innehåller i `DATA_DIR/probes.json` i 14 dagar, nyckeln är en hash. Glöms när filen inte går att spela.
+- **`playerplus.js`:** spelhastighet och bild i bild under Inställningar/Mer i spelaren, låsskärm och medietangenter (Media Session). Bild i bild och låsskärm är inte provade på riktig iPhone.
+- **Inställningspanelen på iPhone** hamnade för högt med den andra panelen synlig under: `scrollIntoView` flyttade hela spelaren. Nu rullas bara listan (`paintTracks`).
+- Kvar mot Netflix: förhandsbilder när man spolar, intron som hittas automatiskt (nu lärs de in när någon spolar förbi), nedladdning till telefonen, starttider under 2 s.
+- 1.25.0 finns opushad på Oskars iMac (gren dev-hubb-lage) och ändrar också player.js och server.js.
 
 ## Nytt i 1.24.1: UHD-kanaler som inte startade, och trailern i strömsparläge
 - **Live via servern:** ffmpeg fick bara läsa 3 MB (non-ring: 5 MB) innan den måste känna till bilden. UHD skickar det på under en sekund, ofta utan nyckelbild, och då gav den upp utan en enda bit, om och om igen. Nu styr tiden (2 s, efter ett misslyckat försök 6 s), inte storleken. Test i `recording.test.js`.
