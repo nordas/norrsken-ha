@@ -30,7 +30,8 @@ async def settle():
     await asyncio.sleep(.2)
 
 def notices(posts):
-    return [b["message"] for p, b in posts if p.startswith("services/")]
+    """Notiserna, utan rutorna på låsskärmen som prövas för sig."""
+    return [b["message"] for p, b in posts if p.startswith("services/") and not (b.get("data") or {}).get("live_update") and b["message"] != "clear_notification"]
 
 def local(y, mo, d, h, mi):
     return datetime(y, mo, d, h, mi, tzinfo=TZ).astimezone(UTC)
@@ -79,7 +80,7 @@ def test_events():
 def test_month():
     log = [{"date": "2026-12-20", "odo": 180, "liters": 38}, {"date": "2026-12-10", "odo": 150, "liters": 20},
            {"date": "2026-11-30", "odo": 100, "liters": 30}]
-    assert monitor.month(log, "2026-12") == {"km": 80, "liters": 10, "since": None}
+    assert monitor.month(log, "2026-12") == {"km": 80, "liters": 10, "since": None, "kr": None, "trips": 0}
     assert monitor.month(log[:2], "2026-12")["since"] == "2026-12-10"
     assert monitor.month([], "2026-12")["km"] == 0
 

@@ -20,7 +20,10 @@
 - `diagnos.py`: sammanfattar filerna från Lynks dataportal (batterihälsa, livstidssiffror, felkoder, mjukvarubyten). Själva filerna sparas inte.
 - `follow_heat` tittar på värmen var fjärde minut fram till avresan. Stänger bilen av i förtid startas värmen en gång till. 2026-12-24 slutade den inom 14 minuter efter en schemalagd start utan att appen märkte det.
 - Klimat har två knappar: Värm nu och Välj tid. Välj tid lägger en vanlig tid i `jobs.json` med `lead: auto` och `std: true`. Det ovanliga ligger under Fler inställningar (`p_heat`).
-- Valen på Klimat (säten, ratt, rutor, batteri) sparas i `standard.json`. Batteriet värms med en engångstid 20 min fram i bilens eget schema (`heat_battery`), aldrig ovanpå ett schema som redan ligger där. Schemat läses tillbaka efter varje start, och `follow_battery` letar i 25 min efter tecken i elmätaren och laddnivån. Obekräftat på bilen.
+- Valen på Klimat (säten, ratt, rutor) sparas i `standard.json`. Batterivärmen är borttagen ur appen från 0.10.0: en 01 från 2022 tar inte emot den.
+- `live.py`: laddning och värme följs på låsskärmen genom Home Assistants app (`live_update`, iPhone med iOS 17.2 eller Android). Kräver Home Assistant 2026.7 och att en telefon är vald vid Notiser till. Rutan tas bort efter 45 min utan ny avläsning.
+- Mobilen som nyckel: `script.min_lynk_las_upp` lyder bara det konto som slog på nyckeln inne i Home Assistant. `script.min_lynk_ga` låser när dörrarna är stängda.
+- Resans kostnad (`monitor.cost`) räknas från läget strax före resan, med 16 kWh ur uttaget för en full laddning. Priserna sparas med resan.
 - 12 V: bilen lämnar bara spänningen. Varje avläsning sparas i `volt.json` (`volt.py`), fylls en gång från HA-historiken och ger larm under 12,2 V.
 - Medan bilen laddar hemma visas effekt, spänning och ström från husets elmätare (`battery.live`), för 01 från 2022 lämnar ingen effekt.
 - Elmätaren anges som prefix: `sensor.apparat_bil` läser `_effekt`, `_energi_manad` och `_kostnad_manad`.

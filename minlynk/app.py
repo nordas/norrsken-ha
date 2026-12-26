@@ -8,6 +8,7 @@ from car import Car, NotLoggedIn, why
 from ha import HA, KEY, SCRIPTS, check_settings, number, settings
 from lynk.api import LynkCoAPI, LynkCoAuthError, redact
 from lynk.legacy import LegacyError
+import live as livecards
 import battery, charge, diagnos, inventory, monitor, prices, route, scheduler, store, vakt, volt
 
 STATIC = Path(__file__).parent / "static"
@@ -96,10 +97,16 @@ def observer(app):
     async def on_status(s):
         rows = store.load("trips.json", [])
         row = monitor.trip(rows, s, datetime.now(scheduler.TZ))
-        if row and not monitor.driving(s):  # resan skrivs när den är slut, inte en rad per avläsning
-            store.save("trips.json", [row, *rows][:TRIPS])
         now = monitor.summary(s)
         before = store.load("seen.json", {})
+        parked = before.get("parked")
+        if row and not monitor.driving(s):  # resan skrivs när den är slut, inte en rad per avläsning
+            if parked and rows and parked["odo"] == rows[0]["odo"]:
+                row["start"] = {k: parked[k] for k in ("soc", "liters")}
+            store.save("trips.json", [row, *rows][:TRIPS])
+            scheduler.spawn(ha.tasks, price_trip(app, row["odo"]))
+        odo = monitor.dig(s, "meta", "vehicle", "odometer")
+        now["parked"] = parked if monitor.driving(s) or odo is None else {"odo": odo, "soc": now["soc"], "liters": monitor.liters(s)}
         found = monitor.events(before, now, time.time())
         versions = store.load("software.json", [])
         new = monitor.software_change(versions, s, date.today().isoformat())
@@ -112,6 +119,10 @@ def observer(app):
             if set(fields) - set(known):
                 store.save("laddfalt.json", sorted({*known, *fields}))
                 scheduler.note("Bilen lämnar vid laddning: " + ", ".join(f"{k} = {v:g}" for k, v in fields.items())[:200])
+        due, text = monitor.service(s)
+        now["service"] = before.get("service", False) if due is None else due
+        if due and not before.get("service"):
+            found.append(text)
         weak = volt.remember(s)
         if weak:
             found.append(weak)
@@ -125,6 +136,20 @@ def observer(app):
             scheduler.note(text)
         scheduler.spawn(ha.tasks, tell(ha, found if settings()["alerts"] else [], s))
     return on_status
+
+async def price_trip(app, odo):
+    """Sparar dagens pris på el och bensin vid resan, så att kostnaden inte ändras i efterhand."""
+    power = number(await app["ha"].state(settings()["price"]))
+    try:
+        listed = await prices.petrol(app["http"])
+    except Exception as e:
+        logging.warning("bensinpris till resan: %s", type(e).__name__)
+        listed = None
+    rows = store.load("trips.json", [])
+    for x in rows:
+        if x["odo"] == odo:
+            x.update(power=power, petrol=listed and round(listed["price"] + prices.STAFFED, 2))
+    store.save("trips.json", rows)
 
 async def lock_up(app, why_):
     """Låser utan att någon tryckt. Utfallet blir en notis, med en knapp om det inte gick."""
@@ -165,6 +190,7 @@ async def tell(ha, texts, s):
     elif texts:
         await ha.notify(" ".join(texts))
     await ha.publish(s)
+    await livecards.show(ha, s)
 
 async def status(r):
     if "cached" in r.query:
@@ -190,18 +216,18 @@ async def live(r):
     return web.json_response({**s, "_warnings": inventory.warnings(s), "_limit": charge.load()["limit"], "_paused": paused} if s else s)
 
 async def trips(r):
-    return web.json_response(store.load("trips.json", []))
+    return web.json_response([{**x, "cost": monitor.cost(x)} for x in store.load("trips.json", [])])
 
 async def trips_csv(r):
     """Körjournal för Excel (semikolon och BOM som svensk Excel väntar sig)."""
     rows = list(reversed(store.load("trips.json", [])))
     out = io.StringIO()
     w = csv.writer(out, delimiter=";")
-    w.writerow(["Datum", "Tid", "Från", "Till", "Mätare start", "Mätare slut", "Km"])
+    w.writerow(["Datum", "Tid", "Från", "Till", "Mätare start", "Mätare slut", "Km", "Kostnad ca, kr"])
     safe = lambda v: "'" + v if v[:1] in ("=", "+", "-", "@") else v
     for a, b in zip(rows, rows[1:]):
         w.writerow([b["date"], b.get("time") or "", safe(a.get("addr") or ""), safe(b.get("addr") or ""),
-                    a["odo"], b["odo"], b["odo"] - a["odo"]])
+                    a["odo"], b["odo"], b["odo"] - a["odo"], str(c["kr"]).replace(".", ",") if (c := monitor.cost(b)) else ""])
     return web.Response(body=("\ufeff" + out.getvalue()).encode(), content_type="text/csv", charset="utf-8",
                         headers={"Content-Disposition": 'attachment; filename="korjournal.csv"'})
 
@@ -231,6 +257,8 @@ async def get_settings(r):
 
 async def put_settings(r):
     new, before = {**check_settings(await r.json()), "key_user": settings()["key_user"], "key": settings()["key"]}, settings()["buttons"]
+    if new["notify"] != settings()["notify"]:  # rutan ska inte bli kvar på den gamla telefonen
+        await livecards.end(r.app["ha"], *store.load("live.json", {}))
     if new["buttons"] != before and not await r.app["ha"].set_buttons(new["buttons"]):
         await r.app["ha"].set_buttons(False)
         raise UserError("Home Assistant tog inte emot knapparna.")
@@ -697,6 +725,7 @@ async def stop(r):
         if car.old and not car.old.error:  # värmen kan ha startats den vägen
             await asyncio.gather(car.old_command("climate_stop"), return_exceptions=True)
     scheduler.note("Förvärmningen stoppad")
+    scheduler.spawn(r.app["ha"].tasks, livecards.end(r.app["ha"], "heat"))
     tell_result(r.app, "Stoppa förvärmning: Lynk tog emot.")
     return web.json_response({"ok": True})
 

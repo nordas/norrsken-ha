@@ -8,8 +8,13 @@ BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "key_user": "", "autolock": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "key_user": "", "autolock": False, "live": True, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
 POLLS = (0, 15, 30, 60, 120)
+
+def page(env=os.environ):
+    """Appens sida inne i Home Assistant. Tillägget heter som sin dator, med streck i stället för understreck."""
+    name = env.get("HOSTNAME", "")
+    return f"/app/{name.replace('-', '_')}" if re.fullmatch(r"[a-z0-9]+-minlynk", name) else ""
 
 def connection(env=os.environ):
     """(token, basadress). Tom token betyder att appen körs utan Home Assistant."""
@@ -28,7 +33,7 @@ def check_settings(b):
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
-          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool) and isinstance(s["autolock"], bool)
+          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool) and isinstance(s["autolock"], bool) and isinstance(s["live"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
           and all(re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s[k]) for k in ("meter", "phase", "price")))
@@ -112,10 +117,29 @@ class HA:
         """Notis till vald telefon, annars i Home Assistants egen notislista. True om den gick fram till HA."""
         body = {"title": "Min Lynk", "message": text}
         target = settings()["notify"]
+        if page():  # ett tryck på notisen öppnar appen
+            data = {"url": page(), "clickAction": page(), **(data or {})}
         if target and await self._call("POST", f"services/notify/{target}", {**body, **({"data": data} if data else {})}) is not None:
             return True
         return await self._call("POST", "services/persistent_notification/create",
                                 {**body, "notification_id": "min_lynk"}) is not None
+
+    async def live(self, tag, card, quiet=False):
+        """Startar eller uppdaterar en ruta på låsskärmen. card=None tar bort den. True när Home Assistant tog emot."""
+        target = settings()["notify"]
+        if not target.startswith("mobile_app_"):
+            return card is None
+        if card is None:
+            body = {"message": "clear_notification", "data": {"tag": tag}}
+        else:
+            data = {"tag": tag, "live_update": True, "critical_text": card["short"], "notification_icon": card["icon"], "notification_icon_color": card["color"],
+                    "silent": quiet, "alert_once": True}
+            if "progress" in card:
+                data |= {"progress": card["progress"], "progress_max": 100, "progress_bar_color": card["color"]}
+            if page():
+                data |= {"url": page(), "clickAction": page()}
+            body = {"title": card["title"], "message": card["text"], "data": data}
+        return await self._call("POST", f"services/notify/{target}", body) is not None
 
     async def ask(self, text, actions, minutes=5):
         """Notis med knappar. Varje knapp har en hemlig engångskod, så att bara den som fick notisen kan trycka."""

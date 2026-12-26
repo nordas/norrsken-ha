@@ -232,7 +232,7 @@ def test_standard_without_rear_window_uses_old_service_everywhere():
         api.calls.clear(); api.heats, api.heats_old = True, False
         api.data["climate"]["status"] = "INACTIVE"
         await c.post("/api/start", json={"temp": 17}); await settle()
-        assert [x[0] for x in api.calls][:2] == ["old_climate_start", "start_conditioning"]
+        assert [x[0] for x in api.calls if x[0] != "set_target_temperature"][:2] == ["old_climate_start", "start_conditioning"]
         assert "Bakrutan gick inte att välja bort" in (await (await c.get("/api/heat")).json())["text"]
     with_app(t, old=True)
 

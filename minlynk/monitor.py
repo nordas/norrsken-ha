@@ -53,6 +53,19 @@ def forgotten(now, t):
     """Sant när bilen är parkerad och helt stängd men olåst, och ägaren har hunnit gå."""
     return now["problem"] == ["olåst"] and t - now["since"] >= LEAVE
 
+SERVICE_KM, SERVICE_DAYS = 1000, 30
+
+def service(s):
+    """(om det är dags att boka service, text). (None, "") när bilen inte har lämnat uppgiften."""
+    m = dig(s, "old", "record", "maintenanceStatus") or {}
+    km, days = (m.get(k) if isinstance(m.get(k), (int, float)) else None for k in ("distanceToService", "daysToService"))
+    if km is None and days is None:
+        return None, ""
+    near = km is not None and km <= SERVICE_KM or days is not None and days <= SERVICE_DAYS
+    late = km is not None and km <= 0 or days is not None and days <= 0
+    left = " eller ".join([f"{round(km)} km"] * (km is not None) + [f"{round(days)} dagar"] * (days is not None))
+    return near, "Bilen har passerat tiden för service. Boka en tid." if late else f"Dags att boka service, om {left}."
+
 GRACE = 600  # sekunder bilen får stå öppen eller olåst innan det larmas
 
 def events(prev, now, t):
@@ -133,12 +146,27 @@ def trip(log, s, now):
             "soc": dig(s, "charge", "batteryState", "stateOfCharge"),
             "addr": dig(s, "location", "vehicleLocation", "longAddress")}
 
+FULL = 16  # kWh ur uttaget för en full laddning, med förlusterna
+
+def cost(row):
+    """Ungefärlig kostnad i kronor {"el", "fuel", "kr"} för en resa, eller None när något som behövs är okänt.
+
+    Räknas från läget strax före resan, eftersom bilen ofta laddas mellan två resor."""
+    a, power, petrol = row.get("start") or {}, row.get("power"), row.get("petrol")
+    if None in (a.get("soc"), a.get("liters"), row.get("soc"), row.get("liters")):
+        return None
+    share, used = a["soc"] - pct(row["soc"]), a["liters"] - row["liters"]
+    if share > 0 and power is None or used > 0 and petrol is None or used < -1:  # mer i tanken: tankad på vägen
+        return None
+    el, fuel = max(share, 0) / 100 * FULL * (power or 0), max(used, 0) * (petrol or 0)
+    return {"el": round(el, 1), "fuel": round(fuel, 1), "kr": round(el + fuel, 1)} if share > 0 or used > 0 else None
+
 def month(log, ym):
     """Körda km och förbrukad bensin en månad ('2026-12'). Loggen har nyast först."""
     rows = list(reversed(log))
     first = next((i for i, x in enumerate(rows) if x["date"][:7] == ym), None)
     if first is None:
-        return {"km": 0, "liters": None, "since": None}
+        return {"km": 0, "liters": None, "since": None, "kr": None, "trips": 0}
     last = max(i for i, x in enumerate(rows) if x["date"][:7] == ym)
     base = max(first - 1, 0)
     used, known = 0.0, False
@@ -146,5 +174,7 @@ def month(log, ym):
         if a.get("liters") is not None and b.get("liters") is not None:
             known = True
             used += max(a["liters"] - b["liters"], 0)
+    costs = [c for x in rows[first:last + 1] if (c := cost(x))]
     return {"km": rows[last]["odo"] - rows[base]["odo"], "liters": round(used, 1) if known else None,
-            "since": rows[0]["date"] if first == 0 else None}
+            "since": rows[0]["date"] if first == 0 else None,
+            "kr": round(sum(c["kr"] for c in costs)) if costs else None, "trips": len(costs)}

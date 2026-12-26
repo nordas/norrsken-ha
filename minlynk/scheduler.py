@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from car import is_active, is_driving, is_unlocked, why
 import ha as hass
 from lynk.api import redact
-import battery, charge, monitor, store, vakt
+import battery, charge, live, monitor, store, vakt
 
 TZ = ZoneInfo("Europe/Stockholm")
 UTC = ZoneInfo("UTC")
@@ -204,6 +204,10 @@ async def warm(car, temp, notify, minutes=FOLLOW, **extras):
     """Startar värmen och ser till att den håller i sig tills bilen ska åka."""
     end = time.monotonic() + minutes * 60
     if await preheat(car, temp, **extras, notify=notify):
+        try:
+            await car.peek()  # hela bilen, så att låsskärm och Home Assistant visar värmen direkt
+        except Exception as e:
+            log.info("avläsning efter start: %s", type(e).__name__)
         await follow_heat(car, temp, notify, end, extras)
 
 async def follow_heat(car, temp, notify, end, extras):
@@ -421,6 +425,7 @@ async def run(car, ha, tasks):
             if vakt.load()["on"] and time.monotonic() - looked >= vakt.EVERY - 5 and not guard:
                 looked = time.monotonic()
                 spawn(guard, vakt.look(car, ha, note))
+            await live.expire(ha)
             if not charging:
                 spawn(charging, charge.tick(car, ha, note))
             if time.time() - store.load("battery.json", {}).get("at", 0) >= battery.EVERY:
