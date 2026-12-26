@@ -270,18 +270,18 @@ def shows_schedule(api):
         return {"schedules": got[-1:]}
     api.get_scheduled_travel = travel
 
-def test_battery_is_heated_with_the_cabin_or_alone_but_never_over_an_own_schedule():
+def test_battery_is_heated_alone_but_never_over_an_own_schedule():
     async def t(c, api, posts):
         sent = lambda: [x for x in api.calls if x[0] == "set_climate_schedule"]
         shows_schedule(api)
-        assert (await (await c.put("/api/standard", json={"battery": True})).json())["battery"] is True
+        store.save("standard.json", {"battery": True})  # sparat i en äldre version: valet är borta och ska inte skickas
         await c.post("/api/start", json={"temp": 21}); await settle()
-        assert len(sent()) == 1 and sent()[0][1]["occurrence"] == "ONCE" and sent()[0][1]["batteryPreheating"] and not sent()[0][1]["preCondition"]
-        assert "Lynk visar den i bilens schema" in (await (await c.get("/api/heat")).json())["text"]
-        assert (await (await c.post("/api/heat/battery", json={})).json())["ok"] and len(sent()) == 2
+        assert not sent()
+        assert (await (await c.post("/api/heat/battery", json={})).json())["ok"] and len(sent()) == 1
+        assert sent()[0][1]["occurrence"] == "ONCE" and sent()[0][1]["batteryPreheating"] and not sent()[0][1]["preCondition"]
         await c.post("/api/car/climate", json={"cabin": True, "battery": True, "time": "07:00", "occurrence": "DAILY"})
         r = await (await c.post("/api/heat/battery", json={})).json()
-        assert not r["ok"] and "eget schema" in r["text"] and len(sent()) == 3
+        assert not r["ok"] and "eget schema" in r["text"] and len(sent()) == 2
     with_app(t)
 
 def test_battery_heating_that_the_car_does_not_show_is_told():

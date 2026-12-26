@@ -55,13 +55,13 @@ def note(text):
     log.info(text)
 
 def standard():
-    """Vad som värms utöver kupén när inget annat är valt."""
-    return {"rear": True, "heaters": [], "battery": False, **store.load("standard.json", {})}
+    """Vad som värms utöver kupén när inget annat är valt. Batteriet är av: bilens schema tar inte emot det på en 01 från 2022."""
+    return {"rear": True, "heaters": [], **store.load("standard.json", {}), "battery": False}
 
 def extras(job):
     """Valen för en schemalagd tid. En tid utan egna val följer standarden, även när den ändras senare."""
     own = not job["std"] if "std" in job else bool(job.get("heaters"))
-    return {"heaters": job.get("heaters", []), "rear": job.get("rear", True), "battery": job.get("battery", False)} if own else standard()
+    return {"heaters": job.get("heaters", []), "rear": job.get("rear", True), "battery": False} if own else standard()
 
 def level_of(temp):
     """Den äldre tjänsten tar nivå i stället för temperatur."""
@@ -257,8 +257,8 @@ def _newer(at, since):
         return True
 
 async def _wait_for_heat(car, wait):
-    """Läser klimatet ungefär var tionde sekund. Slutar så fort svaret är säkert."""
-    climate, steps = {}, max(1, round(wait / 10))
+    """Läser klimatet ungefär var fjärde sekund. Slutar så fort svaret är säkert."""
+    climate, steps = {}, max(1, round(wait / 4))
     for step in range(steps):
         await asyncio.sleep(wait / steps)
         try:
@@ -364,6 +364,8 @@ async def run_jobs(car, ha, tasks):
 def pace_of(s):
     """Minuter till nästa varsamma avläsning: tätt medan något händer med bilen."""
     busy = monitor.driving(s) or monitor.dig(s, "charge", "batteryState", "status") == "CHARGING" or is_active(s.get("climate") or {})
+    if hass.settings()["autolock"] and monitor.lock(s) == "UNLOCKED":  # en bil som glömts öppen ska inte läsas tätt hela natten
+        busy = busy or time.time() - (store.load("seen.json", {}).get("since") or time.time()) < 3600
     return BUSY if busy else GENTLE
 
 async def read(car, ha, gentle=False):

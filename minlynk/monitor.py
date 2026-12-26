@@ -47,6 +47,12 @@ def summary(s):
             "soc": pct(dig(s, "charge", "batteryState", "stateOfCharge")),
             "fuel": pct(dig(s, "fuel", "fuelState", "percentageOfRemainingFuel")), "problem": problem}
 
+LEAVE = 120  # sekunder bilen ska ha stått stängd och olåst innan appen låser den
+
+def forgotten(now, t):
+    """Sant när bilen är parkerad och helt stängd men olåst, och ägaren har hunnit gå."""
+    return now["problem"] == ["olåst"] and t - now["since"] >= LEAVE
+
 GRACE = 600  # sekunder bilen får stå öppen eller olåst innan det larmas
 
 def events(prev, now, t):

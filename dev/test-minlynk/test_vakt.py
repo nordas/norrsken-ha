@@ -55,15 +55,87 @@ def test_guard_says_once_when_it_cannot_see_the_car():
         assert len([x for x in notices(posts) if "ser inte bilen" in x]) == 1 and vakt.load()["state"] == "paused"
     with_app(t)
 
-def test_key_script_asks_the_phone_and_never_unlocks_by_itself(monkeypatch):
+ME = {"X-App-Key": "", "X-Remote-User-Groups": "system-admin", "X-Remote-User-Id": "jag"}
+
+def test_only_the_owner_unlocks_with_one_tap(monkeypatch):
     monkeypatch.setattr(hass.HA, "retry", .05)
     async def t(c, api, posts):
         store.save("settings.json", {"notify": "mobile_app_iphone"})
+        c.app["supervisor"] = "127.0.0.1"
         api.data["vehicle"]["centralLock"]["status"] = "LOCKED"
-        assert (await (await c.put("/api/key", json={"on": True})).json())["key"] is True
+        assert (await c.put("/api/key", json={"on": True}, headers={**ME, "X-Remote-User-Id": ""})).status == 400
+        assert (await c.put("/api/key", json={"on": True})).status == 400  # utanför Home Assistant går det inte att veta vem det är
+        assert (await (await c.put("/api/key", json={"on": True}, headers=ME)).json())["direct"] is True
+        assert "jag" not in await (await c.get("/api/settings")).text()
+        await c.put("/api/settings", json={"key_user": "tjuv", "notify": "mobile_app_iphone"})
+        await settle()
+        for user in ("tjuv", None, ""):
+            fake.PRESS.put_nowait({"kommando": "las_upp", "user": user}); await settle()
+            assert not api.calls and "Bara den som" in notices(posts)[-1]
+        fake.PRESS.put_nowait({"kommando": "las_upp", "user": "jag"}); await settle()
+        assert api.calls == [("unlock_door",)] and "upplåst" in notices(posts)[-1]
+        # en äldre installation har nyckeln på men ingen ägare: då låser ingen upp
+        store.save("settings.json", {**hass.settings(), "key_user": ""})
+        for user in (None, "", "jag"):
+            fake.PRESS.put_nowait({"kommando": "las_upp", "user": user}); await settle()
+        assert len(api.calls) == 1
+    with_app(t)
+
+def test_locks_by_itself_once_when_everything_is_closed():
+    async def t(c, api, posts):
+        store.save("settings.json", {"notify": "mobile_app_iphone"})
+        api.data["vehicle"]["centralLock"]["status"] = "UNLOCKED"
+        async def read(minutes):
+            seen = store.load("seen.json", {})
+            if seen.get("since"): store.save("seen.json", {**seen, "since": time.time() - minutes * 60})
+            await c.app_car.status(); await settle()
+        await read(0); await read(5); assert not api.calls  # avstängt från början
+        assert (await c.put("/api/settings", json={"autolock": True, "notify": "mobile_app_iphone"})).status == 200
+        api.data["doors"]["trunkStatus"] = "OPEN"; await read(5); assert not api.calls
+        api.data["doors"]["trunkStatus"] = "CLOSED"; api.data["vehicle"]["driveModeEnabled"] = True; await read(5); assert not api.calls
+        api.data["vehicle"]["driveModeEnabled"] = False; await read(0); assert not api.calls
+        await read(5); assert api.calls == [("lock_door",)] and "Den är låst nu" in notices(posts)[-1]
+        api.data["vehicle"]["centralLock"]["status"] = "UNLOCKED"; store.save("seen.json", {**store.load("seen.json", {}), "problem": ["olåst"], "autolock": True, "since": time.time()})
+        await read(9); assert len(api.calls) == 1  # upplåst igen vid samma tillfälle: inga fler försök
+    with_app(t)
+
+def test_locks_when_walking_away_but_not_while_a_door_is_open(monkeypatch):
+    monkeypatch.setattr(hass.HA, "retry", .05)
+    async def t(c, api, posts):
+        store.save("settings.json", {"notify": "mobile_app_iphone"}); c.app["supervisor"] = "127.0.0.1"
+        await c.put("/api/key", json={"on": True}, headers=ME); await settle()
+        api.data["vehicle"]["centralLock"]["status"] = "UNLOCKED"
+        api.data["doors"]["trunkStatus"] = "OPEN"
+        fake.PRESS.put_nowait("ga"); await settle(); await settle()
+        assert not api.calls and "inte låst" in notices(posts)[-1]
+        api.data["doors"]["trunkStatus"] = "CLOSED"
+        fake.PRESS.put_nowait("ga"); await settle()
+        assert api.calls == [("lock_door",)] and "Du gick från bilen" in notices(posts)[-1]
+        fake.PRESS.put_nowait("ga"); await settle(); assert len(api.calls) == 1  # redan låst
+    with_app(t)
+
+def test_the_car_is_woken_but_not_too_often():
+    async def t(c, api, posts):
+        n = []
+        async def locate(): n.append(1)
+        c.app_car.locate = locate
+        assert [(await (await c.post("/api/wake", json={})).json())["ok"] for _ in range(3)] == [True, False, False]
+        await settle(); assert len(n) == 1
+        await c.post("/api/cmd", json={"action": "lock"}); await settle()
+        assert "väckt" in store.load("log.json", [])[0]["text"]
+        c.app["woken"] = float("-inf"); store.save("last.json", {"vehicle": {"driveModeEnabled": True}})
+        assert (await (await c.post("/api/wake", json={})).json())["ok"] is False
+    with_app(t)
+
+def test_key_script_asks_the_phone_and_never_unlocks_by_itself(monkeypatch):
+    monkeypatch.setattr(hass.HA, "retry", .05)
+    async def t(c, api, posts):
+        store.save("settings.json", {"notify": "mobile_app_iphone"}); c.app["supervisor"] = "127.0.0.1"
+        api.data["vehicle"]["centralLock"]["status"] = "LOCKED"
+        assert (await (await c.put("/api/key", json={"on": True}, headers=ME)).json())["key"] is True
         assert any(p == "config/script/config/min_lynk_nyckel" for p, _ in posts)
         await settle(); fake.PRESS.put_nowait("nyckel"); await settle()
-        assert not api.calls
+        assert api.calls == [("request_location",)]; api.calls.clear()  # bilen väcks medan frågan läses
         a = [b for p, b in posts if p == "services/notify/mobile_app_iphone"][-1]["data"]["actions"][0]
         assert a["title"] == "Lås upp" and a["authenticationRequired"] is True
         fake.PRESS.put_nowait({"action": "MINLYNK_gissning"}); await settle(); assert not api.calls

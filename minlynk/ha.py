@@ -8,7 +8,7 @@ BASE = "http://supervisor/core/api"
 TIMEOUT = aiohttp.ClientTimeout(total=15)
 log = logging.getLogger("ha")
 
-DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
+DEFAULTS = {"notify": "", "poll": 0, "alerts": True, "plug_time": "", "outdoor": "", "meter": "sensor.apparat_bil", "old_trust": False, "buttons": False, "gentle": True, "key": False, "key_user": "", "autolock": False, "results": True, "phase": "sensor.p1_meter_effekt_fas_3", "price": "sensor.elpris_totalt"}
 POLLS = (0, 15, 30, 60, 120)
 
 def connection(env=os.environ):
@@ -28,7 +28,7 @@ def check_settings(b):
           and re.fullmatch(r"[a-z0-9_]*", s["notify"])
           and type(s["poll"]) is int and s["poll"] in POLLS
           and isinstance(s["alerts"], bool) and isinstance(s["old_trust"], bool)
-          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool)
+          and isinstance(s["buttons"], bool) and isinstance(s["gentle"], bool) and isinstance(s["key"], bool) and isinstance(s["results"], bool) and isinstance(s["autolock"], bool)
           and re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", s["plug_time"])
           and re.fullmatch(r"([a-z_]+\.[a-z0-9_]+)?", s["outdoor"])
           and all(re.fullmatch(r"(sensor\.[a-z0-9_]+)?", s[k]) for k in ("meter", "phase", "price")))
@@ -48,8 +48,9 @@ SCRIPTS = {"las_av": ("Läs av bilen", "mdi:refresh"), "las": ("Lås bilen", "md
            "varm": ("Värm bilen", "mdi:car-defrost-front"), "varm_stopp": ("Stoppa värmen i bilen", "mdi:fan-off"),
            "blinka": ("Blinka med bilen", "mdi:car-light-high")}
 
-# Skriptet låser aldrig upp själv. Det skickar en notis till den valda telefonen, och där krävs att telefonen är upplåst
-KEY = {"nyckel": ("Bilnyckel", "mdi:car-key")}
+# Bilnyckel skickar en notis till den valda telefonen, och där krävs att telefonen är upplåst.
+# Lås upp bilen lyder bara den som slog på nyckeln: händelsen från Home Assistant säger vem som körde skriptet.
+KEY = {"nyckel": ("Bilnyckel", "mdi:car-key"), "las_upp": ("Lås upp bilen", "mdi:car-door-lock-open"), "ga": ("Lås bilen när jag går", "mdi:walk")}
 TAPPED = "mobile_app_notification_action"
 ACTIONS = {"unlock": {"title": "Lås upp", "authenticationRequired": True}, "lock": {"title": "Lås"},
            "find": {"title": "Blinka och tuta", "authenticationRequired": True}}
@@ -218,7 +219,7 @@ class HA:
                                 continue
                             name = data.get("kommando")
                             if name in SCRIPTS and settings()["buttons"] or name in KEY and settings()["key"]:
-                                await handle(name, data)
+                                await handle(name, {**data, "user": (event.get("context") or {}).get("user_id")})
                 except (aiohttp.ClientError, TimeoutError, ValueError, TypeError) as e:
                     log.warning("händelser: %s", type(e).__name__)
             await asyncio.sleep(self.retry)

@@ -89,15 +89,18 @@ async def put_standard(r):
 
 TRIPS = 3000
 
-def observer(ha):
-    """Körs efter varje lyckad avläsning: journal, larm och entiteter i Home Assistant."""
+def observer(app):
+    """Körs efter varje lyckad avläsning: journal, larm, låsning och entiteter i Home Assistant."""
+    ha = app["ha"]
+
     async def on_status(s):
         rows = store.load("trips.json", [])
         row = monitor.trip(rows, s, datetime.now(scheduler.TZ))
         if row and not monitor.driving(s):  # resan skrivs när den är slut, inte en rad per avläsning
             store.save("trips.json", [row, *rows][:TRIPS])
         now = monitor.summary(s)
-        found = monitor.events(store.load("seen.json", {}), now, time.time())
+        before = store.load("seen.json", {})
+        found = monitor.events(before, now, time.time())
         versions = store.load("software.json", [])
         new = monitor.software_change(versions, s, date.today().isoformat())
         if new:
@@ -112,11 +115,49 @@ def observer(ha):
         weak = volt.remember(s)
         if weak:
             found.append(weak)
+        now["autolock"] = bool(now["problem"]) and before.get("autolock", False)
+        if settings()["autolock"] and not now["autolock"] and monitor.forgotten(now, time.time()):
+            now["autolock"] = now["warned"] = True  # en gång per tillfälle, i stället för larmet
+            found = [x for x in found if "olåst" not in x]
+            scheduler.spawn(ha.tasks, lock_up(app, "Bilen var olåst."))
         store.save("seen.json", now)
         for text in found:
             scheduler.note(text)
         scheduler.spawn(ha.tasks, tell(ha, found if settings()["alerts"] else [], s))
     return on_status
+
+async def lock_up(app, why_):
+    """Låser utan att någon tryckt. Utfallet blir en notis, med en knapp om det inte gick."""
+    try:
+        await run_cmd(SimpleNamespace(app=app), {"action": "lock"}, quiet=True)
+        await asyncio.wait({app["confirm"]["task"]})
+        ok = app["confirm"]["state"] == "confirmed"
+    except Exception as e:
+        logging.warning("låser själv: %s", type(e).__name__)
+        ok = False
+    if ok:
+        await app["ha"].notify(f"{why_} Den är låst nu.")
+    else:
+        await app["ha"].ask(f"{why_} Appen försökte låsa, men bilen har inte bekräftat.", ("lock",), minutes=60)
+
+AWAY = 90  # sekunder att kliva ur på
+AWAY_TRIES = 40
+
+async def walk_away(app):
+    """Väntar tills alla dörrar är stängda och låser sedan. Avbryts om bilen körs igen."""
+    await asyncio.sleep(AWAY * app["pace"])
+    for _ in range(AWAY_TRIES):
+        try:
+            s = await app["car"].status(quick=True)
+        except Exception as e:
+            logging.warning("lås när jag går: %s", type(e).__name__)
+            s = {}
+        if monitor.driving(s) or monitor.lock(s) == "LOCKED":
+            return
+        if s.get("doors") and monitor.lock(s) == "UNLOCKED" and not monitor.opened(s):
+            return await lock_up(app, "Du gick från bilen.")
+        await asyncio.sleep(15 * app["pace"])
+    await app["ha"].notify("Bilen är inte låst. Något står öppet eller så svarar inte bilen.")
 
 async def tell(ha, texts, s):
     if any("olåst" in x for x in texts) and settings()["notify"].startswith("mobile_app_"):
@@ -185,11 +226,11 @@ async def get_settings(r):
     ha = r.app["ha"]
     outdoor = await ha.outdoor()
     paused = store.load("poll.json", {}).get("paused") or ""
-    return web.json_response({**settings(), "paused": paused > (store.load("last.json", {}).get("_at") or ""), "ha": bool(ha.token), "notifiers": await ha.notifiers(), "phones": await ha.phones(),
+    return web.json_response({**{k: v for k, v in settings().items() if k != "key_user"}, "paused": paused > (store.load("last.json", {}).get("_at") or ""), "ha": bool(ha.token), "notifiers": await ha.notifiers(), "phones": await ha.phones(),
                               "outdoor_now": outdoor, "auto_lead": scheduler.auto_lead(outdoor)})
 
 async def put_settings(r):
-    new, before = check_settings(await r.json()), settings()["buttons"]
+    new, before = {**check_settings(await r.json()), "key_user": settings()["key_user"], "key": settings()["key"]}, settings()["buttons"]
     if new["buttons"] != before and not await r.app["ha"].set_buttons(new["buttons"]):
         await r.app["ha"].set_buttons(False)
         raise UserError("Home Assistant tog inte emot knapparna.")
@@ -205,7 +246,7 @@ def phone():
 
 async def get_guard(r):
     g = vakt.load()
-    return web.json_response({**{k: g[k] for k in ("on", "state", "at", "last")}, "key": settings()["key"]})
+    return web.json_response({**{k: g[k] for k in ("on", "state", "at", "last")}, "key": settings()["key"], "direct": bool(settings()["key_user"])})
 
 async def put_guard(r):
     on = (await r.json())["on"] is True
@@ -216,15 +257,17 @@ async def put_guard(r):
     return await get_guard(r)
 
 async def put_key(r):
-    """Skriptet Bilnyckel i Home Assistant. Det frågar telefonen och låser aldrig upp av sig självt."""
-    on = (await r.json())["on"] is True
+    """Nyckelskripten i Home Assistant. Lås upp bilen lyder bara den som slår på nyckeln här, så vem det är måste vara säkert."""
+    on, user = (await r.json())["on"] is True, r.headers.get("X-Remote-User-Id", "") if ha_admin(r) else ""
     if on:
         phone()
+        if not user:
+            raise UserError("Öppna Min Lynk inne i Home Assistant och slå på nyckeln där. Annars vet appen inte vem som får låsa upp.")
         if not await r.app["ha"].set_buttons(True, KEY):
             raise UserError("Home Assistant tog inte emot bilnyckeln.")
     else:
         await r.app["ha"].set_buttons(False, KEY)
-    store.save("settings.json", {**settings(), "key": on})
+    store.save("settings.json", {**settings(), "key": on, "key_user": user})
     return await get_guard(r)
 
 async def test_notify(r):
@@ -379,12 +422,32 @@ async def charge_result(r):
     """Hur det går med det senaste laddkommandot."""
     return web.json_response({k: v for k, v in r.app["charging"].items() if k != "task"})
 
-# Tätt i början, sedan glesare. Tillsammans ungefär en och en halv minut.
-CONFIRM_STEPS = (1, 1.5, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 10, 15)
+# Varje sekund så länge bilen brukar svara (6 till 16 s), sedan glesare. Tillsammans ungefär en och en halv minut.
+CONFIRM_STEPS = (1,) * 20 + (2,) * 8 + (4, 4, 6, 8, 10, 15)
+WAKE_EVERY = 240  # sekunder. Varje väckning drar lite ur 12 V-batteriet
+
+def wake(app):
+    """Ber bilen om sin position, så att den är vaken när nästa kommando kommer. Mätt på bilen: 6 s till låst när den var vaken, 11 till 16 s annars."""
+    now = time.monotonic()
+    if now - app["woken"] < WAKE_EVERY or monitor.driving(store.load("last.json", {})):
+        return False
+    app["woken"] = now
+
+    async def ring():
+        try:
+            await app["car"].locate()
+        except Exception as e:
+            logging.info("väcka bilen: %s", type(e).__name__)
+    scheduler.spawn(app["ha"].tasks, ring())
+    return True
+
+async def wake_car(r):
+    return web.json_response({"ok": wake(r.app)})
 
 async def confirm(app, action, job, sent, quiet=False):
     """Läser låset tills bilen svarar. Kommandot är redan skickat, så ingen väntar på det här."""
     began, car = time.monotonic(), app["car"]
+    warned = f", väckt {ago:.0f} s innan" if (ago := began - sent - app["woken"]) < WAKE_EVERY else ""
     for pause in CONFIRM_STEPS:
         await asyncio.sleep(pause * app["pace"])
         try:
@@ -394,7 +457,7 @@ async def confirm(app, action, job, sent, quiet=False):
             continue
         if got == job["want"]:
             job["state"] = "confirmed"
-            scheduler.note(f"{NAMES[action]}: bekräftad av bilen efter {time.monotonic() - began + sent:.0f} s (Lynk tog emot efter {sent:.0f} s)")
+            scheduler.note(f"{NAMES[action]}: bekräftad av bilen efter {time.monotonic() - began + sent:.0f} s (Lynk tog emot efter {sent:.0f} s{warned})")
             if not quiet:
                 tell_result(app, "Bilen är låst." if action == "lock" else "Bilen är upplåst.")
             await app["ha"].publish(car.lock_seen(got))
@@ -879,7 +942,7 @@ async def phone_script(r):
 async def index(r):
     return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
-BUTTON_NAMES = {"nyckel": "Bilnyckel", "tryck_unlock": "Lås upp", "tryck_lock": "Lås", "tryck_find": "Blinka och tuta"}
+BUTTON_NAMES = {"nyckel": "Bilnyckel", "las_upp": "Lås upp bilen", "ga": "Lås bilen när jag går", "tryck_unlock": "Lås upp", "tryck_lock": "Lås", "tryck_find": "Blinka och tuta"}
 
 def buttons(app):
     """Kör det som ett skript i Home Assistant bad om. Ett i taget; ett fel blir en notis."""
@@ -903,11 +966,18 @@ def buttons(app):
                     return
                 elif name == "nyckel":
                     phone()
+                    wake(app)  # medan frågan läses
                     if not await app["ha"].ask("Vad vill du göra med bilen?", ("unlock", "lock")):
                         raise UserError("Notisen gick inte att skicka.")
                     return
-                elif name.startswith("tryck_"):
-                    action = name.removeprefix("tryck_")
+                elif name == "ga":
+                    if not (old := app["away"]) or old.done():  # väntar utanför kön, så att andra tryck går fram
+                        app["away"] = scheduler.spawn(app["ha"].tasks, walk_away(app))
+                    return
+                elif name == "las_upp" and (not settings()["key_user"] or data.get("user") != settings()["key_user"]):
+                    raise UserError("Bara den som slog på nyckeln i Min Lynk kan låsa upp. Är det du? Slå av och på Mobilen som nyckel i appen.")
+                elif name.startswith("tryck_") or name == "las_upp":
+                    action = "unlock" if name == "las_upp" else name.removeprefix("tryck_")
                     await run_cmd(r, {"action": action}, quiet=True)
                     if action in ("lock", "unlock"):
                         await asyncio.wait({app["confirm"]["task"]})
@@ -935,7 +1005,7 @@ async def lifecycle(app):
         app["http"] = session
         app["ha"] = app.get("ha") or HA(session)
         app["car"] = app.get("car") or Car(session)
-        app["car"].on_status = observer(app["ha"])
+        app["car"].on_status = observer(app)
         loop = asyncio.create_task(scheduler.run(app["car"], app["ha"], app["tasks"]))
         ear = asyncio.create_task(app["ha"].listen(buttons(app)))
         yield
@@ -946,7 +1016,7 @@ async def lifecycle(app):
 def make_app(key, car=None, ha=None):
     app = web.Application(middlewares=[auth], client_max_size=8 * 1024 ** 2)
     app["key"], app["tasks"] = key, set()
-    app["charging"] = {}
+    app["charging"], app["woken"], app["away"] = {}, float("-inf"), None
     app["live"] = {"lock": asyncio.Lock(), "at": float("-inf"), "paused": False}
     app["pace"], app["confirm"], app["trip"], app["supervisor"] = 1, {}, {}, SUPERVISOR
     if car:
@@ -955,7 +1025,7 @@ def make_app(key, car=None, ha=None):
         app["ha"] = ha
     app.cleanup_ctx.append(lifecycle)
     app.add_routes([web.get("/", index), web.get("/api/status", status), web.post("/api/start", start),
-                    web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
+                    web.post("/api/stop", stop), web.post("/api/locate", locate), web.post("/api/wake", wake_car), web.post("/api/limit", limit), web.get("/api/photo", get_photo), web.post("/api/photo", put_photo),
                     web.post("/api/login/start", login_start), web.post("/api/login/finish", login_finish),
                     web.post("/api/route", plan), web.get("/api/route/fuel", plan_fuel), web.get("/api/route/along", along), web.get("/api/search", search), web.post("/api/car/route", car_route), web.post("/api/car/name", car_name), web.get("/api/car/schedules", car_schedules),
                     web.post("/api/car/climate", car_climate), web.post("/api/car/charge", car_charge), web.get("/api/raw", raw), web.get("/api/all", everything), web.get("/api/jobs", jobs), web.post("/api/jobs", add_job),

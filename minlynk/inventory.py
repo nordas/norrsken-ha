@@ -130,7 +130,8 @@ UNREACHABLE = [
     ("Byta körläge, bromsåtervinning eller förarstöd", "Ställs in på bilens skärm."),
     ("Se kamerorna", "Ses på bilens skärm."),
     ("Styra musik, ambientebelysning och skärm", "Ställs in i bilen."),
-    ("Köra med mobilen som nyckel och dela bilen", "Finns bara i Lynks egen app."),
+    ("Värma bara batteriet", "Lynk tar emot kommandot, men sparar det inte i bilens schema. Fyra försök i december 2026 gav ingen värme."),
+    ("Starta och köra med mobilen som nyckel, och dela bilen", "Finns bara i Lynks egen app. Lås upp och lås går härifrån, under Bil, Mobilen som nyckel."),
 ]
 
 # Samma uppgifter en gång till, behörigheter och bildadresser. Finns kvar under Visa rådata.
